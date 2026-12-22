@@ -1,0 +1,17 @@
+import SNUWFIELD
+from project import Vars
+
+class Ledge : SNUWFIELD.GameObject {
+    function init(Vars vars) {
+        super.init("발판", "rect")
+        Vars this.vars = vars
+        this.place(-300, -60, 120, 16)
+        this.physics = "oneway"
+    }
+
+    function scripts() -> void {
+        this.onTouchEnd("점프", function() -> void {
+            this.vars.score += 1
+        })
+    }
+}

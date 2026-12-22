@@ -1,0 +1,14 @@
+import SNUWFIELD
+from project import Vars
+
+class Floor : SNUWFIELD.GameObject {
+    function init(Vars vars) {
+        super.init("바닥", "rect")
+        Vars this.vars = vars
+        this.place(0, -200, 900, 40)
+        this.physics = "solid"
+    }
+
+    function scripts() -> void {
+    }
+}

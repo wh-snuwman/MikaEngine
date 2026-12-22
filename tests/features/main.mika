@@ -1,0 +1,19 @@
+import SNUWFIELD
+import project
+import "scenes/기능/_scene.mika" as scene1
+
+class Main : SNUWFIELD.Game {
+    function init() {
+        super.init(project.settings())
+        project.Vars this.vars = project.Vars()
+    }
+    function first() -> string { return "기능" }
+    function resetVars() -> void { this.vars = project.Vars() }
+    function build(string name) -> void {
+        if (name == "기능") {
+            scene1.build(this, this.vars)
+        }
+    }
+}
+
+SNUWFIELD.run(Main())

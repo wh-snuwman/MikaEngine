@@ -50,6 +50,35 @@ if (args.len() >= 3 && args[0] == "--dump") {
     os.exit(0)
 }
 
+// 원문을 버리고 블록에서 다시 만든 프로젝트를 쓴다. 글자 그대로 담은 블록이 남으면 알린다
+function rawOps(list<model.Block> bs) -> int {
+    int n = 0
+    for b in bs {
+        if (b.op in ["code", "member"] || b.op.startsWith("m_") && os.args().len() > 3) { print(b.op, b.args) }
+        n += (b.op in ["code", "member"] ? 1 : 0) + rawOps(b.body) + rawOps(b.other)
+    }
+    return n
+}
+if (args.len() >= 3 && args[0] == "--rewrite") {
+    var got = store.loadFolder(args[1], cat)
+    if (got is error) {
+        print(got.message)
+        os.exit(1)
+    }
+    Project p = got
+    for line in model.check(p, cat) { print(line) }
+    for s in p.scenes {
+        for o in s.objects {
+            if (rawOps(o.scripts) > 0 || o.initCode + o.footer + o.header != "" || o.broken != "") { print("블록이 되지 못한 코드: ${o.name} ${o.broken} ${rawOps(o.scripts)} [${o.initCode}] [${o.header}] [${o.footer}]") }
+            o.source = ""
+        }
+    }
+    dict<string:string> disk = {}
+    bool saved = store.save(args[2], store.filesOf(p, cat), disk) else false
+    if (!saved) { print("쓰지 못했어요") }
+    os.exit(0)
+}
+
 function open(string objects) -> Runner {
     Project p = model.parseProject(`{"name":"t","variables":{"a":0,"b":"'글'"},"scenes":[{"name":"s","objects":${objects}},{"name":"s2","objects":[]}]}`) else null
     Runner w = runner(p)
@@ -97,6 +126,7 @@ t.same("우선순위", calc(w, "1 + 2 * 3 - 4 / 2"), "5")
 t.same("왼쪽부터", calc(w, "10 - 3 - 2"), "5")
 t.same("나머지", calc(w, "-7 % 3"), "-1")
 t.same("글자 잇기", calc(w, "\"가\" + b"), "가글")
+t.same("값을 끼운 글자", calc(w, "\"a\${1 + 2}-\${b}\\n\" + b"), "a3-글\n글")
 t.same("비교", calc(w, "1 < 2 && !(3 <= 2)"), "true")
 t.same("속성", calc(w, "x * 2"), "6")
 t.same("함수", calc(w, "max(3, abs(-8))"), "8")
@@ -109,7 +139,7 @@ for bad in ["1 +", "(1", "nothing(1)", "random(1)", "a = 1", "\"열린", "1 2", 
 function objText(string scripts, string more) -> string {
     return "import SNUWFIELD\nfrom project import Vars\n\nclass Player : SNUWFIELD.GameObject {\n    function init(Vars vars) {\n        super.init(\"플레이어\", \"rect\")\n        Vars this.vars = vars\n        this.place(0, 0, 60, 60)\n        this.setColor(\"#ffffff\")\n        float this.hp = 3\n    }\n\n    function scripts() -> void {\n        this.onStart(function() -> void {\n${scripts}\n        })\n    }\n${more}}\n"
 }
-dict<string:string> types = {"score": "num", "title": "str"}
+dict<string:string> types = {"score": "num", "title": "str", "nums": "list"}
 function ops(list<model.Block> bs) -> string {
     list<string> out = []
     for b in bs { out.push(b.op + (b.body.len() + b.other.len() > 0 ? "(" + ops(b.body) + (b.other.len() > 0 ? "|" + ops(b.other) : "") + ")" : "")) }
@@ -120,20 +150,25 @@ dict<string:string> cases = {
     "            while (true) { this.moveX(3) }": "on_start(while_now(move_x))",
     "            for i in (1..3) { this.moveX(i) }": "on_start(for_range(move_x))",
     "            if (this.x > 3) {\n                this.x = 0\n            }\n            else if (this.key(\"space\")) { this.hide() }\n            else { this.show() }": "on_start(if_else(set_prop|if_else(hide|show)))",
-    "            int n = 3\n            print(n)\n            this.hp -= 1": "on_start(code add_var)",
-    "            var q = this.other(\"적\")\n            this.vars.score += q.x": "on_start(code)",
+    "            int n = 3\n            print(n)\n            this.hp -= 1": "on_start(m_let m_do add_var)",
+    "            var q = this.other(\"적\")\n            this.vars.score += q.x": "on_start(m_let add_var)",
     "            this.say(\"체력 \${this.hp} \${this.vars.title}\", 2) // 말하기": "on_start(say comment)",
-    "            this.foo(1)\n            this.y *= 2": "on_start(code)",
+    "            this.foo(1)\n            this.y *= 2": "on_start(m_do calc_prop)",
     "            while (this.x < 10) {\n                if (this.y > 0) { this.tick(); continue }\n                this.x += 1\n                this.tick()\n            }": "on_start(while(if(continue) add_prop))",
-    "            while (this.x < 10) {\n                if (this.y > 0) { continue }\n                this.x += 1\n                this.tick()\n            }": "on_start(while(if(code) add_prop))",
-    "            try {\n                this.x = 1 / 0\n            } error (DivisionByZeroError e) {\n                print(e.message)\n            } default {\n                print(\"?\")\n            }": "on_start(code)",
+    "            while (this.x < 10) {\n                if (this.y > 0) { continue }\n                this.x += 1\n                this.tick()\n            }": "on_start(while(if(continue_now) add_prop))",
+    "            try {\n                this.x = 1 / 0\n            } error (DivisionByZeroError e) {\n                print(e.message)\n            } default {\n                print(\"?\")\n            }": "on_start(m_try(set_prop|m_catch(m_do) m_default(m_do)))",
     "            list<float> xs = [1, 2]\n            xs.push(3)\n            xs[int(this.hp)] = 4\n            xs.pop(0)\n            xs.clear()": "on_start(local list_push list_set list_remove list_clear)",
     "            this.setText(\"a\" + this.text(this.hp))": "on_start(set_text)",
-    "            this.setText(\"\\\${x}\")": "on_start(code)"
+    "            this.setText(\"\\\${x}\")": "on_start(m_do)",
+    "            list<string> ws = []\n            dict<string:string> ds = {}\n            ds[\"a\"] = \"b\"": "on_start(local local dict_set)",
+    "            for x in this.vars.nums { this.y += x * this.x }\n            for name in [\"a\"] { this.say(\"\${name}!\", 1) }": "on_start(for_each(add_prop) for_each(say))",
+    "            this.vars.title = \"\\\${x}\" + \"\${this.hp}점\"": "on_start(set_var)",
+    "            this.vx *= 0.5\n            this.vars.score /= 3\n            this.sendValue(\"hit\", 3)": "on_start(calc_prop calc_var send_value)"
 }
 var empty = Project("t")
 empty.setVar("score", "0")
 empty.setVar("title", "\"가\"")
+empty.setVar("nums", "[1]")
 for text in cases {
     code.Read r = code.readObj(objText(text, ""), types, cat)
     if (r.problem != "") {
@@ -178,7 +213,7 @@ w = open(`[{"name":"o","scripts":[{"op":"on_start","body":[{"op":"set_var","args
 run(w, 5)
 string waity = "\n    function slow() -> float {\n        this.wait(1)\n        return 1\n    }\n"
 r = code.readObj(objText("            this.hide()", waity), types, cat)
-t.same("기다리는 값 함수는 코드로 둔다", r.problem == "" ? ops(r.o.scripts) : r.problem, "on_start(hide) member")
+t.same("기다리는 값 함수는 메서드 블록", r.problem == "" ? ops(r.o.scripts) : r.problem, "on_start(hide) m_member(wait give)")
 // 이름과 매개변수를 바꾸면 식 안의 호출도 따라간다
 function called(string kind, string v) -> string {
     model.Block b = model.Block(kind == "text" ? "set_text" : "set_var")
@@ -300,6 +335,41 @@ t.same("떼어 둔 블록은 실행 안 함", calc(lrun, "n"), "1")
 Project q = model.parseProject(`{"variables":{"n":"0"},"scenes":[{"name":"s","objects":[{"name":"o","shape":"zzz","scripts":[{"op":"wait","args":[1]},{"op":"on_start","body":[{"op":"nope"},{"op":"set_var","args":["none","1"]},{"op":"set_var","args":["n","\\"글\\""]},{"op":"if","args":["touching(\\"유령\\")"]},{"op":"move_x"},{"op":"break"},{"op":"call","args":["foo",""]},{"op":"move_x","args":["n + \\"a\\""]}]}]}]}]}`) else null
 list<string> found = model.check(q, cat)
 t.same("검사기 " + "\n".join(found), "${found.len()}", "10")
+
+// 신호가 가져온 값은 받은 스크립트마다 따로다
+w = open(`[{"name":"o","scripts":[{"op":"on_start","body":[{"op":"send_value","args":["m1","7"]},{"op":"send_value","args":["m2","3"]}]},{"op":"on_message","args":["m1"],"body":[{"op":"add_var","args":["a","received"]}]},{"op":"on_message","args":["m2"],"body":[{"op":"wait","args":["0.1"]},{"op":"add_var","args":["a","received * 100"]}]}]}]`)
+run(w, 20)
+t.ok("신호의 값 ${w.vars["a"].n}", w.vars["a"].n == 307.0)
+
+// 벽을 돌아서 쫓아간다
+w = open(`[{"name":"벽","x":0,"w":40,"h":300,"physics":"solid"},{"name":"목표","x":150,"w":20,"h":20},{"name":"적","x":-150,"w":30,"h":30,"physics":"mover","scripts":[{"op":"on_start","body":[{"op":"set_var","args":["b","rayHit(0, 400)"]},{"op":"if","args":["sees(\\"목표\\")"],"body":[{"op":"set_var","args":["a",9]}]},{"op":"forever","body":[{"op":"chase_path","args":["목표","4"]}]}]}]}]`)
+run(w, 200)
+t.ok("길 찾기 ${w.actors[2].x}", fabs(w.actors[2].x - 150.0) < 20.0 && w.vars["b"].text() == "벽" && w.vars["a"].n == 0.0)
+
+// 상태가 바뀌면 이전 상태의 코드는 멈춘다
+w = open(`[{"name":"o","scripts":[{"op":"on_start","body":[{"op":"set_state","args":["x"]},{"op":"wait","args":["0.5"]},{"op":"set_state","args":["y"]}]},{"op":"on_state","args":["x"],"body":[{"op":"forever","body":[{"op":"add_var","args":["a",1]}]}]},{"op":"on_state","args":["y"],"body":[{"op":"set_var","args":["b","stateName"]}]}]}]`)
+run(w, 40)
+float held = w.vars["a"].n
+run(w, 40)
+t.ok("상태", held > 25.0 && w.vars["a"].n == held && w.vars["b"].text() == "y")
+
+// 한쪽 발판: 아래에서는 통과하고 위에서는 선다. 이단 점프는 공중에서 한 번 더
+w = open(`[{"name":"발판","y":0,"w":200,"h":16,"physics":"oneway"},{"name":"p","y":-80,"w":30,"h":30,"physics":"body","vy":0,"scripts":[{"op":"on_start","body":[{"op":"set_prop","args":["vy","16"]},{"op":"air_jumps","args":["1"]},{"op":"platformer","args":["5","12"]}]}]}]`)
+run(w, 120)
+t.ok("한쪽 발판 ${w.actors[1].y}", w.actors[1].onGround && fabs(w.actors[1].y - 23.0) < 0.2)
+w.input.pressed.push("space")
+run(w, 25)
+float first = w.actors[1].y
+w.input.pressed.push("space")
+run(w, 5)
+t.ok("이단 점프", w.actors[1].vy > 5.0 && w.actors[1].y > first)
+
+// 쿨타임, 수명, 발사, 조건 이벤트
+w = open(`[{"name":"탄","active":false,"w":4,"h":4,"scripts":[{"op":"on_clone","body":[{"op":"expire","args":["0.3"]}]}]},{"name":"o","scripts":[{"op":"on_when","args":["x > 50"],"body":[{"op":"set_var","args":["b","'넘음'"]}]},{"op":"on_start","body":[{"op":"forever","body":[{"op":"move_x","args":["1"]},{"op":"if","args":["cooldown(\\"c\\", 0.5)"],"body":[{"op":"add_var","args":["a",1]},{"op":"launch","args":["탄","0","5"]}]}]}]}]}]`)
+run(w, 40)
+t.ok("쿨타임 ${w.vars["a"].n}", w.vars["a"].n == 2.0 && w.vars["b"].text() == "글")
+run(w, 62)
+t.ok("조건 이벤트와 수명 ${w.actors.len()}", w.vars["b"].text() == "넘음" && w.actors.len() == 2)
 
 // 영문 이름
 t.same("이름", model.ident("점수판") + model.className("플레이어") + model.ident("별2") + model.className("3단 공격"), "scoreBoardPlayerstar2N3dan_gonggyeok")

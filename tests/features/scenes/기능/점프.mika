@@ -1,0 +1,37 @@
+import SNUWFIELD
+from project import Vars
+
+class Jumper : SNUWFIELD.GameObject {
+    function init(Vars vars) {
+        super.init("점프", "rect")
+        Vars this.vars = vars
+        this.place(-300, -100, 30, 40)
+        this.physics = "body"
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.tuneJump(0.1, 0.12, 45)
+            this.setAirJumps(1)
+            this.setWallJump(9, 2)
+            this.cameraSmooth(20)
+            this.cameraBounds(-600, 600, -300, 400)
+            this.cameraOffset(80, 0)
+            this.cameraFollow("self")
+            this.screenFade("#000000", 60, 0.5)
+            this.screenFlash("#ffffff", 0.2)
+            this.emitParticles("#ff922b", 12, 90, 40, 6, 8, 0.6, 0.3)
+            this.usePlatformer(5, 14)
+        })
+
+        this.onStart(function() -> void {
+            this.wait(1)
+            this.vy = 14
+            this.wait(0.8)
+            this.vy = 14
+            this.wait(1)
+            this.passThrough("발판")
+            this.vx = 3
+        })
+    }
+}

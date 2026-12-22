@@ -71,7 +71,7 @@ wait 40
 # 블록으로 나타낼 수 없는 코드는 코드 블록으로 남고, 컴파일해서 실행한다
 code 28 dict<string:int> m = {"a": 3}
 wait 25
-expect blocks on_start(forever[])on_message(code[dict<string:int> m = {"a": 3}]delete[])
+expect blocks on_start(forever[])on_message(m_let[dict<string:int>,m,{"a": 3}]delete[])
 expect synced yes
 pick 플레이어
 wait 5

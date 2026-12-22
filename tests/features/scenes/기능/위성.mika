@@ -1,0 +1,19 @@
+import SNUWFIELD
+from project import Vars
+
+class Moon : SNUWFIELD.GameObject {
+    function init(Vars vars) {
+        super.init("위성", "rect")
+        Vars this.vars = vars
+        this.place(0, 0, 10, 10)
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.attachTo("탐정", 30, 10)
+            this.wait(2)
+            this.detach()
+            this.y += 5
+        })
+    }
+}

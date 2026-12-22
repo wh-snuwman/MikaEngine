@@ -1,0 +1,61 @@
+import SNUWFIELD
+from project import Vars
+
+class Values : SNUWFIELD.GameObject {
+    function init(Vars vars) {
+        super.init("값", "rect")
+        Vars this.vars = vars
+        this.place(0, 200, 30, 30)
+        float this.hp = 100
+        list<float> this.xs = [3, 1, 2]
+        dict<string:float> this.bag = {"a": 1.0}
+        string this.out = ""
+    }
+
+    function label() -> string {
+        return "${this.out} ${this.text(this.hp)} ${this.text(this.vars.speed)} ${this.text(this.vars.score)}"
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.xs.insert(1, 9)
+            this.xs.remove(1)
+            this.xs.sort()
+            this.xs.reverse()
+            this.xs.pop()
+            this.bag["b"] = 4
+            this.bag["c"] = this.bag["a"] + this.bag.get("없음", 5)
+            this.bag.remove("a")
+            for k in this.bag {
+                this.out += "${k}=${this.text(this.bag[k])},"
+            }
+            this.hp *= 1.5
+            this.hp /= 4
+            this.vx *= 2
+            this.out += "가,나".split(",")[1] + ", ".join(["x", "y"]) + "Ab".upper() + "Ab".lower() + " z ".trim() + "abc".replace("b", "-")
+            this.out += this.text(float("abcabc".indexOf("c"))) + this.text(float(this.xs.index(9))) + this.text(float(this.xs.count(9))) + this.text(float(this.bag.keys().len()))
+            this.out += "abcdef"[1:3] + "abcdef"[-2:] + "abc"[0]
+            this.out += "abc".startsWith("ab") && !"abc".endsWith("ab") ? "참" : "거짓"
+            this.out += this.text(this.approach(3, 10, 2)) + this.text(this.angleDiff(350, 10)) + this.pad(7, 3) + this.rayHit(180, 900)
+            for n1 in (1..5) {
+                if (n1 == 2) {
+                    continue
+                }
+                this.hp += n1
+                this.tick()
+            }
+            this.setOther("목표", "alpha", 50)
+            this.setGroup("벽2", "angle", 0)
+            this.placeMap("#.#\n..#", "#", "화살", 30)
+            this.vars.speed = this.chance(50) ? 1 : 2
+        })
+
+        this.onMessage("피해", function() -> void {
+            this.hp -= this.received()
+        })
+
+        this.onMessage("전체", function() -> void {
+            this.hp -= this.received()
+        })
+    }
+}

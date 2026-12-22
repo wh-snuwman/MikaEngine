@@ -264,12 +264,14 @@ void main() {
 in vec2 v_uv;
 uniform vec4 u_opt;
 uniform vec4 u_fill;
+uniform vec4 u_part;
 uniform sampler2D u_texture;
 out vec4 o;
 void main() {
     vec2 uv = v_uv;
     if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) discard;
     if (u_opt.z > 0.5) uv.x = 1.0 - uv.x;
+    uv = u_part.xy + uv * u_part.zw;
     o = texture(u_texture, uv);
     o.a *= u_fill.a;
 }
@@ -366,6 +368,10 @@ void main() {
         }
     }
     function imageAt(int handle, float cx, float cy, float w, float h, float deg, float alpha, bool flip) -> void {
+        this.imageCell(handle, cx, cy, w, h, deg, alpha, flip, 1, 1, 0)
+    }
+    // 그림을 cols x rows 칸으로 나눠 cell번(왼쪽 위부터 0)만 그린다
+    function imageCell(int handle, float cx, float cy, float w, float h, float deg, float alpha, bool flip, int cols, int rows, int cell) -> void {
         if (handle < 0 || w <= 0.0 || h <= 0.0) {
             return
         }
@@ -373,6 +379,9 @@ void main() {
         graphics.setUniform4f(this.picture, "u_box", cx * s, cy * s, w * s / 2.0, h * s / 2.0)
         graphics.setUniform4f(this.picture, "u_opt", deg * 0.01745329252, 0.0, flip ? 1.0 : 0.0, 0.0)
         graphics.setUniform4f(this.picture, "u_fill", 1.0, 1.0, 1.0, alpha)
+        float cw = 1.0 / float(cols)
+        float ch = 1.0 / float(rows)
+        graphics.setUniform4f(this.picture, "u_part", float(cell % cols) * cw, float(cell / cols) * ch, cw, ch)
         graphics.drawImageWithShader(handle, this.picture, 0.0, 0.0, 1.0, 1.0, 1.0)
     }
 

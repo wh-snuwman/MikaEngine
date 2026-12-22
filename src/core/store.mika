@@ -54,13 +54,13 @@ function projectCode(Project p) -> string {
     Names names = Names()
     dict<string:string> none = {}
     expr.Scope scope = expr.Scope(names, none, none)
-    dict<string:string> types = {"num": "float", "str": "string", "bool": "bool", "list": "list<float>", "strs": "list<string>"}
     string s = "import SNUWFIELD\n\nfunction settings() -> SNUWFIELD.Settings {\n    return SNUWFIELD.Settings(${expr.literal(p.name)}, ${p.width}, ${p.height})\n}\n\n"
     s += "// 모든 오브젝트가 함께 쓰는 변수. 코드에서는 this.vars.이름\nclass Vars {\n    function init() {\n"
     for n in p.varNames {
         var e = expr.parse(p.vars[n], names)
         string v = e is error ? "0" : expr.code(e, scope)
-        s += "        ${types.get(model.typeOfInit(p.vars[n], names), "float")} this.${n} = ${v}\n"
+        string kind = model.typeOfInit(p.vars[n], names)
+        s += "        ${kind == "?" ? "float" : expr.mikaType(kind)} this.${n} = ${v}\n"
     }
     return s + "    }\n}\n"
 }
@@ -151,7 +151,7 @@ function readProjectFile(Project p, string text, Catalog cat) -> bool {
             int a = i
             while (a > 0 && ps.toks[a - 1].kind != "nl" && !ps.is_(a - 1, "{") && !ps.is_(a - 1, ";")) { a -= 1 }
             int b = ps.stmtEnd(i)
-            if (!ps.initStmt(box, a, b)) { return error("project.mika ${ps.toks[i].line + 1}번째 줄: 변수는 float, string, bool, list<float>, list<string> 만 쓸 수 있어요") }
+            if (!ps.initStmt(box, a, b)) { return error("project.mika ${ps.toks[i].line + 1}번째 줄: 변수는 float, string, bool, list<float>, list<string>, dict<string:float>, dict<string:string> 만 쓸 수 있어요") }
             i = b
         }
         i += 1

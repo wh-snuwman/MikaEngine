@@ -1,0 +1,8 @@
+import SNUWFIELD
+from project import Vars
+import "언어.mika" as o1
+
+function build(SNUWFIELD.Game game, Vars vars) -> void {
+    game.background = "#101820"
+    game.add(function() -> SNUWFIELD.GameObject { return o1.Lang(vars) })
+}

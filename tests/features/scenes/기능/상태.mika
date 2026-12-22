@@ -1,0 +1,66 @@
+import SNUWFIELD
+from project import Vars
+
+class Brain : SNUWFIELD.GameObject {
+    function init(Vars vars) {
+        super.init("상태", "rect")
+        Vars this.vars = vars
+        this.place(300, 200, 30, 30)
+        float this.n = 0
+        string this.log = ""
+    }
+
+    function label() -> string {
+        return "${this.log} ${this.text(this.n)} ${this.text(this.animFrame())}"
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.enterState("걷기")
+            this.wait(1)
+            this.enterState("쉬기")
+            this.wait(0.5)
+            this.sendValueTo("값", "피해", 7)
+            this.enterState("걷기")
+            this.sendValue("전체", 3)
+            this.setSheet(4, 2)
+            this.playFrames(1, 5, 12, false)
+            this.setLayer(3)
+            this.wait(1)
+            this.setTimeScale(50)
+            this.wait(0.5)
+            this.setTimeScale(100)
+            this.hitStop(0.1)
+            this.wrapScreen()
+            this.vx = 0
+            for n1 in (1..60) {
+                this.x += 9
+                this.tick()
+            }
+            this.stopOthers()
+            this.saveText("시험", "안녕")
+            this.log = this.loadText("시험", "없음")
+        })
+
+        this.onState("걷기", function() -> void {
+            while (true) {
+                this.x += 1
+                this.n = this.stateTime()
+                this.tick()
+            }
+        })
+
+        this.onState("쉬기", function() -> void {
+            this.log = this.stateName() + "!"
+            this.y -= 5
+        })
+
+        this.onAnimEnd(function() -> void {
+            this.log = "끝" + this.text(this.animFrame())
+        })
+
+        this.onWhen(function() -> bool { return this.x > 340 }, function() -> void {
+            this.y += 20
+        })
+    }
+}

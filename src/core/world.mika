@@ -46,6 +46,8 @@ class Script {
         Hook this.hook = hook
         bool this.done = false
         float this.until = 0.0          // 이 시각까지 쉰다
+        float this.value = a.lastValue  // 깨운 신호가 가져온 값
+        bool this.drop = false          // 이번 틱이 끝나면 멈춘다
     }
 }
 
@@ -95,8 +97,44 @@ class Actor {
         float this.bubbleEnd = 0.0
         list<Hook> this.hooks = []
         dict<int:list<int>> this.touched = {}   // hook 번호 -> 지금 닿아 있는 Actor id
+        // 애니메이션: 그림을 칸으로 나눠 frameNow번을 보인다
+        int this.sheetCols = 1
+        int this.sheetRows = 1
+        int this.frameNow = 0
+        int this.frameFrom = 0
+        int this.frameTo = 0
+        float this.frameRate = 0.0      // 0이면 멈춰 있다
+        bool this.frameLoop = true
+        float this.frameAt = 0.0
+        int this.layerNo = 0
+        string this.stateNow = ""
+        float this.stateSince = 0.0
+        dict<string:float> this.cooled = {}     // cooldown 이름 -> 다시 쓸 수 있는 시각
+        float this.lifeEnd = 0.0
+        float this.lastValue = 0.0
+        bool this.wraps = false
+        Actor this.hungOn = null
+        float this.hungX = 0.0
+        float this.hungY = 0.0
+        list<string> this.passes = []
+        // 플랫포머 보정 (틱)
+        int this.coyote = 6
+        int this.buffer = 7
+        float this.jumpCut = 1.0
+        int this.airJumps = 0
+        int this.airUsed = 0
+        float this.wallPush = 0.0
+        float this.wallSlide = 0.0
+        float this.wallKick = 0.0       // 벽을 차고 밀려나는 중인 속도
+        int this.wall = 0               // 벽에 붙은 쪽 -1 1
+        bool this.dropping = false      // 아래 키로 한쪽 발판을 내려가는 중
+        // 길찾기
+        list<float> this.wayX = []
+        list<float> this.wayY = []
+        int this.wayAt = 0              // 다시 찾을 틱
     }
     function isSolid() -> bool { return this.physics == "solid" }
+    function isFloor() -> bool { return this.physics == "solid" || this.physics == "oneway" }
     function isBlocked() -> bool { return this.physics == "body" || this.physics == "mover" }
 
     // ---- 처음 상태 ----
@@ -177,6 +215,70 @@ class Actor {
         this.ctrlSpeed = speed
         this.ctrlJump = jump
     }
+    function wrapScreen() -> void { this.wraps = true }
+    function passThrough(string name) -> void {
+        if (!(name in this.passes)) { this.passes.push(name) }
+    }
+    function tuneJump(float late, float early, float cut) -> void {
+        this.coyote = maxInt(int(late * 60.0), 0) + 1
+        this.buffer = maxInt(int(early * 60.0), 0) + 1
+        this.jumpCut = minFloat(maxFloat(cut, 0.0), 100.0) / 100.0
+    }
+    function setAirJumps(float n) -> void { this.airJumps = int(n) }
+    function setWallJump(float push, float slide) -> void {
+        this.wallPush = push
+        this.wallSlide = slide
+    }
+    function turnToward(string name, float most) -> void {
+        if (this.world.aim(this, name)) {
+            float want = atanDeg(this.world.aimY - this.y, this.world.aimX - this.x)
+            this.dir += minFloat(maxFloat(this.angleDiff(this.dir, want), 0.0 - most), most)
+        }
+    }
+    function chasePath(string name, float speed) -> void { this.world.walkPath(this, name, speed) }
+    function attachTo(string name, float x, float y) -> void {
+        this.hungOn = this.world.nearest(this, name)
+        this.hungX = x
+        this.hungY = y
+    }
+    function detach() -> void { this.hungOn = null }
+    function setOther(string name, string prop, float value) -> void {
+        Actor o = this.world.nearest(this, name)
+        if (o != null) { this.world.writeProp(o, prop, value) }
+    }
+    function setGroup(string name, string prop, float value) -> void {
+        for o in this.world.group(name) { this.world.writeProp(o, prop, value) }
+    }
+    function launch(string name, float angle, float speed) -> void {
+        Actor o = this.world.spawnAt(name, this.x, this.y)
+        if (o == null) { return }
+        o.dir = angle
+        o.angle = angle
+        o.vx = cosDeg(angle) * speed
+        o.vy = sinDeg(angle) * speed
+    }
+    function expireAfter(float seconds) -> void { this.lifeEnd = this.world.now + maxFloat(seconds, 0.0001) }
+    function placeMap(string text, string sign, string name, float size) -> void {
+        list<string> rows = text.split("\n")
+        for r in (0..rows.len() - 1) {
+            for c in (0..rows[r].len() - 1) {
+                if (rows[r][c] == sign) { this.world.spawnAt(name, this.x + float(c) * size, this.y - float(r) * size) }
+            }
+        }
+    }
+    function stopOthers() -> void {
+        for s in this.world.scripts {
+            if (s.a.id == this.id && (this.world.running == null || s.hook.id != this.world.running.hook.id)) { s.drop = true }
+        }
+    }
+    function setTimeScale(float percent) -> void { this.world.pace = minFloat(maxFloat(percent, 1.0), 400.0) / 100.0 }
+    function hitStop(float seconds) -> void { this.world.frozen = maxInt(this.world.frozen, int(seconds * 60.0)) }
+    function enterState(string name) -> void {
+        if (this.stateNow == name) { return }
+        this.stateNow = name
+        this.stateSince = this.world.now
+        this.world.turned.push(this)
+    }
     function tween(string prop, float to, float seconds, string ease) -> void { this.world.addTween(this, prop, to, seconds, ease) }
 
     // ---- 표시 ----
@@ -215,6 +317,47 @@ class Actor {
     function setAlpha(float percent) -> void { this.alpha = minFloat(maxFloat(percent / 100.0, 0.0), 1.0) }
     function setFlip(string side) -> void { this.flipped = side == "left" }
     function particles(string hex, float count) -> void { this.world.burst(this.x, this.y, hex, int(count)) }
+    function emitParticles(string hex, float count, float angle, float spread, float speed, float size, float seconds, float pull) -> void {
+        this.world.emit(this.x, this.y, hex, int(count), angle, spread, speed, size, seconds, pull)
+    }
+    function setSheet(float cols, float rows) -> void {
+        this.sheetCols = maxInt(int(cols), 1)
+        this.sheetRows = maxInt(int(rows), 1)
+    }
+    function setFrame(float n) -> void {
+        this.frameRate = 0.0
+        this.frameNow = maxInt(int(n), 0)
+    }
+    function playFrames(float a, float b, float rate, bool loop) -> void {
+        bool same = this.frameRate == rate && this.frameFrom == int(a) && this.frameTo == int(b) && this.frameLoop == loop
+        if (same || rate <= 0.0) { return }
+        this.frameFrom = maxInt(int(a), 0)
+        this.frameTo = maxInt(int(b), this.frameFrom)
+        this.frameRate = rate
+        this.frameLoop = loop
+        this.frameAt = this.world.now
+        this.frameNow = this.frameFrom
+    }
+    function setLayer(float n) -> void { this.layerNo = int(n) }
+    function cameraSmooth(float percent) -> void { this.world.camEase = minFloat(maxFloat(percent, 0.0), 100.0) / 100.0 }
+    function cameraBounds(float left, float right, float bottom, float top) -> void { this.world.camBox = [left, right, bottom, top] }
+    function cameraOffset(float x, float y) -> void {
+        this.world.camOffX = x
+        this.world.camOffY = y
+    }
+    function screenFade(string hex, float percent, float seconds) -> void {
+        this.world.fadeFrom = this.world.fadeNow()
+        this.world.fadeTo = minFloat(maxFloat(percent, 0.0), 100.0) / 100.0
+        this.world.fadeAt = this.world.now
+        this.world.fadeFor = maxFloat(seconds, 0.0001)
+        this.world.fadeHex = hex
+    }
+    function screenFlash(string hex, float seconds) -> void {
+        this.world.flashHex = hex
+        this.world.flashAt = this.world.now
+        this.world.flashFor = maxFloat(seconds, 0.0001)
+    }
+    function showHitboxes(bool on) -> void { this.world.boxes = on }
     function setBackground(string hex) -> void { this.world.background = hex }
     function cameraFollow(string name) -> void { this.world.camOn = this.world.nearest(this, name) }
     function cameraGoTo(float x, float y) -> void {
@@ -231,6 +374,9 @@ class Actor {
     function playNote(float n, float seconds) -> void { this.world.sound.note(n, seconds) }
     function send(string message) -> void { this.world.post("", message) }
     function sendTo(string name, string message) -> void { this.world.post(name, message) }
+    function sendValue(string message, float value) -> void { this.world.postValue("", message, value) }
+    function sendValueTo(string name, string message, float value) -> void { this.world.postValue(name, message, value) }
+    function saveText(string key, string value) -> void { this.world.storeText(key, value) }
     function saveData(string key, float value) -> void { this.world.store(key, value) }
     function log(string text) -> void { this.world.print_(this.name + ": " + text) }
 
@@ -240,6 +386,16 @@ class Actor {
     function mouseY() -> float { return this.world.pointY(this) }
     function mouseDown() -> bool { return this.world.input.down }
     function time() -> float { return this.world.now }
+    function rightDown() -> bool { return this.world.input.rightHeld }
+    function onScreen() -> bool { return this.visible && this.world.inView(this) }
+    function onWall() -> bool { return this.wall != 0 }
+    function stateName() -> string { return this.stateNow }
+    function stateTime() -> float { return this.world.now - this.stateSince }
+    function animFrame() -> float { return float(this.frameNow) }
+    function received() -> float {
+        Script s = this.world.running
+        return s != null && s.a.id == this.id ? s.value : this.lastValue
+    }
     function touching(string name) -> bool { return this.world.touches(this, name) }
     function key(string name) -> bool { return this.world.input.isHeld(name) }
     function pressed(string name) -> bool { return blocks.keyId(name) in this.world.input.pressed }
@@ -263,6 +419,39 @@ class Actor {
     }
     // 그 방향으로 쏜 선이 벽에 닿는 거리. 안 닿으면 length
     function ray(float angle, float length) -> float { return this.world.ray(this, angle, length) }
+    function rayHit(float angle, float length) -> string {
+        this.world.ray(this, angle, length)
+        return this.world.rayOn == null ? "" : this.world.rayOn.name
+    }
+    function sees(string name) -> bool {
+        if (!this.world.aim(this, name)) { return false }
+        float dx = this.world.aimX - this.x
+        float dy = this.world.aimY - this.y
+        float d = hypot(dx, dy)
+        Actor o = name == "mouse" ? null : this.world.nearest(this, name)
+        this.world.ray(this, atanDeg(dy, dx), d)
+        return this.world.rayOn == null || o != null && this.world.rayOn.id == o.id
+    }
+    function cooldown(string name, float seconds) -> bool {
+        if (this.world.now < this.cooled.get(name, 0.0)) { return false }
+        this.cooled[name] = this.world.now + seconds
+        return true
+    }
+    function chance(float percent) -> bool { return this.world.rand() * 100.0 < percent }
+    function approach(float v, float to, float step) -> float {
+        float n = fabs(step)
+        return v < to ? minFloat(v + n, to) : maxFloat(v - n, to)
+    }
+    function angleDiff(float a, float b) -> float {
+        float d = b - a
+        return d - 360.0 * floor((d + 180.0) / 360.0)
+    }
+    function pad(float v, float width) -> string {
+        string s = numText(fabs(v))
+        while (s.len() < int(width)) { s = "0" + s }
+        return v < 0.0 ? "-" + s : s
+    }
+    function loadText(string key, string fallback) -> string { return this.world.savedText(key, fallback) }
     function loadData(string key, float fallback) -> float { return this.world.saved(key, fallback) }
     function random(float a, float b) -> float {
         float lo = minFloat(a, b)
@@ -297,6 +486,8 @@ class Spark {
         float this.vy = vy
         float this.size = size
         float this.life = 1.0
+        float this.fade = 0.028         // 틱마다 줄어드는 양
+        float this.pull = 0.22          // 아래로 당기는 힘
         Color this.color = color
     }
 }
@@ -324,6 +515,8 @@ class Letter {
     function init(string to, string text) {
         string this.to = to             // 비어 있으면 모두에게
         string this.text = text
+        bool this.carries = false       // 값을 함께 보냈다
+        float this.value = 0.0
     }
 }
 
@@ -357,7 +550,26 @@ class World {
         float this.camY = 0.0
         float this.zoom = 1.0
         Actor this.camOn = null
+        float this.camEase = 0.12
+        float this.camOffX = 0.0
+        float this.camOffY = 0.0
+        list<float> this.camBox = []    // 왼쪽, 오른쪽, 아래, 위. 비어 있으면 끝이 없다
         float this.shake = 0.0
+        float this.pace = 1.0           // 게임 속도
+        int this.frozen = 0             // 멈칫하는 남은 틱
+        Script this.running = null
+        list<Actor> this.turned = []    // 이번 틱에 상태가 바뀐 것
+        string this.fadeHex = "#000000"
+        float this.fadeFrom = 0.0
+        float this.fadeTo = 0.0
+        float this.fadeAt = 0.0
+        float this.fadeFor = 0.0001
+        string this.flashHex = "#ffffff"
+        float this.flashAt = -9.0
+        float this.flashFor = 0.0001
+        bool this.boxes = false
+        Actor this.rayOn = null         // 마지막 ray가 닿은 벽
+        dict<string:string> this.savedTexts = {}
         string this.ended = ""
         float this.endedAt = 0.0
         int this.lastId = 0
@@ -448,6 +660,7 @@ class World {
     function begin(Actor a) -> void {
         this.fire(a, "on_update", "")
         this.fire(a, "on_timer", "")
+        this.fire(a, "on_when", "")
     }
     function roomy() -> bool {
         if (this.actors.len() >= 1000) {
@@ -480,6 +693,10 @@ class World {
         a.gravity = s.gravity
         a.bounciness = s.bounciness
         a.friction = s.friction
+        a.sheetCols = s.sheetCols
+        a.sheetRows = s.sheetRows
+        a.frameNow = s.frameNow
+        a.layerNo = s.layerNo
         a.dir = s.dir
         a.flipped = s.flipped
         this.addActor(a)
@@ -518,6 +735,11 @@ class World {
         this.camY = 0.0
         this.zoom = 1.0
         this.camOn = null
+        this.camEase = 0.12
+        this.camOffX = 0.0
+        this.camOffY = 0.0
+        this.camBox = []
+        this.turned = []
         this.shake = 0.0
         this.ended = ""
         this.build(name)
@@ -533,6 +755,11 @@ class World {
         this.rest = 0.0
         this.again = false
         this.next = ""
+        this.pace = 1.0
+        this.frozen = 0
+        this.fadeFrom = 0.0
+        this.fadeTo = 0.0
+        this.flashAt = -9.0
         this.resetVars()
         this.loaded = {}
         this.load(scene == "" ? this.firstScene() : scene, true)
@@ -558,6 +785,13 @@ class World {
     }
     function post(string to, string text) -> void {
         if (this.letters.len() < 1000) { this.letters.push(Letter(to, text)) }
+    }
+    function postValue(string to, string text, float value) -> void {
+        if (this.letters.len() >= 1000) { return }
+        Letter m = Letter(to, text)
+        m.carries = true
+        m.value = value
+        this.letters.push(m)
     }
     function endWith(string text) -> void {
         this.ended = text == "" ? " " : text
@@ -607,7 +841,7 @@ class World {
             return false
         }
         // 벽과는 맞닿기만 해도 닿은 것, 나머지는 조금 겹쳐야 닿은 것으로 본다
-        float slack = a.isSolid() || b.isSolid() ? 1.0 : 0.0 - (minFloat(minFloat(a.w, a.h), minFloat(b.w, b.h)) * 0.12)
+        float slack = a.isFloor() || b.isFloor() ? 1.0 : 0.0 - (minFloat(minFloat(a.w, a.h), minFloat(b.w, b.h)) * 0.12)
         float ox = a.fixed == b.fixed ? 0.0 : (a.fixed ? this.camX : 0.0 - this.camX)
         float oy = a.fixed == b.fixed ? 0.0 : (a.fixed ? this.camY : 0.0 - this.camY)
         return fabs(a.x + ox - b.x) <= (a.w + b.w) / 2.0 + slack && fabs(a.y + oy - b.y) <= (a.h + b.h) / 2.0 + slack
@@ -616,6 +850,11 @@ class World {
         float x = a.fixed ? a.x : a.x - this.camX
         float y = a.fixed ? a.y : a.y - this.camY
         return fabs(x) + a.w / 2.0 >= this.halfW() || fabs(y) + a.h / 2.0 >= this.halfH()
+    }
+    function inView(Actor a) -> bool {
+        float x = a.fixed ? a.x : a.x - this.camX
+        float y = a.fixed ? a.y : a.y - this.camY
+        return fabs(x) - a.w / 2.0 <= this.halfW() && fabs(y) - a.h / 2.0 <= this.halfH()
     }
     function touches(Actor a, string name) -> bool {
         if (name == "edge") {
@@ -635,6 +874,7 @@ class World {
         float dx = cosDeg(angle)
         float dy = sinDeg(angle)
         float best = length
+        this.rayOn = null
         for o in this.actors {
             if (!o.isSolid() || !o.visible || o.dead || o.id == a.id) { continue }
             float lo = 0.0
@@ -656,9 +896,124 @@ class World {
                 lo = maxFloat(lo, minFloat(t1, t2))
                 hi = minFloat(hi, maxFloat(t1, t2))
             }
-            if (hit && lo <= hi) { best = minFloat(best, lo) }
+            if (hit && lo <= hi) {
+                best = minFloat(best, lo)
+                this.rayOn = o
+            }
         }
         return best
+    }
+
+    // ---- 길찾기: 큰 칸으로 나눠 목표에서부터 퍼져 나가며 찾는다 ----
+
+    function blockedAt(Actor a, float x, float y, list<Actor> walls) -> bool {
+        for s in walls {
+            if (fabs(x - s.x) < (a.w + s.w) / 2.0 - 0.5 && fabs(y - s.y) < (a.h + s.h) / 2.0 - 0.5) { return true }
+        }
+        return false
+    }
+    function clearWay(Actor a, float x0, float y0, float x1, float y1, list<Actor> walls) -> bool {
+        float d = hypot(x1 - x0, y1 - y0)
+        int n = minInt(int(d / maxFloat(minFloat(a.w, a.h) / 3.0, 4.0)) + 1, 400)
+        for i in (1..n) {
+            float k = float(i) / float(n)
+            if (this.blockedAt(a, x0 + (x1 - x0) * k, y0 + (y1 - y0) * k, walls)) { return false }
+        }
+        return true
+    }
+    function findPath(Actor a, float gx, float gy) -> void {
+        a.wayX = []
+        a.wayY = []
+        list<Actor> walls = []
+        for s in this.actors {
+            if (s.isSolid() && s.visible && !s.dead && s.id != a.id && !this.ignores(a, s)) { walls.push(s) }
+        }
+        if (this.clearWay(a, a.x, a.y, gx, gy, walls)) { return }
+        // 칸의 기준점을 내 자리로 두면 처음 칸은 언제나 비어 있다
+        float cell = minFloat(maxFloat(minFloat(a.w, a.h) * 0.75, 16.0), 60.0)
+        int tx = int(floor((gx - a.x) / cell + 0.5))
+        int ty = int(floor((gy - a.y) / cell + 0.5))
+        int wide = 4001
+        dict<int:int> from_ = {}
+        list<int> queue = [2000 * wide + 2000]
+        from_[queue[0]] = -1
+        list<int> stepX = [1, -1, 0, 0, 1, 1, -1, -1]
+        list<int> stepY = [0, 0, 1, -1, 1, -1, 1, -1]
+        int head = 0
+        int best = queue[0]
+        float bestD = 1000000000.0
+        while (head < queue.len() && head < 2500) {
+            int at = queue[head]
+            head += 1
+            int cx = at / wide - 2000
+            int cy = at % wide - 2000
+            float d = hypot(float(tx - cx), float(ty - cy))
+            if (d < bestD) {
+                bestD = d
+                best = at
+            }
+            if (d < 0.5) { break }
+            for i in (0..7) {
+                int nx = cx + stepX[i]
+                int ny = cy + stepY[i]
+                int key = (nx + 2000) * wide + ny + 2000
+                if (key in from_ || nx > 1999 || nx < -1999 || ny > 1999 || ny < -1999) { continue }
+                float px = a.x + float(nx) * cell
+                float py = a.y + float(ny) * cell
+                if (this.blockedAt(a, px, py, walls)) { continue }
+                // 모서리를 가로지르지 않는다
+                if (i > 3 && (this.blockedAt(a, a.x + float(cx) * cell, py, walls) || this.blockedAt(a, px, a.y + float(cy) * cell, walls))) { continue }
+                from_[key] = at
+                queue.push(key)
+            }
+        }
+        list<float> xs = []
+        list<float> ys = []
+        int at = best
+        while (from_[at] >= 0) {
+            xs.push(a.x + float(at / wide - 2000) * cell)
+            ys.push(a.y + float(at % wide - 2000) * cell)
+            at = from_[at]
+        }
+        xs.reverse()
+        ys.reverse()
+        // 곧게 갈 수 있는 곳은 사이의 점을 뺀다
+        float x = a.x
+        float y = a.y
+        int i = 0
+        while (i < xs.len()) {
+            int k = xs.len() - 1
+            while (k > i && !this.clearWay(a, x, y, xs[k], ys[k], walls)) { k -= 1 }
+            x = xs[k]
+            y = ys[k]
+            a.wayX.push(x)
+            a.wayY.push(y)
+            i = k + 1
+        }
+    }
+    function walkPath(Actor a, string name, float speed) -> void {
+        if (!this.aim(a, name)) { return }
+        float gx = this.aimX
+        float gy = this.aimY
+        int tick = int(this.now * 60.0 + 0.5)
+        if (tick >= a.wayAt) {
+            this.findPath(a, gx, gy)
+            a.wayAt = tick + 20 + a.id % 7
+        }
+        while (a.wayX.len() > 0 && hypot(a.wayX[0] - a.x, a.wayY[0] - a.y) <= speed) {
+            a.wayX.pop(0)
+            a.wayY.pop(0)
+        }
+        if (a.wayX.len() > 0) {
+            gx = a.wayX[0]
+            gy = a.wayY[0]
+        }
+        float d = hypot(gx - a.x, gy - a.y)
+        if (d < 0.001) { return }
+        float n = minFloat(speed, d)
+        a.shift((gx - a.x) / d * n, (gy - a.y) / d * n)
+        a.dir = atanDeg(gy - a.y, gx - a.x)
+        if (fabs(gx - a.x) > 1.0) { a.flipped = gx < a.x }
     }
 
     // nx, ny 방향의 면에 부딪힌 것처럼 이동 방향과 속도를 뒤집는다 (멀어지는 중이면 그대로)
@@ -712,6 +1067,74 @@ class World {
             this.sparks.push(Spark(x, y, cosDeg(ang) * v, sinDeg(ang) * v + 2.0, 5.0 + this.rand() * 8.0, color))
         }
     }
+    function emit(float x, float y, string hex, int count, float angle, float spread, float speed, float size, float seconds, float pull) -> void {
+        Color color = gfx.parseColor(hex)
+        for i in (1..minInt(count, 200)) {
+            if (this.sparks.len() >= 800) { return }
+            float ang = angle + (this.rand() - 0.5) * spread
+            float v = speed * (0.6 + this.rand() * 0.8)
+            Spark s = Spark(x, y, cosDeg(ang) * v, sinDeg(ang) * v, size * (0.7 + this.rand() * 0.6), color)
+            s.fade = 1.0 / maxFloat(seconds * 60.0, 1.0)
+            s.pull = pull
+            this.sparks.push(s)
+        }
+    }
+    function fadeNow() -> float { return this.fadeFrom + (this.fadeTo - this.fadeFrom) * minFloat((this.now - this.fadeAt) / this.fadeFor, 1.0) }
+    // 같은 층에서는 목록 순서대로, 층이 클수록 나중에 그린다
+    function ordered() -> list<Actor> {
+        list<int> layers = []
+        for a in this.actors {
+            if (!(a.layerNo in layers)) { layers.push(a.layerNo) }
+        }
+        if (layers.len() <= 1) { return this.actors }
+        layers.sort()
+        list<Actor> out = []
+        for n in layers {
+            for a in this.actors {
+                if (a.layerNo == n) { out.push(a) }
+            }
+        }
+        return out
+    }
+    function animTick() -> void {
+        for a in this.actors {
+            if (a.frameRate <= 0.0) { continue }
+            int n = int((this.now - a.frameAt) * a.frameRate + 0.0001)
+            int size = a.frameTo - a.frameFrom + 1
+            if (a.frameLoop || n < size) {
+                a.frameNow = a.frameFrom + n % size
+            } else {
+                a.frameNow = a.frameTo
+                a.frameRate = 0.0
+                this.fire(a, "on_anim_end", "")
+            }
+        }
+    }
+    function lifeTick() -> void {
+        for a in this.actors {
+            if (a.lifeEnd > 0.0 && this.now >= a.lifeEnd) { a.dead = true }
+            if (a.hungOn == null) { continue }
+            if (a.hungOn.dead) {
+                a.hungOn = null
+                continue
+            }
+            a.x = a.hungOn.x + (a.hungOn.flipped ? 0.0 - a.hungX : a.hungX)
+            a.y = a.hungOn.y + a.hungY
+            a.flipped = a.hungOn.flipped
+        }
+    }
+    // 상태가 바뀐 오브젝트의 이전 상태 코드를 멈추고 새 상태를 시작한다
+    function stateTick() -> void {
+        if (this.turned.len() == 0) { return }
+        list<Actor> all = this.turned
+        this.turned = []
+        for a in all {
+            for s in this.scripts {
+                if (s.a.id == a.id && s.hook.event == "on_state" && s.hook.arg != a.stateNow && !s.done) { this.cut(s) }
+            }
+            if (!a.dead && a.stateNow != "") { this.fire(a, "on_state", a.stateNow) }
+        }
+    }
     function readProp(Actor a, string prop) -> float {
         if (prop == "x") { return a.x }
         if (prop == "y") { return a.y }
@@ -759,7 +1182,15 @@ class World {
         list<string> lines = file.lines(this.savePath) else []
         for line in lines {
             int at = line.indexOf("\t")
-            if (at > 0) { this.saves[line[0:at]] = float(line[at + 1:].trim()) else 0.0 }
+            if (at <= 0) { continue }
+            string value = line[at + 1:].replace("\r", "")
+            if (value.startsWith("\"")) {
+                list<string> parts = []
+                for part in value[1:].split("\\\\") { parts.push(part.replace("\\n", "\n")) }
+                this.savedTexts[line[0:at]] = "\\".join(parts)
+            } else {
+                this.saves[line[0:at]] = float(value.trim()) else 0.0
+            }
         }
     }
     function saved(string key, float fallback) -> float {
@@ -771,15 +1202,45 @@ class World {
         string clean = key.replace("\t", " ").replace("\n", " ")
         if (clean in this.saves && this.saves[clean] == value) { return }
         this.saves[clean] = value
+        this.writeSaves()
+    }
+    function savedText(string key, string fallback) -> string {
+        this.readSaves()
+        return this.savedTexts.get(key, fallback)
+    }
+    function storeText(string key, string value) -> void {
+        this.readSaves()
+        string clean = key.replace("\t", " ").replace("\n", " ")
+        if (clean in this.savedTexts && this.savedTexts[clean] == value) { return }
+        this.savedTexts[clean] = value
+        this.writeSaves()
+    }
+    function writeSaves() -> void {
         string out = ""
         for k in this.saves { out += "${k}\t${numText(this.saves[k])}\n" }
+        for k in this.savedTexts { out += k + "\t\"" + this.savedTexts[k].replace("\\", "\\\\").replace("\n", "\\n") + "\n" }
         file.write(this.savePath, out) else false
     }
 
     // ---- 물리 ----
 
+    function ignores(Actor a, Actor s) -> bool {
+        for name in a.passes {
+            if (name == s.name || name.startsWith("#") && name[1:] in s.tag.split()) { return true }
+        }
+        return false
+    }
+    // 위에서 내려올 때만 받쳐 주는 발판
+    function ledgeUnder(Actor a, float before, list<Actor> ledges) -> Actor {
+        for s in ledges {
+            float top = s.y + s.h / 2.0
+            if (s.id != a.id && fabs(a.x - s.x) < (a.w + s.w) / 2.0 - 0.01 && before - a.h / 2.0 >= top - 0.01 && a.y - a.h / 2.0 < top && !this.ignores(a, s)) { return s }
+        }
+        return null
+    }
     function hitSolid(Actor a, list<Actor> solids) -> Actor {
         for s in solids {
+            if (a.passes.len() > 0 && this.ignores(a, s)) { continue }
             if (s.id != a.id && fabs(a.x - s.x) < (a.w + s.w) / 2.0 - 0.01 && fabs(a.y - s.y) < (a.h + s.h) / 2.0 - 0.01) {
                 return s
             }
@@ -787,7 +1248,7 @@ class World {
         return null
     }
     function rebound(float v, float k) -> float { return k > 0.0 && fabs(v) * k > 1.0 ? 0.0 - v * k : 0.0 }
-    function slide(Actor a, float dx, float dy, list<Actor> solids) -> void {
+    function slide(Actor a, float dx, float dy, list<Actor> solids, list<Actor> ledges) -> void {
         int steps = maxInt(int(ceil(maxFloat(fabs(dx), fabs(dy)) / 6.0)), 1)
         steps = minInt(steps, 100)
         if (dx != 0.0) {
@@ -795,6 +1256,7 @@ class World {
                 a.x += dx / float(steps)
                 Actor s = this.hitSolid(a, solids)
                 if (s != null) {
+                    a.wall = dx > 0.0 ? 1 : -1
                     a.x = dx > 0.0 ? s.x - (s.w + a.w) / 2.0 : s.x + (s.w + a.w) / 2.0
                     a.vx = this.rebound(a.vx, a.bounciness)
                     break
@@ -803,8 +1265,10 @@ class World {
         }
         if (dy != 0.0) {
             for i in (1..steps) {
+                float before = a.y
                 a.y += dy / float(steps)
                 Actor s = this.hitSolid(a, solids)
+                if (s == null && dy < 0.0 && !a.dropping && ledges.len() > 0) { s = this.ledgeUnder(a, before, ledges) }
                 if (s != null) {
                     if (dy < 0.0) {
                         a.y = s.y + (s.h + a.h) / 2.0
@@ -834,13 +1298,27 @@ class World {
         a.shift(dx * a.ctrlSpeed, 0.0)
         for key in k.pressed {
             if (key == "up" || key == "space" || key == "w") {
-                a.wantJump = 7
+                a.wantJump = a.buffer
             }
         }
+        for key in k.released {
+            if ((key == "up" || key == "space" || key == "w") && a.vy > 0.0) { a.vy = a.vy * a.jumpCut }
+        }
+        a.dropping = dy < 0.0
+        if (a.wallKick != 0.0) {
+            a.shift(a.wallKick, 0.0)
+            a.wallKick = fabs(a.wallKick) < 0.5 ? 0.0 : a.wallKick * 0.86
+        }
+        if (a.wallSlide > 0.0 && a.wall != 0 && !a.onGround) { a.vy = maxFloat(a.vy, 0.0 - a.wallSlide) }
         // 살짝 일찍 누르거나 발판을 막 벗어난 점프도 받아 준다
         if (a.wantJump > 0) {
             a.wantJump -= 1
-            if (a.air < 6) {
+            bool ground = a.air < a.coyote
+            bool wall = !ground && a.wallPush > 0.0 && a.wall != 0
+            bool again = !ground && !wall && a.airUsed < a.airJumps
+            if (ground || wall || again) {
+                if (wall) { a.wallKick = a.wall > 0 ? 0.0 - a.wallPush : a.wallPush }
+                if (again) { a.airUsed += 1 }
                 a.vy = a.ctrlJump
                 a.air = 99
                 a.wantJump = 0
@@ -850,9 +1328,10 @@ class World {
     }
     function physics() -> void {
         list<Actor> solids = []
+        list<Actor> ledges = []
         for a in this.actors {
-            if (a.isSolid() && a.visible && !a.dead) {
-                solids.push(a)
+            if (a.isFloor() && a.visible && !a.dead) {
+                if (a.isSolid()) { solids.push(a) } else { ledges.push(a) }
             }
         }
         for a in this.actors {
@@ -867,12 +1346,25 @@ class World {
                     a.mx += a.ground.x - a.ground.px
                     a.my += a.ground.y - a.ground.py
                 }
+                Actor was = a.ground
                 a.ground = null
                 a.onGround = false
+                a.wall = 0
                 if (a.physics == "body") {
                     a.vy = maxFloat(a.vy - 0.8 * a.gravity, -22.0)
                 }
-                this.slide(a, a.vx + a.mx, a.vy + a.my, solids)
+                this.slide(a, a.vx + a.mx, a.vy + a.my, solids, ledges)
+                // 올라오는 한쪽 발판에 계속 서 있는다
+                if (!a.onGround && was != null && !was.dead && was.physics == "oneway" && a.vy <= 0.0 && !a.dropping && fabs(a.x - was.x) < (a.w + was.w) / 2.0) {
+                    float top = was.y + (was.h + a.h) / 2.0
+                    if (fabs(a.y - top) < 12.0) {
+                        a.y = top
+                        a.vy = 0.0
+                        a.onGround = true
+                        a.ground = was
+                    }
+                }
+                if (a.onGround) { a.airUsed = 0 }
                 if (a.onGround && a.friction > 0.0) {
                     a.vx = a.vx * maxFloat(1.0 - a.friction, 0.0)
                 }
@@ -882,6 +1374,16 @@ class World {
             } else {
                 a.x += a.vx
                 a.y += a.vy
+            }
+            if (a.wraps) {
+                float cx = a.fixed ? 0.0 : this.camX
+                float cy = a.fixed ? 0.0 : this.camY
+                float lx = this.halfW() + a.w / 2.0
+                float ly = this.halfH() + a.h / 2.0
+                if (a.x - cx > lx) { a.x = cx - lx }
+                if (a.x - cx < 0.0 - lx) { a.x = cx + lx }
+                if (a.y - cy > ly) { a.y = cy - ly }
+                if (a.y - cy < 0.0 - ly) { a.y = cy + ly }
             }
             if (a.inside) {
                 float cx = a.fixed ? 0.0 : this.camX
@@ -904,7 +1406,8 @@ class World {
             Actor a = this.actors[n]
             for i in (0..a.hooks.len() - 1) {
                 Hook h = a.hooks[i]
-                if (h.event != "on_touch") {
+                bool ends = h.event == "on_touch_end"
+                if (h.event != "on_touch" && !ends) {
                     continue
                 }
                 list<int> now = []
@@ -923,8 +1426,8 @@ class World {
                 if (i in a.touched) {
                     before = a.touched[i]
                 }
-                for id in now {
-                    if (!(id in before)) {
+                for id in (ends ? before : now) {
+                    if (!(id in (ends ? now : before))) {
                         this.scripts.push(this.open(a, h))
                     }
                 }
@@ -937,6 +1440,11 @@ class World {
 
     function busy() -> bool { return this.next != "" || this.again || this.ended != "" }
     function tick() -> void {
+        // 멈칫하는 동안 누른 키는 버리지 않고 끝난 뒤에 쓴다
+        if (this.frozen > 0 && this.ended == "") {
+            this.frozen -= 1
+            return
+        }
         this.now += 1.0 / 60.0
         if (this.ended != "") {
             bool go = this.input.clicked || "space" in this.input.pressed || "enter" in this.input.pressed
@@ -953,11 +1461,13 @@ class World {
         for key in this.input.released {
             for a in this.actors { this.fire(a, "on_key_up", key) }
         }
-        if (this.input.clicked) {
-            int i = this.actors.len() - 1
+        if (this.input.clicked || this.input.rightClicked) {
+            list<Actor> all = this.ordered()
+            int i = all.len() - 1
             while (i >= 0) {
-                if (this.touches(this.actors[i], "mouse")) {
-                    this.fire(this.actors[i], "on_click", "")
+                if (this.touches(all[i], "mouse")) {
+                    if (this.input.clicked) { this.fire(all[i], "on_click", "") }
+                    if (this.input.rightClicked) { this.fire(all[i], "on_right_click", "") }
                     break
                 }
                 i -= 1
@@ -966,29 +1476,43 @@ class World {
         int n = 0
         while (n < this.scripts.len() && !this.busy()) {
             Script s = this.scripts[n]
-            if (!s.done && !s.a.dead && this.now >= s.until) { this.resume(s) }
+            if (!s.done && !s.drop && !s.a.dead && this.now >= s.until) {
+                this.running = s
+                this.resume(s)
+            }
             n += 1
         }
+        this.running = null
+        this.stateTick()
         list<Letter> sent = this.letters
         this.letters = []
         for m in sent {
             for a in this.actors {
-                if (m.to == "" || m.to == a.name || m.to.startsWith("#") && m.to[1:] in a.tag.split()) { this.fire(a, "on_message", m.text) }
+                if (m.to == "" || m.to == a.name || m.to.startsWith("#") && m.to[1:] in a.tag.split()) {
+                    if (m.carries) { a.lastValue = m.value }
+                    this.fire(a, "on_message", m.text)
+                }
             }
         }
         this.tweenTick()
         this.physics()
+        this.lifeTick()
+        this.animTick()
         this.touchEvents()
         this.sweep()
         this.sparksTick()
         if (this.camOn != null) {
-            this.camX += (this.camOn.x - this.camX) * 0.12
+            this.camX += (this.camOn.x + (this.camOn.flipped ? 0.0 - this.camOffX : this.camOffX) - this.camX) * this.camEase
             // 세로로는 가운데에서 많이 벗어났을 때만 따라간다
-            float gap = this.camOn.y - this.camY
+            float gap = this.camOn.y + this.camOffY - this.camY
             float room = this.halfH() * 0.5
             if (fabs(gap) > room) {
-                this.camY += (gap > 0.0 ? gap - room : gap + room) * 0.12
+                this.camY += (gap > 0.0 ? gap - room : gap + room) * this.camEase
             }
+        }
+        if (this.camBox.len() == 4) {
+            this.camX = this.boxed(this.camX, this.camBox[0], this.camBox[1], this.halfW())
+            this.camY = this.boxed(this.camY, this.camBox[2], this.camBox[3], this.halfH())
         }
         this.shake = this.shake < 0.3 ? 0.0 : this.shake * 0.88
         this.input.endTick()
@@ -1000,13 +1524,17 @@ class World {
             this.load(to, true)
         }
     }
+    // 화면이 범위보다 넓으면 가운데에 둔다
+    function boxed(float v, float lo, float hi, float half) -> float {
+        return hi - lo <= half * 2.0 ? (lo + hi) / 2.0 : minFloat(maxFloat(v, lo + half), hi - half)
+    }
     function sparksTick() -> void {
         bool gone = false
         for s in this.sparks {
             s.x += s.vx
             s.y += s.vy
-            s.vy -= 0.22
-            s.life -= 0.028
+            s.vy -= s.pull
+            s.life -= s.fade
             if (s.life <= 0.0) { gone = true }
         }
         if (gone) {
@@ -1016,7 +1544,7 @@ class World {
     function sweep() -> void {
         bool gone = false
         for s in this.scripts {
-            if (s.a.dead && !s.done) { this.cut(s) }
+            if ((s.a.dead || s.drop) && !s.done) { this.cut(s) }
             if (s.done) { gone = true }
         }
         if (gone) { this.scripts = this.scripts.filter(function(Script s) -> bool { return !s.done }) }
@@ -1039,7 +1567,7 @@ class World {
 
     // 지난 시간만큼 틱을 돌린다
     function advance(float seconds) -> void {
-        this.rest += minFloat(seconds, 0.1)
+        this.rest += minFloat(seconds, 0.1) * this.pace
         while (this.rest >= 1.0 / 60.0) {
             this.rest -= 1.0 / 60.0
             this.tick()
@@ -1067,7 +1595,8 @@ class World {
             }
             int handle = src == null ? -1 : g.image(this.shelf().path(src))
             if (handle >= 0) {
-                g.imageAt(handle, x, y, a.w * s, a.h * s, a.angle, a.alpha, a.flipped)
+                int cell = a.frameNow % (a.sheetCols * a.sheetRows)
+                g.imageCell(handle, x, y, a.w * s, a.h * s, a.angle, a.alpha, a.flipped, a.sheetCols, a.sheetRows, cell)
             } else {
                 Color gray = g.color("#adb5bd")
                 g.shapeAt(0, x, y, a.w * s, a.h * s, a.angle, gray, a.alpha * 0.6, 6.0, gray, 0.0)
@@ -1104,7 +1633,8 @@ class World {
             cx += (this.rand() - 0.5) * this.shake * 2.0 * s
             cy += (this.rand() - 0.5) * this.shake * 2.0 * s
         }
-        for a in this.actors {
+        list<Actor> all = this.ordered()
+        for a in all {
             if (a.visible && !a.fixed) {
                 float sx = cx + a.x * z
                 float sy = cy - a.y * z
@@ -1117,11 +1647,24 @@ class World {
         for p in this.sparks {
             g.shapeAt(0, cx + p.x * z, cy - p.y * z, p.size * p.life * z, p.size * p.life * z, p.life * 300.0, p.color, p.life, 1.0, p.color, 0.0)
         }
-        for a in this.actors {
+        for a in all {
             if (a.visible && a.fixed) {
                 this.drawActor(g, a, mx, my, s, true)
             }
         }
+        if (this.boxes) {
+            for a in all {
+                float k = a.fixed ? s : z
+                float bx = (a.fixed ? mx : cx) + (a.x - a.w / 2.0) * k
+                float by = (a.fixed ? my : cy) - (a.y + a.h / 2.0) * k
+                g.outline(bx, by, a.w * k, a.h * k, a.isFloor() ? "#51cf66" : (a.visible ? "#ff6b6b" : "#868e96"), 1.5)
+                g.text(a.name + (a.stateNow == "" ? "" : " [" + a.stateNow + "]"), bx, by - 15.0, 11.0, "#ff6b6b")
+            }
+        }
+        float cover = this.fadeNow()
+        if (cover > 0.0) { g.rectAlpha(x, y, w, h, 0.0, this.fadeHex, cover) }
+        float flash = 1.0 - (this.now - this.flashAt) / this.flashFor
+        if (flash > 0.0) { g.rectAlpha(x, y, w, h, 0.0, this.flashHex, flash * 0.85) }
         for a in this.actors {
             if (a.visible && a.bubble != "" && this.now < a.bubbleEnd) {
                 float k = a.fixed ? s : z

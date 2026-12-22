@@ -35,28 +35,34 @@ function templates() -> dict<string:string> {
         "count": "{0} 개수", "ray": "각도 {0} 길이 {1} 벽 거리", "random": "무작위 {0} ~ {1}", "abs": "{0} 의 절댓값", "round": "{0} 반올림",
         "floor": "{0} 내림", "ceil": "{0} 올림", "sqrt": "{0} 의 제곱근", "pow": "{0} 의 {1} 제곱", "sign": "{0} 의 부호", "min": "{0} 와 {1} 중 작은 값",
         "max": "{0} 와 {1} 중 큰 값", "clamp": "{0} 을 {1} ~ {2} 로", "lerp": "{0} ~ {1} 사이 {2}", "sin": "sin {0}", "cos": "cos {0}",
-        "text": "글자로 {0}", "number": "숫자로 {0}", "loadData": "저장값 {0} 없으면 {1}", "len": "{0} 의 길이"
+        "text": "글자로 {0}", "number": "숫자로 {0}", "loadData": "저장값 {0} 없으면 {1}", "len": "{0} 의 길이",
+        "loadText": "저장한 글 {0} 없으면 {1}", "cooldown": "{0} 을 {1} 초마다 쓸 수 있는가", "sees": "{0} 이 보이는가", "rayHit": "각도 {0} 길이 {1} 에서 닿는 벽",
+        "chance": "{0} % 확률", "approach": "{0} 을 {1} 쪽으로 {2} 씩", "angleDiff": "각도 {0} 에서 {1} 까지", "pad": "{0} 을 {1} 자리로",
+        "upper": "{0} 대문자로", "lower": "{0} 소문자로", "trim": "{0} 앞뒤 빈칸 없애기", "replace": "{0} 에서 {1} 를 {2} 로", "startsWith": "{0} 이 {1} 로 시작하는가",
+        "endsWith": "{0} 이 {1} 로 끝나는가", "indexOf": "{0} 에서 {1} 의 자리", "split": "{0} 을 {1} 로 나누기", "join": "{0} 로 {1} 잇기", "index": "{0} 에서 {1} 의 번호",
+        "method.count": "{0} 에 {1} 의 개수", "get": "사전 {0} 의 {1} 없으면 {2}", "keys": "사전 {0} 의 이름들", "values": "사전 {0} 의 값들"
     }
 }
 function words() -> dict<string:string> {
-    return {"onGround": "바닥에 닿았는가", "visible": "보이는가", "mouseDown": "마우스를 눌렀는가", "mouseX": "마우스 x", "mouseY": "마우스 y", "time": "타이머", "scale": "배율"}
+    return {"onGround": "바닥에 닿았는가", "visible": "보이는가", "mouseDown": "마우스를 눌렀는가", "mouseX": "마우스 x", "mouseY": "마우스 y", "time": "타이머", "scale": "배율", "rightDown": "오른쪽을 눌렀는가", "onScreen": "화면 안인가", "onWall": "벽에 붙었는가", "stateName": "상태", "stateTime": "상태 시간", "animFrame": "애니메이션 칸", "received": "받은 값"}
 }
 
 function isBool(Expr e) -> bool {
     if (e.kind == "bool" || e.kind == "not") { return true }
     if (e.kind == "bin") { return e.name in ["&&", "||", "==", "!=", "<", ">", "<=", ">=", "in"] }
-    if (e.kind == "call") { return e.name in ["touching", "key", "pressed"] }
-    return e.name in ["onGround", "visible", "mouseDown"] && (e.kind == "prop" || e.kind == "get")
+    if (e.kind == "call") { return e.name in ["touching", "key", "pressed", "sees", "cooldown", "chance"] }
+    if (e.kind == "method") { return e.name in ["startsWith", "endsWith"] }
+    return e.name in ["onGround", "visible", "mouseDown", "rightDown", "onScreen", "onWall"] && (e.kind == "prop" || e.kind == "get")
 }
 // 값 블록으로 그리는 식인가. 아니면 한 칸으로 그린다
 function isBlock(Expr e) -> bool {
-    if (e.kind in ["bin", "not", "call", "user", "get", "index"]) { return true }
+    if (e.kind in ["bin", "not", "call", "user", "get", "index", "if", "method", "slice", "raw"]) { return true }
     if (e.kind == "neg") { return e.kids[0].kind != "num" }
     return e.kind == "prop" && e.name in words()
 }
 // want 자리에 e를 넣을 수 있는가
 function fits(string want, Expr e) -> bool {
-    if (e.kind == "var" || e.kind == "global" || e.kind == "field" || e.kind == "index" || e.kind == "user") { return true }
+    if (e.kind == "var" || e.kind == "global" || e.kind == "field" || e.kind in ["index", "user", "if", "method", "slice", "raw"]) { return true }
     if (want == "cond") { return isBool(e) }
     if (want == "num" || want == "list") { return !isBool(e) }
     return true
@@ -83,7 +89,14 @@ function build(Expr e, list<int> path, string want, dict<string:list<string>> fu
         n = leafNode("var", e.kind == "field" ? "this." + e.name : e.name, false, g, size)
     } else if (e.kind == "prop" && !(e.name in words())) {
         n = leafNode("var", e.name, false, g, size)
-    } else if (e.kind == "list") {
+    } else if (e.kind == "raw") {
+        n = Node("rep", "", false)
+        n.parts.push(Part(g.monoFit(e.name.replace("\n", " "), size, 300.0), null))
+        n.w = 18.0 + g.textWidth(n.parts[0].word, size, false)
+        n.parts[0].w = n.w - 18.0
+    } else if (e.kind == "none") {
+        n = leafNode("lit", "끝", false, g, size)
+    } else if (e.kind == "list" || e.kind == "dict") {
         n = leafNode("lit", expr.short(e, []), false, g, size)
     } else {
         n = Node("rep", "", isBool(e))
@@ -105,6 +118,18 @@ function build(Expr e, list<int> path, string want, dict<string:list<string>> fu
         } else if (e.kind == "get") {
             n.parts.push(Part("", chooser(e.kids[0], under(path, 0), "near", funcs, g, size)))
             n.parts.push(Part("의 " + e.name, null))
+        } else if (e.kind == "if") {
+            n.parts.push(Part("", build(e.kids[0], under(path, 0), "cond", funcs, g, size)))
+            n.parts.push(Part("이면", null))
+            n.parts.push(Part("", build(e.kids[1], under(path, 1), "any", funcs, g, size)))
+            n.parts.push(Part("아니면", null))
+            n.parts.push(Part("", build(e.kids[2], under(path, 2), "any", funcs, g, size)))
+        } else if (e.kind == "slice") {
+            n.parts.push(Part("", build(e.kids[0], under(path, 0), "any", funcs, g, size)))
+            n.parts.push(Part("의", null))
+            n.parts.push(Part("", build(e.kids[1], under(path, 1), "num", funcs, g, size)))
+            n.parts.push(Part("~", null))
+            n.parts.push(Part("", build(e.kids[2], under(path, 2), "num", funcs, g, size)))
         } else if (e.kind == "index") {
             n.parts.push(Part("", build(e.kids[0], under(path, 0), "list", funcs, g, size)))
             n.parts.push(Part("의", null))
@@ -112,7 +137,7 @@ function build(Expr e, list<int> path, string want, dict<string:list<string>> fu
             n.parts.push(Part("번째", null))
         } else {
             dict<string:string> all = templates()
-            string shape = e.kind == "user" ? "" : all.get(e.name, "")
+            string shape = e.kind == "user" ? "" : (e.kind == "method" && e.name == "count" ? all["method.count"] : all.get(e.name, ""))
             if (shape == "") {
                 shape = e.name
                 for i in (0..e.kids.len() - 1) { shape += " {${i}}" }
@@ -132,13 +157,13 @@ function build(Expr e, list<int> path, string want, dict<string:list<string>> fu
                 }
                 Expr kid = e.kids[i]
                 string what = ""
-                if (e.name in ["touching", "distance", "angleTo", "count"]) { what = "near" }
+                if (e.kind == "call" && e.name in ["touching", "distance", "angleTo", "count", "sees"]) { what = "near" }
                 if (e.name in ["key", "pressed"]) { what = "key" }
                 if (what != "" && kid.kind == "str") {
                     n.parts.push(Part("", chooser(kid, under(path, i), what, funcs, g, size)))
                 } else {
                     string inner = e.kind == "bin" ? (e.name == "&&" || e.name == "||" ? "cond" : "num") : (e.name == "len" ? "list" : "num")
-                    if (e.kind == "user" || e.name == "number" || e.name == "loadData" && i == 0 || e.name == "==" || e.name == "!=") { inner = "any" }
+                    if (e.kind == "method" || e.name in ["cooldown", "loadText"] || e.kind == "user" || e.name == "number" || e.name == "loadData" && i == 0 || e.name == "==" || e.name == "!=") { inner = "any" }
                     if (takes != "") { inner = takes == "bool" ? "cond" : (takes == "num" ? "num" : "any") }
                     n.parts.push(Part("", build(kid, under(path, i), inner, funcs, g, size)))
                 }

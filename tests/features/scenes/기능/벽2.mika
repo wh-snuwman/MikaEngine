@@ -1,0 +1,14 @@
+import SNUWFIELD
+from project import Vars
+
+class Block2 : SNUWFIELD.GameObject {
+    function init(Vars vars) {
+        super.init("벽2", "rect")
+        Vars this.vars = vars
+        this.place(-60, 0, 30, 220)
+        this.physics = "solid"
+    }
+
+    function scripts() -> void {
+    }
+}

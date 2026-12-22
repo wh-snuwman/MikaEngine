@@ -84,6 +84,21 @@ class GameObject : Actor {
     function onKeyUp(string key, function() -> void run) -> void { this.hook("on_key_up", key, run) }
     function onClick(function() -> void run) -> void { this.hook("on_click", "", run) }
     function onTouch(string name, function() -> void run) -> void { this.hook("on_touch", name, run) }
+    function onRightClick(function() -> void run) -> void { this.hook("on_right_click", "", run) }
+    function onTouchEnd(string name, function() -> void run) -> void { this.hook("on_touch_end", name, run) }
+    function onState(string name, function() -> void run) -> void { this.hook("on_state", name, run) }
+    function onAnimEnd(function() -> void run) -> void { this.hook("on_anim_end", "", run) }
+    // 조건이 거짓에서 참이 될 때마다 한 번
+    function onWhen(function() -> bool test, function() -> void run) -> void {
+        this.hook("on_when", "", function() -> void {
+            while (true) {
+                while (!test()) { this.tick() }
+                run()
+                while (test()) { this.tick() }
+                this.tick()
+            }
+        })
+    }
     function onMessage(string message, function() -> void run) -> void { this.hook("on_message", message, run) }
     function onClone(function() -> void run) -> void { this.hook("on_clone", "", run) }
 
@@ -286,6 +301,7 @@ function run(Game game) -> void {
     float last = time.now()
     float look = last
     bool wasDown = false
+    bool wasRight = false
     string box = "................................".replace(".", "        ")   // 메시지 하나가 들어갈 자리
     while (!graphics.shouldClose()) {
         if (inside) { pump(box) } else { graphics.pollEvents() }
@@ -312,6 +328,9 @@ function run(Game game) -> void {
         game.input.down = graphics.mouseDown(0)
         if (game.input.down && !wasDown) { game.input.clicked = true }
         wasDown = game.input.down
+        game.input.rightHeld = graphics.mouseDown(1)
+        if (game.input.rightHeld && !wasRight) { game.input.rightClicked = true }
+        wasRight = game.input.rightHeld
         game.advance(now - last)
         last = now
         g.begin("#10151c")

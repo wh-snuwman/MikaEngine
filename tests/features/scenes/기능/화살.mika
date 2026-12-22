@@ -1,0 +1,20 @@
+import SNUWFIELD
+from project import Vars
+
+class Arrow : SNUWFIELD.GameObject {
+    function init(Vars vars) {
+        super.init("화살", "rect")
+        Vars this.vars = vars
+        this.place(0, 0, 10, 4)
+    }
+
+    function scripts() -> void {
+        this.onClone(function() -> void {
+            this.expireAfter(1.5)
+            while (true) {
+                this.turnToward("목표", 4)
+                this.tick()
+            }
+        })
+    }
+}

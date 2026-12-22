@@ -1,0 +1,54 @@
+# 문법을 두루 쓴 프로젝트의 블록 표시와 Mika 블록 놓기
+wait 20
+expect picked 언어
+shot m1_blocks
+wheel 1500 700 -12
+wait 20
+shot m2_blocks
+wheel 1500 700 -14
+wait 20
+shot m3_blocks
+wheel 1500 700 -40
+wait 20
+shot m4_blocks
+tap 오브젝트 추가
+tap 새로 만들기
+tap 빈 오브젝트
+wait 5
+tap cat:Mika
+wait 10
+shot m5_palette
+tap field:find
+type import
+wait 10
+tap add:m_import
+wait 5
+expect ops m_import
+tap field:find
+ctrl 65
+type init
+wait 10
+tap add:m_init
+wait 5
+expect ops m_import,m_init
+tap field:find
+ctrl 65
+type m_let
+wait 10
+move add:m_let in:m_init
+wait 5
+expect ops m_import,m_init,m_let
+expect synced yes
+tap field:find
+ctrl 65
+key 259
+wait 10
+tap cat:동작
+wait 10
+shot m6_move
+tap cat:연산
+wait 10
+shot m7_calc
+tap cat:판단
+wait 10
+shot m8_judge

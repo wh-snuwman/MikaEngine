@@ -153,7 +153,7 @@ function callClaude(string system, string user, string dir, string want, string 
 // ---- 설명서 ----
 
 function typeOfKind(string kind) -> string {
-    dict<string:string> names = {"num": "float", "cond": "bool", "any": "값", "list": "list", "near": "이름", "self": "이름", "target": "이름"}
+    dict<string:string> names = {"num": "float", "cond": "bool", "any": "값", "list": "list", "near": "이름", "self": "이름", "target": "이름", "test": "function() -> bool { return 조건 }", "onoff": "bool"}
     return names.get(kind, "string")
 }
 // AI에게 주는 설명. 블록 표에서 만들기 때문에 블록을 늘리면 저절로 따라간다
@@ -176,7 +176,7 @@ function guide(Catalog cat) -> string {
 - 완전히 새 게임을 만들 때는 맨 앞에 <replace/> 를 쓰고 project.mika와 모든 오브젝트 파일을 씁니다.
 
 # 프로젝트
-project.mika에 게임 이름, 화면 크기, 모든 오브젝트가 함께 쓰는 변수(Vars)가 있습니다. 변수는 float, string, bool, list<float>, list<string> 이고 이름은 영문입니다.
+project.mika에 게임 이름, 화면 크기, 모든 오브젝트가 함께 쓰는 변수(Vars)가 있습니다. 변수는 float, string, bool, list<float>, list<string>, dict<string:float>, dict<string:string> 이고 이름은 영문입니다.
 코드에서 게임 변수는 this.vars.score, 오브젝트마다 따로 갖는 변수는 init에서 float this.hp = 3 처럼 만들어 this.hp로 씁니다.
 좌표는 가운데가 (0, 0), 오른쪽이 +x, 위쪽이 +y. 960x540 화면은 x -480~480, y -270~270. 게임은 1초에 60틱입니다.
 
@@ -219,7 +219,7 @@ class Star : SNUWFIELD.GameObject {
 }
 - super.init(이름, 모양). 이름은 장면 안에서 겹치지 않는 화면 이름(한글 가능)이고 파일 이름과 같게 합니다. 클래스 이름은 영문입니다.
 - 모양: rect circle triangle star heart jelly(주인공) monster(적) coin cloud spike flag brick, text(글자. 높이가 글자 크기), image(this.image = "소스 이름". 그 소스를 this.loadSource("이름")이나 this.loadAllSources()로 먼저 로드해야 게임에 보입니다)
-- init에서 더 쓸 수 있는 것: this.angle, this.setAlpha(0~100), this.physics = "none"|"body"(중력)|"mover"(벽에 막힘)|"solid"(벽), this.visible = false, this.fixed = true(카메라와 상관없이 화면에 고정. 점수판에 쓴다)
+- init에서 더 쓸 수 있는 것: this.angle, this.setAlpha(0~100), this.physics = "none"|"body"(중력)|"mover"(벽에 막힘)|"solid"(벽)|"oneway"(아래에서 통과하는 발판), this.visible = false, this.fixed = true(카메라와 상관없이 화면에 고정. 점수판에 쓴다)
 - label()은 보이는 글입니다. 값이 바뀌면 저절로 바뀝니다. 없으면 생략합니다. 숫자는 this.text(값)으로 글자로 바꿉니다.
 
 # 이벤트 (scripts() 안에서 등록)
@@ -241,8 +241,8 @@ class Star : SNUWFIELD.GameObject {
         s += "- this.${spec.method}(${", ".join(kinds)}): ${spec.help}\n"
     }
     s += `
-속성(읽고 쓰기): this.x y w h angle dir vx vy. 읽기만: this.onGround, this.visible, this.scale(), this.mouseX(), this.mouseY(), this.mouseDown(), this.time()
-값을 주는 함수: this.touching(이름) key("left") pressed("space") distance(이름) angleTo(이름) count(이름) ray(각도, 길이) other(이름).x random(a, b) loadData("best", 0) abs round floor ceil sqrt pow sign min max clamp(v, a, b) lerp(a, b, t) sin(도) cos(도) text(숫자) number(글자)
+속성(읽고 쓰기): this.x y w h angle dir vx vy. 읽기만: this.onGround, this.visible, this.scale(), this.mouseX(), this.mouseY(), this.mouseDown(), this.time(), this.stateName(), this.stateTime(), this.animFrame(), this.received()(sendValue로 받은 값), this.rightDown(), this.onScreen(), this.onWall()
+값을 주는 함수: this.touching(이름) key("left") pressed("space") distance(이름) angleTo(이름) count(이름) ray(각도, 길이) other(이름).x random(a, b) loadData("best", 0) abs round floor ceil sqrt pow sign min max clamp(v, a, b) lerp(a, b, t) sin(도) cos(도) text(숫자) number(글자) pad(숫자, 자릿수) sees(이름) rayHit(각도, 길이) cooldown("이름", 초) chance(퍼센트) approach(값, 목표, 양) angleDiff(a, b) loadText("이름", "기본")
 이름 자리에는 "오브젝트 이름", "#태그", "edge"(화면 끝), "mouse", "self"를 씁니다.
 키: left right up down space enter a~z 0~9. 소리: ${" ".join(blocks.soundNames())}
 

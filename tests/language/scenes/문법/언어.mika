@@ -1,0 +1,221 @@
+import SNUWFIELD
+from project import Vars
+import json
+extern function abs(int) -> int
+
+class Lang : SNUWFIELD.GameObject {
+    function init(Vars vars) {
+        super.init("언어", "rect")
+        Vars this.vars = vars
+        this.place(0, 0, 40, 40)
+        float this.hp = 3
+        // 아무 형의 필드
+        int this.whole = 7
+        list<int> this.cells = [4, 5, 6]
+        list<list<int>> this.grid = [[1, 2], [3, 4]]
+        dict<string:any> this.data = {"n": 1, "tags": ["a", 2]}
+        Item this.item = Sword("칼", 3)
+        function(int) -> int this.op = function(int n) -> int { return n * 2 }
+        for i in (0..2) { this.cells.push(i) }
+        if (this.whole > 3) { this.whole -= 1 } else { this.whole = 0 }
+    }
+
+    function scripts() -> void {
+        list<string> names = ["하나", "둘"]
+        for name in names {
+            this.onMessage(name, function() -> void { print("신호", name) })
+        }
+
+        this.onStart(function() -> void {
+            // 형과 대입
+            int n = 7
+            int cut = n / 2
+            float q = 7 / 2.0
+            n += 3
+            n *= 2
+            n /= 3
+            n -= 1
+            var word = "글"
+            print(n, cut, q, word, n % 4, -n, !(n > 3))
+            this.hp *= 2
+            this.x /= 4
+            this.vars.score = this.hp > 3 ? 10 : 20
+            this.vars.bag["b"] = 5
+            this.vars.names["k"] = "값"
+            this.vars.nums.sort()
+            this.vars.nums.reverse()
+            this.vars.nums.insert(1, 9)
+            this.vars.nums.remove(1)
+            this.vars.nums.pop()
+            print(this.vars.bag, this.vars.names, this.vars.nums, this.vars.score)
+            for k in this.vars.bag { print(k, this.vars.bag[k]) }
+            this.vars.bag.remove("a")
+            print("a" in this.vars.bag, "b" in this.vars.bag)
+            // 글자
+            string s = "Hello, 세계!"
+            print(s.upper(), s[0:5], s[7:], s[-1], s.replace("l", "L").split(","), "세" in s)
+            print("${s.len()} ${this.whole} ${first([1, 2])} ${{"a": 1}["a"]} \${x}")
+            string lines = `여러 줄
+  글 "따옴표" ${n}`
+            print(lines)
+            this.setText("값 ${this.cells[0]} ${this.hp}")
+            // 목록, 사전, 람다
+            list<int> doubled = this.cells.map(function(int v) -> int {
+                int more = v * 2
+                return more + 1
+            })
+            print(doubled, this.cells.filter(function(int v) -> bool { return v > 3 }), doubled[1:3])
+            dict<string:int> ages = {"kim": 20, "lee": 30}
+            ages["park"] = 40
+            for who in ages { print(who, ages[who], ages.get("none", -1)) }
+            var add = function(int a, int b) -> int { return a + b }
+            print(add(1, 2), this.op(4), makeCounter()())
+            this.grid[1][0] = 8
+            this.grid.push([5])
+            print(this.grid, this.data, this.data["tags"])
+            // 클래스
+            Item it = Sword("검", 5)
+            print(it.show(), it is Sword, (it as Sword).power, this.item.show())
+            it.name = "새 검"
+            it.count += 2
+            Box<int> box = Box<int>(41)
+            print(it.name, it.count, box.get(), first<string>(["x", "y"]))
+            if (it is Sword) { print("칼이다") } else if (it is Item) { print("물건") } else { print("모름") }
+            Item nothing = null
+            print(nothing == null)
+            // 오류
+            var bad = divide(1, 0)
+            if (bad is error) { print("오류", bad.message) }
+            int safe = divide(1, 0) else -1
+            print(safe, half(9) else 0, half(-1) else -7)
+            try {
+                check(3)
+                check(30)
+            } error (TooBig e) {
+                print("잡음", e.message)
+            } default {
+                print("마지막")
+            }
+            // 동시성
+            var t = async work(3)
+            var p = parallel work(4)
+            print(await t, await p)
+            channel<int> ch = channel()
+            async produce(ch)
+            int sum = 0
+            for v in ch { sum += v }
+            print(sum, abs(-5))
+            // 모듈
+            dict<string:any> parsed = json.parse("{\"n\":[1,2]}")
+            print(json.stringify(parsed))
+            // 반복
+            for i in (1..6) {
+                if (i == 2) { continue }
+                if (i == 5) { break }
+                print(i)
+            }
+            int left = 3
+            while (left > 0) {
+                left -= 1
+                if (left == 1) { continue }
+                print("남음", left)
+            }
+            for c in "가,나".split(",") { print(c) }
+            this.count_([1, 2, 3], 2)
+            this.send("둘")
+            while (this.x < 30) {
+                if (this.x > 10) {
+                    this.x += 5
+                    this.tick()
+                    continue
+                }
+                this.x += 1
+                this.tick()
+            }
+            this.vars.score = this.best(this.cells)
+            this.hide()
+        })
+    }
+
+    // 아무 매개변수나 받는 메서드
+    function best(list<int> xs) -> int {
+        int top = xs[0]
+        for x in xs {
+            if (x > top) { top = x }
+        }
+        return top
+    }
+
+    function count_(list<int> xs, int more) -> void {
+        for x in xs { print("수", x + more) }
+        this.x += 1
+        if (more > 5) { return }
+        print("끝")
+    }
+
+    function area() -> float {
+        return this.w * this.h
+    }
+}
+
+/// 범위 설명
+둘째 줄 ///
+class Item {
+    function init(string name) {
+        string this.name = name
+        int this.count = 1
+    }
+    // 보여 주기
+    function show() -> string { return this.name + " x" + this.count }
+}
+
+class Sword : Item {
+    function init(string name, int power) {
+        super.init(name)
+        int this.power = power
+    }
+    function show() -> string { return super.show() + " +${this.power}" }
+}
+
+class Box<T> {
+    T value
+    function init(T v) { this.value = v }
+    function get() -> T { return this.value }
+}
+
+function first<T>(list<T> xs) -> T { return xs[0] }
+
+function makeCounter() -> function() -> int {
+    int n = 0
+    return function() -> int { n += 1; return n }
+}
+
+function divide(int a, int b) -> int {
+    if (b == 0) { return error("0으로 나눌 수 없음") }
+    return a / b
+}
+
+function half(int n) -> int {
+    if (n < 0) { return error("음수") }
+    int q = divide(n, 2) else return
+    return q
+}
+
+function check(int n) -> void {
+    if (n > 10) { throw TooBig("너무 큼 ${n}") }
+    print("괜찮음", n)
+}
+
+function work(int n) -> int {
+    int sum = 0
+    for i in (1..n) { sum += i }
+    return sum
+}
+
+function produce(channel<int> ch) -> void {
+    for i in (1..4) { ch.send(i) }
+    ch.close()
+}
+
+int started = 1
+print("모듈", started + first([1]))

@@ -1,0 +1,16 @@
+import SNUWFIELD
+from project import Vars
+
+class Goal : SNUWFIELD.GameObject {
+    function init(Vars vars) {
+        super.init("목표", "rect")
+        Vars this.vars = vars
+        this.place(100, 20, 30, 30)
+    }
+
+    function scripts() -> void {
+        this.onTouch("화살", function() -> void {
+            this.vars.score += 10
+        })
+    }
+}

@@ -12,13 +12,14 @@ from core.model import Project, Scene, Obj, Block
 from core.world import Actor, World, Hook, Script
 from core.sound import Sound
 
-// 값: k 0 숫자, 1 글자, 2 참/거짓, 3 목록
+// 값: k 0 숫자, 1 글자, 2 참/거짓, 3 목록, 4 사전
 class Val {
     function init(int k, float n, string s) {
         int this.k = k
         float this.n = n
         string this.s = s
         list<Val> this.items = []
+        dict<string:Val> this.map = null
     }
     function yes() -> bool { return this.k == 1 ? this.s != "" : this.n != 0.0 }
     function text() -> string {
@@ -29,12 +30,28 @@ class Val {
             for v in this.items { out.push(v.text()) }
             return "[" + ", ".join(out) + "]"
         }
+        if (this.k == 4) {
+            list<string> out = []
+            for key in this.map { out.push("${key}: ${this.map[key].text()}") }
+            return "{" + ", ".join(out) + "}"
+        }
         return world.numText(this.n)
     }
 }
 function vnum(float n) -> Val { return Val(0, n, "") }
 function vbool(bool b) -> Val { return Val(2, b ? 1.0 : 0.0, "") }
 function vtext(string s) -> Val { return Val(1, 0.0, s) }
+function vlist(list<Val> items) -> Val {
+    Val v = Val(3, 0.0, "")
+    v.items = items
+    return v
+}
+function vtexts(list<string> words) -> Val {
+    Val v = Val(3, 0.0, "")
+    for w in words { v.items.push(vtext(w)) }
+    return v
+}
+function same(Val a, Val b) -> bool { return a.k == 1 || b.k == 1 ? a.text() == b.text() : a.n == b.n }
 
 // 미리 해석해 둔 블록
 class Arg {
@@ -78,6 +95,7 @@ class Frame {
         int this.at = 0
         int this.last = 0
         bool this.check = false         // 바퀴를 돌기 전에 조건을 봐야 한다
+        bool this.hurry = false         // 이번 바퀴 끝에서는 프레임을 쉬지 않는다
         list<Val> this.items = []
     }
     function loops() -> bool { return this.kind != "" && this.kind != "call" }
@@ -86,7 +104,7 @@ class BlockScript : Script {
     function init(Actor a, Hook hook, Code code) {
         super.init(a, hook)
         Val this.result = null          // 값을 돌려주는 함수가 내놓은 값
-        list<Frame> this.frames = [Frame(code.body, hook.event in ["on_update", "on_timer"] ? "forever" : "", code)]
+        list<Frame> this.frames = [Frame(code.body, hook.event in ["on_update", "on_timer", "on_when"] ? "forever" : "", code)]
         dict<string:Val> none = {}
         list<dict<string:Val>> this.scopes = [none]
         bool this.gliding = false
@@ -122,7 +140,7 @@ class Runner : World {
         for b in bs {
             if (b.op == "comment" || b.op == "loose") { continue }
             Spec s = this.cat.find(b.op)
-            if (s == null || b.op == "code" || b.op == "member") {
+            if (s == null || model.needsMika(b.op)) {
                 this.note("${where}: 바로 실행할 수 없는 블록 ${b.op}")
                 continue
             }
@@ -156,6 +174,19 @@ class Runner : World {
                 Code w = Code("wait")
                 w.args.push(c.args[0])
                 c.body.insert(0, w)
+            }
+            // {0} 이 될 때: 참이 되기를 기다려 안쪽을 돌리고, 거짓이 되기를 기다린다
+            if (b.op == "on_when") {
+                Code before = Code("wait_until")
+                before.args.push(c.args[0])
+                Code inner = Code("run_")
+                inner.body = c.body
+                Arg no = Arg("")
+                no.expr = Expr("not", "!")
+                no.expr.kids.push(c.args[0].expr)
+                Code after = Code("wait_until")
+                after.args.push(no)
+                c.body = [before, inner, after]
             }
             out.push(c)
         }
@@ -194,7 +225,7 @@ class Runner : World {
                     continue
                 }
                 this.lastHook += 1
-                string arg = c.op in ["on_key", "on_key_up", "on_touch", "on_message"] ? c.args[0].raw : ""
+                string arg = c.op in ["on_key", "on_key_up", "on_touch", "on_touch_end", "on_message", "on_state"] ? c.args[0].raw : ""
                 hooks.push(BlockHook(this.lastHook, c.op, c.op.startsWith("on_key") ? blocks.keyId(arg) : arg, c))
             }
             this.hookCache[name] = hooks
@@ -247,6 +278,11 @@ class Runner : World {
         string kind = e.kind
         if (kind == "num") { return vnum(e.num) }
         if (kind == "str") { return vtext(e.name) }
+        if (kind == "mix") {
+            string s = ""
+            for k in e.kids { s += this.eval(k, a).text() }
+            return vtext(s)
+        }
         if (kind == "bool") { return vbool(e.name == "true") }
         if (kind == "var" && e.name in this.locals) { return this.locals[e.name] }
         if (kind == "var" || kind == "global") {
@@ -271,7 +307,35 @@ class Runner : World {
             for k in e.kids { out.items.push(this.eval(k, a)) }
             return out
         }
+        if (kind == "dict") {
+            Val out = Val(4, 0.0, "")
+            out.map = {}
+            int i = 0
+            while (i + 1 < e.kids.len()) {
+                out.map[this.eval(e.kids[i], a).text()] = this.eval(e.kids[i + 1], a)
+                i += 2
+            }
+            return out
+        }
+        if (kind == "raw" || kind == "none") {
+            this.note("${a.name}: 컴파일해야 실행할 수 있는 식이에요")
+            return vnum(0.0)
+        }
+        if (kind == "if") { return this.eval(e.kids[this.eval(e.kids[0], a).yes() ? 1 : 2], a) }
         Val l = this.eval(e.kids[0], a)
+        if (kind == "method") { return this.method(e, l, a) }
+        if (kind == "slice") {
+            int size = l.k == 1 ? l.s.len() : l.items.len()
+            int from_ = e.kids[1].kind == "none" ? 0 : int(this.eval(e.kids[1], a).n)
+            int to = e.kids[2].kind == "none" ? size : int(this.eval(e.kids[2], a).n)
+            return l.k == 1 ? vtext(l.s[from_:to]) : vlist(l.items[from_:to])
+        }
+        if (kind == "index" && l.k == 4) {
+            string key = this.eval(e.kids[1], a).text()
+            if (key in l.map) { return l.map[key] }
+            this.note("${a.name}: 사전에 '${key}'이(가) 없어요")
+            return vnum(0.0)
+        }
         if (kind == "index") {
             int i = int(this.eval(e.kids[1], a).n)
             int n = l.k == 1 ? l.s.len() : l.items.len()
@@ -296,6 +360,7 @@ class Runner : World {
         }
         if (op == "in") {
             if (r.k == 1) { return vbool(l.text() in r.s) }
+            if (r.k == 4) { return vbool(l.text() in r.map) }
             for v in r.items {
                 if (v.text() == l.text()) { return vbool(true) }
             }
@@ -324,6 +389,13 @@ class Runner : World {
         if (name == "mouseY") { return vnum(a.mouseY()) }
         if (name == "mouseDown") { return vbool(this.input.down) }
         if (name == "time") { return vnum(this.now) }
+        if (name == "stateName") { return vtext(a.stateName()) }
+        if (name == "stateTime") { return vnum(a.stateTime()) }
+        if (name == "animFrame") { return vnum(a.animFrame()) }
+        if (name == "received") { return vnum(a.received()) }
+        if (name == "rightDown") { return vbool(a.rightDown()) }
+        if (name == "onScreen") { return vbool(a.onScreen()) }
+        if (name == "onWall") { return vbool(a.onWall()) }
         return vnum(this.readProp(a, name))
     }
     // 만든 함수를 그 자리에서 끝까지 돌려 값을 얻는다
@@ -358,10 +430,47 @@ class Runner : World {
         this.locals = saved
         return t.result == null ? none : t.result
     }
+    // 값.함수(...)
+    function method(Expr e, Val v, Actor a) -> Val {
+        string f = e.name
+        if (f == "upper") { return vtext(v.s.upper()) }
+        if (f == "lower") { return vtext(v.s.lower()) }
+        if (f == "trim") { return vtext(v.s.trim()) }
+        if (f == "keys") {
+            if (v.map == null) { return vlist([]) }
+            return vtexts(v.map.keys())
+        }
+        if (f == "values") {
+            if (v.map == null) { return vlist([]) }
+            return vlist(v.map.values())
+        }
+        Val x = this.eval(e.kids[1], a)
+        if (f == "replace") { return vtext(v.s.replace(x.text(), this.eval(e.kids[2], a).text())) }
+        if (f == "startsWith") { return vbool(v.s.startsWith(x.text())) }
+        if (f == "endsWith") { return vbool(v.s.endsWith(x.text())) }
+        if (f == "indexOf") { return vnum(float(v.s.indexOf(x.text()))) }
+        if (f == "split") { return vtexts(v.s.split(x.text())) }
+        if (f == "join") {
+            list<string> words = []
+            for one in x.items { words.push(one.text()) }
+            return vtext(v.s.join(words))
+        }
+        if (f == "get") { return v.map != null && x.text() in v.map ? v.map[x.text()] : this.eval(e.kids[2], a) }
+        int hits = 0
+        for i in (0..v.items.len() - 1) {
+            if (!same(v.items[i], x)) { continue }
+            if (f == "index") { return vnum(float(i)) }
+            hits += 1
+        }
+        if (f == "index") { this.note("${a.name}: 목록에 ${x.text()}이(가) 없어요") }
+        return vnum(float(hits))
+    }
     function callFn(Expr e, Actor a) -> Val {
         string f = e.name
         Val v = this.eval(e.kids[0], a)
-        if (f == "len") { return vnum(float(v.k == 1 ? v.s.len() : v.items.len())) }
+        if (f == "len") { return vnum(float(v.k == 1 ? v.s.len() : (v.k == 4 ? v.map.len() : v.items.len()))) }
+        if (f == "sees") { return vbool(a.sees(v.text())) }
+        if (f == "chance") { return vbool(a.chance(v.n)) }
         if (f == "touching") { return vbool(a.touching(v.text())) }
         if (f == "key") { return vbool(a.key(v.text())) }
         if (f == "pressed") { return vbool(a.pressed(v.text())) }
@@ -381,12 +490,18 @@ class Runner : World {
         if (f == "cos") { return vnum(a.cos(x)) }
         float y = this.eval(e.kids[1], a).n
         if (f == "loadData") { return vnum(a.loadData(v.text(), y)) }
+        if (f == "loadText") { return vtext(a.loadText(v.text(), this.eval(e.kids[1], a).text())) }
+        if (f == "cooldown") { return vbool(a.cooldown(v.text(), y)) }
+        if (f == "rayHit") { return vtext(a.rayHit(x, y)) }
+        if (f == "angleDiff") { return vnum(a.angleDiff(x, y)) }
+        if (f == "pad") { return vtext(a.pad(x, y)) }
         if (f == "random") { return vnum(a.random(x, y)) }
         if (f == "ray") { return vnum(a.ray(x, y)) }
         if (f == "pow") { return vnum(a.pow(x, y)) }
         if (f == "min") { return vnum(a.min(x, y)) }
         if (f == "max") { return vnum(a.max(x, y)) }
         float z = this.eval(e.kids[2], a).n
+        if (f == "approach") { return vnum(a.approach(x, y, z)) }
         return vnum(f == "clamp" ? a.clamp(x, y, z) : a.lerp(x, y, z))
     }
     function textOf(list<Piece> pieces, Actor a) -> string {
@@ -448,10 +563,12 @@ class Runner : World {
     function wrap(BlockScript t, Frame f) -> bool {
         string kind = f.kind
         f.ip = 0
-        if (kind == "forever") { return true }
+        bool rest = !f.hurry
+        f.hurry = false
+        if (kind == "forever") { return rest }
         if (kind == "while") {
             f.check = true
-            return true
+            return rest
         }
         if (kind == "while_now") {
             f.check = true
@@ -460,7 +577,7 @@ class Runner : World {
         if (kind == "repeat") {
             f.at += 1
             if (f.at >= f.last) { t.frames.pop() }
-            return true
+            return rest
         }
         if (kind == "range" || kind == "each") {
             f.at += 1
@@ -524,7 +641,8 @@ class Runner : World {
         }
         if (op == "for_each") {
             Frame r = Frame(c.body, "each", c)
-            r.items = this.eval(c.args[1].expr, a).items[0:]
+            Val from_ = this.eval(c.args[1].expr, a)
+            r.items = from_.k == 4 ? vtexts(from_.map.keys()).items : from_.items[0:]
             r.last = r.items.len() - 1
             if (r.items.len() > 0) {
                 this.locals[c.args[0].raw] = r.items[0]
@@ -539,8 +657,9 @@ class Runner : World {
             }
             return false
         }
-        if (op == "continue") {
+        if (op == "continue" || op == "continue_now") {
             while (t.frames.len() > 1 && !t.frames[-1].loops()) { t.frames.pop() }
+            t.frames[-1].hurry = op == "continue_now"
             t.frames[-1].ip = t.frames[-1].code.len()
             return false
         }
@@ -566,6 +685,13 @@ class Runner : World {
             }
             t.result = v
             t.frames.clear()
+            return false
+        }
+        if (op == "run_") {
+            dict<string:Val> fresh = {}
+            t.scopes.push(fresh)
+            this.locals = fresh
+            t.frames.push(Frame(c.body, "call", c))
             return false
         }
         if (op == "call") {
@@ -663,9 +789,46 @@ class Runner : World {
         } else if (op == "add_prop") {
             string name = c.args[0].raw
             this.writeProp(a, name, this.readProp(a, name) + this.num(c, 1, a))
+        } else if (op == "calc_var" || op == "calc_prop") {
+            string name = c.args[0].raw
+            float by = this.num(c, 2, a)
+            float old = op == "calc_prop" ? this.readProp(a, name) : this.initial(name, a).n
+            if (c.args[1].raw == "/=" && by == 0.0) {
+                this.note("${a.name}: 0으로 나눌 수 없어요")
+                return true
+            }
+            float next = c.args[1].raw == "/=" ? old / by : old * by
+            if (op == "calc_prop") { this.writeProp(a, name, next) } else { this.put(a, name, vnum(next)) }
+        } else if (op == "dict_set" || op == "dict_remove") {
+            Val d = this.eval(c.args[0].expr, a)
+            string key = this.eval(c.args[1].expr, a).text()
+            if (d.map == null) {
+                this.note("${a.name}: 사전이 아니에요")
+            } else if (op == "dict_set") {
+                d.map[key] = this.eval(c.args[2].expr, a)
+            } else if (key in d.map) {
+                d.map.remove(key)
+            } else {
+                this.note("${a.name}: 사전에 '${key}'이(가) 없어요")
+            }
         } else if (op.startsWith("list_")) {
             Val xs = this.eval(c.args[0].expr, a)
-            if (op == "list_clear") {
+            if (op == "list_reverse") {
+                xs.items.reverse()
+            } else if (op == "list_sort") {
+                this.sortList(xs)
+            } else if (op == "list_pop") {
+                if (xs.items.len() > 0) { xs.items.pop() } else { this.note("${a.name}: 빈 목록에서는 뺄 수 없어요") }
+            } else if (op == "list_drop") {
+                Val gone = this.eval(c.args[1].expr, a)
+                int at = -1
+                for k in (0..xs.items.len() - 1) {
+                    if (at < 0 && same(xs.items[k], gone)) { at = k }
+                }
+                if (at < 0) { this.note("${a.name}: 목록에 ${gone.text()}이(가) 없어요") } else { xs.items.pop(at) }
+            } else if (op == "list_insert") {
+                xs.items.insert(int(this.num(c, 1, a)), this.eval(c.args[2].expr, a))
+            } else if (op == "list_clear") {
                 xs.items.clear()
             } else if (op == "list_push") {
                 xs.items.push(this.eval(c.args[1].expr, a))
@@ -684,6 +847,21 @@ class Runner : World {
             return false
         }
         return true
+    }
+
+    function sortList(Val xs) -> void {
+        if (xs.items.len() == 0) { return }
+        if (xs.items[0].k == 1) {
+            list<string> words = []
+            for v in xs.items { words.push(v.s) }
+            words.sort()
+            for i in (0..words.len() - 1) { xs.items[i] = vtext(words[i]) }
+            return
+        }
+        list<float> ns = []
+        for v in xs.items { ns.push(v.n) }
+        ns.sort()
+        for i in (0..ns.len() - 1) { xs.items[i] = vnum(ns[i]) }
     }
 
     function act(Actor a, Code c) -> void {
@@ -733,6 +911,40 @@ class Runner : World {
         else if (op == "send_to") { a.sendTo(raw, c.args[1].raw) }
         else if (op == "save") { a.saveData(raw, this.num(c, 1, a)) }
         else if (op == "log") { a.log(this.str(c, 0, a)) }
+        else if (op == "send_value") { a.sendValue(raw, this.num(c, 1, a)) }
+        else if (op == "send_value_to") { a.sendValueTo(raw, c.args[1].raw, this.num(c, 2, a)) }
+        else if (op == "set_state") { a.enterState(raw) }
+        else if (op == "launch") { a.launch(raw, this.num(c, 1, a), this.num(c, 2, a)) }
+        else if (op == "place_map") { a.placeMap(this.str(c, 0, a), c.args[1].raw, c.args[2].raw, this.num(c, 3, a)) }
+        else if (op == "expire") { a.expireAfter(this.num(c, 0, a)) }
+        else if (op == "stop_others") { a.stopOthers() }
+        else if (op == "time_scale") { a.setTimeScale(this.num(c, 0, a)) }
+        else if (op == "hit_stop") { a.hitStop(this.num(c, 0, a)) }
+        else if (op == "set_other") { a.setOther(raw, c.args[1].raw, this.num(c, 2, a)) }
+        else if (op == "set_group") { a.setGroup(raw, c.args[1].raw, this.num(c, 2, a)) }
+        else if (op == "turn_toward") { a.turnToward(raw, this.num(c, 1, a)) }
+        else if (op == "chase_path") { a.chasePath(raw, this.num(c, 1, a)) }
+        else if (op == "attach") { a.attachTo(raw, this.num(c, 1, a), this.num(c, 2, a)) }
+        else if (op == "detach") { a.detach() }
+        else if (op == "wrap") { a.wrapScreen() }
+        else if (op == "jump_feel") { a.tuneJump(this.num(c, 0, a), this.num(c, 1, a), this.num(c, 2, a)) }
+        else if (op == "air_jumps") { a.setAirJumps(this.num(c, 0, a)) }
+        else if (op == "wall_jump") { a.setWallJump(this.num(c, 0, a), this.num(c, 1, a)) }
+        else if (op == "pass_through") { a.passThrough(raw) }
+        else if (op == "set_sheet") { a.setSheet(this.num(c, 0, a), this.num(c, 1, a)) }
+        else if (op == "play_anim") { a.playFrames(this.num(c, 0, a), this.num(c, 1, a), this.num(c, 2, a), c.args[3].raw == "true") }
+        else if (op == "set_frame") { a.setFrame(this.num(c, 0, a)) }
+        else if (op == "set_layer") { a.setLayer(this.num(c, 0, a)) }
+        else if (op == "emit") {
+            a.emitParticles(raw, this.num(c, 1, a), this.num(c, 2, a), this.num(c, 3, a), this.num(c, 4, a), this.num(c, 5, a), this.num(c, 6, a), this.num(c, 7, a))
+        }
+        else if (op == "camera_smooth") { a.cameraSmooth(this.num(c, 0, a)) }
+        else if (op == "camera_bounds") { a.cameraBounds(this.num(c, 0, a), this.num(c, 1, a), this.num(c, 2, a), this.num(c, 3, a)) }
+        else if (op == "camera_offset") { a.cameraOffset(this.num(c, 0, a), this.num(c, 1, a)) }
+        else if (op == "screen_fade") { a.screenFade(raw, this.num(c, 1, a), this.num(c, 2, a)) }
+        else if (op == "screen_flash") { a.screenFlash(raw, this.num(c, 1, a)) }
+        else if (op == "debug_draw") { a.showHitboxes(raw == "true") }
+        else if (op == "save_text") { a.saveText(raw, this.str(c, 1, a)) }
         else { this.note("${a.name}: 실행할 수 없는 블록 ${op}") }
     }
 }

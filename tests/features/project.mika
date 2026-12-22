@@ -1,0 +1,16 @@
+import SNUWFIELD
+
+function settings() -> SNUWFIELD.Settings {
+    return SNUWFIELD.Settings("같은 결과", 960, 540)
+}
+
+class Vars {
+    function init() {
+        float this.score = 0
+        float this.speed = 2.5
+        string this.title = "미카"
+        bool this.open = false
+        list<float> this.nums = [3, 1, 2]
+        list<string> this.words = ["a", "b"]
+    }
+}

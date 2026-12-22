@@ -218,13 +218,16 @@ class Canvas {
         if (k == "shape") { return gfx.shapeLabel(v) }
         if (k == "physics") { return blocks.physicsLabel(v) }
         if (k == "flip") { return v == "left" ? "왼쪽" : "오른쪽" }
+        if (k == "mulop") { return v == "/=" ? "÷ 나누기" : "× 곱하기" }
+        if (k == "onoff") { return v == "true" ? "켜기" : "끄기" }
         return v == "" ? " " : v.replace("\n", " ")
     }
     // 칸의 모양: 값은 알약, 조건은 육각형, 고르는 것은 네모에 화살표
     function lookOf(string kind) -> string {
         if (kind == "color" || kind == "cond") { return kind }
         if (kind == "comment") { return "note" }
-        return kind in ["num", "any", "text", "word", "args", "name", "params", "list"] ? "pill" : "pick"
+        if (kind == "test") { return "cond" }
+        return kind in ["num", "any", "text", "word", "args", "name", "params", "list", "dict", "mika"] ? "pill" : "pick"
     }
     // 칸의 식을 값 블록 조각으로. 값 블록이 아니면 null
     // 식에 나오는 만든 함수의 반환 형과 매개변수
@@ -257,10 +260,11 @@ class Canvas {
     }
     // 값 칸 하나. 값 블록이나 값이면 조각 나무를 붙인다
     function slotBit(string raw, int param, string kind) -> Bit {
-        if (kind in ["num", "any", "cond", "list", "text"]) {
+        if (kind == "test") { kind = "cond" }
+        if (kind in ["num", "any", "cond", "list", "dict", "text"]) {
             string mode = kind == "text" ? "text" : "expr"
             reporter.Node n = this.nodeOf(raw, mode, kind)
-            if (n != null && (kind != "list" || n.look == "rep")) {
+            if (n != null && (!(kind in ["list", "dict"]) || n.look == "rep")) {
                 Bit bit = Bit("", param, "tree", maxFloat(n.w, 30.0))
                 bit.node = n
                 bit.mode = mode
@@ -801,7 +805,7 @@ class Canvas {
         this.paint(f, x, y, b.op == "comment" ? "#38424f" : this.cat.colors[s.cat], live && b.id == this.selected, hot)
         if (!this.ghost) {
             if (s.hat) { this.badge(b.op, x, y) }
-            if (f.bodies == 2) { this.g.text("아니면", x + 11.0, y + f.midY + 6.5, this.size, "#ffffff") }
+            if (f.bodies == 2) { this.g.text(b.op == "m_try" ? "오류가 나면" : "아니면", x + 11.0, y + f.midY + 6.5, this.size, "#ffffff") }
             bool onArg = this.row(b, s, line, x, y, live)
             this.grab(b, x, y, hot, onArg)
         }
@@ -962,7 +966,7 @@ class Canvas {
         this.changed = true
         Spec s = this.cat.find(b.op)
         this.follow = true
-        if (s.hat) {
+        if (s.top) {
             this.addTop([b], -1)
             this.selected = b.id
             return
@@ -970,12 +974,12 @@ class Canvas {
         Place at = this.locate(this.selected)
         // 맨 바깥의 코드나 설명 뒤에는 붙일 수 없다
         for one in this.obj.scripts {
-            if (one.id == this.selected && (!this.isHat(one) || one.op == "member")) { at = null }
+            if (one.id == this.selected && !this.holds(one)) { at = null }
         }
         if (at == null) {
             Block hat = null
             for h in this.obj.scripts {
-                if (this.isHat(h) && h.op != "member") { hat = h }
+                if (this.holds(h)) { hat = h }
             }
             if (hat == null) {
                 hat = Block("on_start")
@@ -1020,7 +1024,7 @@ class Canvas {
                 this.localItems(out, name, word)
             }
             for s in this.cat.all {
-                if (s.cat != name || s.op == "def" || s.op == "call") { continue }
+                if (s.cat != name || s.op == "def" || s.op == "call" || blocks.retired(s.op)) { continue }
                 if (word != "" && !(word in this.shortLabel(s).lower() || word in s.method.lower() || word in s.op || word in s.cat)) { continue }
                 Item it = Item(name, "block")
                 it.spec = s
@@ -1404,7 +1408,12 @@ class Canvas {
 
     function isHat(Block b) -> bool {
         Spec s = this.cat.find(b.op)
-        return b.op == "member" || s != null && s.hat
+        return s != null && s.top
+    }
+    // 아래에 문장 블록을 붙일 수 있는 머리 블록인가
+    function holds(Block b) -> bool {
+        Spec s = this.cat.find(b.op)
+        return s != null && s.hat && s.bodies > 0 && b.op != "m_class"
     }
     function hats() -> bool { return this.top && this.isHat(this.drag[-1]) }
     // 떼어 둔 묶음 위에 붙일 때, 끌고 있는 것이 차지하는 높이
@@ -1534,7 +1543,7 @@ class Canvas {
         bool hats = this.hats()
         Slot best = null
         bool inside = this.ui.mx >= x && this.ui.mx < x + w && this.ui.my >= y && this.ui.my < y + h
-        if (inside && !(hats && this.drag[-1].op == "member")) {
+        if (inside && !(hats && this.cat.find(this.drag[-1].op).bodies == 0)) {
             // 가까이 가면 붙고, 아니면 놓은 자리에 그대로 남는다
             float least = 1000000.0
             float reach = this.reach()

@@ -1,5 +1,5 @@
 // 블록 <-> Mika 코드. 오브젝트 하나가 파일 하나이고, 두 방향 모두 뜻이 바뀌지 않는다.
-// 블록으로 나타낼 수 없는 코드는 "코드" 블록에 글자 그대로 담는다.
+// 엔진 블록으로 나타낼 수 없는 문장은 Mika 블록(m_...)이, 식은 mika(...)가 글자 그대로 담는다.
 import core.expr
 import core.model
 import core.blocks
@@ -24,13 +24,21 @@ class Writer {
         this.scope.funcs = model.funcTypes(o.scripts)
     }
     function line(int tab, string text) -> void {
+        if ("\n" in text) {
+            this.raw(tab, text)
+            return
+        }
         string pad = ""
         for i in (1..tab) { pad += "    " }
         this.out.push(text == "" ? "" : pad + text)
     }
     // 여러 줄 코드를 이 깊이에 맞춰 쓴다
     function raw(int tab, string text) -> void {
-        for l in text.split("\n") { this.line(tab, l.replace("\t", "    ")) }
+        list<bool> inside = expr.insideText(text)
+        list<string> lines = text.split("\n")
+        for i in (0..lines.len() - 1) {
+            if (i < inside.len() && inside[i]) { this.out.push(lines[i]) } else { this.line(tab, lines[i].replace("\t", "    ")) }
+        }
     }
     function value(string kind, string v) -> string {
         if (kind == "text") {
@@ -41,8 +49,10 @@ class Writer {
         if (model.isExprKind(kind)) {
             var e = expr.parse(v, this.names)
             if (e is error) { return v == "" ? "0" : v }
+            if (kind == "test") { return "function() -> bool { return ${expr.boolCode(e, 0, this.scope)} }" }
             return kind == "cond" ? expr.boolCode(e, 0, this.scope) : expr.code(e, this.scope)
         }
+        if (kind == "onoff") { return v == "true" ? "true" : "false" }
         return expr.literal(v)
     }
     function intValue(string v) -> string {
@@ -53,8 +63,7 @@ class Writer {
     function typeName(string v) -> string {
         var e = expr.parse(v, this.names)
         if (e is error) { return "var" }
-        dict<string:string> names = {"int": "float", "num": "float", "str": "string", "bool": "bool", "list": "list<float>", "strs": "list<string>"}
-        return names.get(expr.typeOf(e, this.scope), "var")
+        return expr.mikaType(expr.typeOf(e, this.scope))
     }
     function varName(string v) -> string {
         if (v.startsWith("this.")) { return v }
@@ -114,9 +123,10 @@ class Writer {
             this.loop(head, b.body, tab, false)
             this.scope.drop(this.scope.locals.len() - 1)
         } else if (op == "for_each") {
-            string t = this.typeName(b.args[1])
+            var from_ = expr.parse(b.args[1], this.names)
+            string kind = from_ is error ? "?" : expr.eachKind(expr.typeOf(from_, this.scope))
             string head = "for ${b.args[0]} in ${this.value("list", b.args[1])}"
-            this.scope.push(b.args[0], t == "list<float>" ? "num" : (t == "list<string>" ? "str" : "?"))
+            this.scope.push(b.args[0], kind)
             this.loop(head, b.body, tab, false)
             this.scope.drop(this.scope.locals.len() - 1)
         } else if (op == "break") {
@@ -124,8 +134,10 @@ class Writer {
         } else if (op == "continue") {
             if (ticks) { this.line(tab, "this.tick()") }
             this.line(tab, "continue")
+        } else if (op == "continue_now") {
+            this.line(tab, "continue")
         } else if (op == "stop_script") {
-            this.line(tab, this.ret == "" ? "return" : "return " + model.retDefault(this.ret))
+            this.line(tab, this.ret == "" || model.retKind(this.ret) == "" ? "return" : "return " + model.retDefault(this.ret))
         } else if (op == "give") {
             this.line(tab, "return ${this.value(this.ret == "bool" ? "cond" : "any", b.args[0])}")
         } else if (op == "set_prop") {
@@ -139,8 +151,22 @@ class Writer {
         } else if (op == "local") {
             string t = this.typeName(b.args[1])
             this.line(tab, "${t} ${b.args[0]} = ${this.value("any", b.args[1])}")
-            dict<string:string> back = {"float": "num", "string": "str", "bool": "bool", "list<float>": "list", "list<string>": "strs"}
-            this.scope.push(b.args[0], back.get(t, "?"))
+            this.scope.push(b.args[0], model.typeKind(t))
+        } else if (op == "calc_var" || op == "calc_prop") {
+            string target = op == "calc_prop" ? "this." + b.args[0] : this.varName(b.args[0])
+            this.line(tab, "${target} ${b.args[1]} ${this.value("num", b.args[2])}")
+        } else if (op == "dict_set") {
+            this.line(tab, "${this.value("dict", b.args[0])}[${this.value("any", b.args[1])}] = ${this.value("any", b.args[2])}")
+        } else if (op == "dict_remove") {
+            this.line(tab, "${this.value("dict", b.args[0])}.remove(${this.value("any", b.args[1])})")
+        } else if (op == "list_insert") {
+            this.line(tab, "${this.value("list", b.args[0])}.insert(${this.intValue(b.args[1])}, ${this.value("any", b.args[2])})")
+        } else if (op == "list_drop") {
+            this.line(tab, "${this.value("list", b.args[0])}.remove(${this.value("any", b.args[1])})")
+        } else if (op in ["list_pop", "list_sort", "list_reverse"]) {
+            this.line(tab, "${this.value("list", b.args[0])}.${op[5:]}()")
+        } else if (op.startsWith("m_")) {
+            this.mika(b, tab, ticks)
         } else if (op == "list_push") {
             this.line(tab, "${this.value("list", b.args[0])}.push(${this.value("any", b.args[1])})")
         } else if (op == "list_set") {
@@ -153,6 +179,58 @@ class Writer {
             this.line(tab, "this.${b.args[0]}(${this.list_(b.args[1])})")
         } else if (s.method != "") {
             this.line(tab, "this.${s.method}(${this.args(b, s)})")
+        }
+    }
+    function mika(Block b, int tab, bool ticks) -> void {
+        string op = b.op
+        list<string> a = b.args
+        if (op == "m_let") {
+            this.line(tab, "${a[0]} ${a[1]} = ${a[2]}")
+            if (expr.isIdent(a[1])) { this.scope.push(a[1], model.typeKind(a[0])) }
+        } else if (op == "m_set") {
+            this.line(tab, "${a[0]} ${a[1]} ${a[2]}")
+        } else if (op == "m_try") {
+            this.line(tab, "try {")
+            this.body(b.body, tab + 1, ticks)
+            for c in b.other {
+                if (c.op == "m_catch" || c.op == "m_default") {
+                    this.line(tab, c.op == "m_catch" ? "} error (${c.args[0]}) {" : "} default {")
+                    this.body(c.body, tab + 1, ticks)
+                }
+            }
+            this.line(tab, "}")
+        } else if (op == "m_method") {
+            this.routine(b, tab)
+        } else if (a.len() > 0) {
+            dict<string:string> words = {"m_throw": "throw ", "m_async": "async ", "m_parallel": "parallel ", "m_extern": "extern function "}
+            this.line(tab, words.get(op, "") + a[0])
+        }
+    }
+    // 아무 매개변수나 받는 함수. 반복은 적힌 대로 돈다
+    function routine(Block b, int tab) -> void {
+        this.line(tab, "function ${b.args[0]} {")
+        this.ret = b.op == "m_member" ? retOf(b.args[0]) : "-"
+        this.body(b.body, tab + 1, false)
+        this.ret = ""
+        this.line(tab, "}")
+    }
+    // 클래스 밖의 선언
+    function outside(Block b) -> void {
+        this.scope.drop(0)
+        if (b.op == "m_func") {
+            this.routine(b, 0)
+        } else if (b.op == "m_class") {
+            this.line(0, "class ${b.args[0]} {")
+            for m in b.body {
+                if (m.op == "m_method") { this.routine(m, 1) } else { this.stmt(m, 1, false) }
+            }
+            this.line(0, "}")
+        } else if (b.op == "m_module") {
+            this.ret = "-"
+            this.body(b.body, 0, false)
+            this.ret = ""
+        } else {
+            this.stmt(b, 0, false)
         }
     }
     function list_(string v) -> string {
@@ -190,6 +268,13 @@ class Writer {
     function hat(Block b, int tab) -> void {
         Spec s = this.cat.find(b.op)
         if (s == null) { return }
+        this.scope.drop(0)
+        if (b.op == "m_setup") {
+            this.ret = "-"
+            this.body(b.body, tab, false)
+            this.ret = ""
+            return
+        }
         if (!s.hat) {
             this.stmt(b, tab, false)
             return
@@ -202,6 +287,9 @@ class Writer {
     function member(Block b) -> void {
         if (b.op == "member") {
             this.raw(1, b.args[0])
+        } else if (b.op == "m_member") {
+            this.scope.drop(0)
+            this.routine(b, 1)
         } else if (b.op == "comment") {
             this.stmt(b, 1, false)
         } else if (b.op == "loose") {
@@ -211,6 +299,7 @@ class Writer {
             for i in (from_..this.out.len() - 1) { this.out[i] = "    //" + (this.out[i] == "" ? "" : " " + this.out[i]) }
         } else {
             model.ParamList ps = model.readParams(b.args[1])
+            this.scope.drop(0)
             for i in (0..ps.names.len() - 1) { this.scope.push(ps.names[i], ps.types[i]) }
             this.ret = b.args.len() > 2 ? b.args[2] : ""
             this.line(1, "function ${b.args[0]}(${b.args[1]}) -> ${this.ret == "" ? "void" : this.ret} {")
@@ -228,6 +317,8 @@ class Writer {
         Obj o = this.o
         this.line(0, "import SNUWFIELD")
         this.line(0, "from project import Vars")
+        list<list<Block>> parts = zones(o)
+        for b in parts[0] { this.outside(b) }
         if (o.header != "") { this.raw(0, o.header) }
         this.line(0, "")
         this.line(0, "class ${model.classOf(o)} : SNUWFIELD.GameObject {")
@@ -244,6 +335,12 @@ class Writer {
         if (!o.visible) { this.line(2, "this.visible = false") }
         if (o.fixed) { this.line(2, "this.fixed = true") }
         for n in o.fieldNames { this.line(2, "${this.typeName(o.fields[n])} this.${n} = ${this.value("any", o.fields[n])}") }
+        for b in parts[1] {
+            this.ret = "-"
+            if (b.op == "m_init") { this.body(b.body, 2, false) } else { this.stmt(b, 2, false) }
+            this.ret = ""
+            this.scope.drop(0)
+        }
         if (o.initCode != "") { this.raw(2, o.initCode) }
         this.line(1, "}")
         if (o.text != "") {
@@ -252,19 +349,8 @@ class Writer {
             this.line(2, "return ${this.value("text", o.text)}")
             this.line(1, "}")
         }
-        // 설명은 바로 뒤의 이벤트나 함수를 따라간다
-        list<Block> events = []
-        list<Block> members = []
-        list<Block> waiting = []
-        for b in o.scripts {
-            waiting.push(b)
-            if (b.op == "comment") { continue }
-            for w in waiting {
-                if (b.op in ["def", "member", "loose"]) { members.push(w) } else { events.push(w) }
-            }
-            waiting = []
-        }
-        for w in waiting { members.push(w) }
+        list<Block> events = parts[2]
+        list<Block> members = parts[3]
         if (events.len() > 0) {
             this.line(0, "")
             this.line(1, "function scripts() -> void {")
@@ -279,6 +365,10 @@ class Writer {
             this.member(members[i])
         }
         this.line(0, "}")
+        for i in (0..parts[4].len() - 1) {
+            if (i == 0 || parts[4][i - 1].op != "comment") { this.line(0, "") }
+            this.outside(parts[4][i])
+        }
         if (o.footer != "") {
             this.line(0, "")
             this.raw(0, o.footer)
@@ -287,22 +377,50 @@ class Writer {
     }
 }
 
-// 이벤트를 앞에, 함수를 뒤에 둔다. 코드로 적었다가 읽은 순서와 같다
-function arrange(Obj o) -> void {
-    list<Block> events = []
-    list<Block> members = []
+// "이름(매개변수) -> 형" 에서 형. void이거나 적지 않았으면 ""
+function retOf(string sig) -> string {
+    int open = sig.indexOf("(")
+    int end = open < 0 ? -1 : expr.pairEnd(sig, open)
+    if (end < 0) { return "" }
+    string rest = sig[end:].trim()
+    if (!rest.startsWith("->")) { return "" }
+    string ret = rest[2:].trim()
+    return ret == "void" ? "" : ret
+}
+// 파일에 적는 자리마다 나눈다: 가져오기, init, 이벤트, 함수, 클래스 밖. 설명은 바로 뒤의 블록을 따라간다
+function zones(Obj o) -> list<list<Block>> {
+    list<list<Block>> out = []
+    for i in (0..4) {
+        list<Block> none = []
+        out.push(none)
+    }
     list<Block> waiting = []
+    list<Block> setup = []
     for b in o.scripts {
         waiting.push(b)
         if (b.op == "comment") { continue }
+        int at = 2
+        if (b.op in ["m_import", "m_extern"]) { at = 0 }
+        if (b.op == "m_init") { at = 1 }
+        if (b.op in ["def", "member", "loose", "m_member"]) { at = 3 }
+        if (b.op in ["m_func", "m_class", "m_module"]) { at = 4 }
         for w in waiting {
-            if (b.op in ["def", "member", "loose"]) { members.push(w) } else { events.push(w) }
+            if (b.op == "m_setup") { setup.push(w) } else { out[at].push(w) }
         }
         waiting = []
     }
-    for w in waiting { members.push(w) }
-    for m in members { events.push(m) }
-    o.scripts = events
+    for w in waiting { out[3].push(w) }
+    for b in out[2] { setup.push(b) }
+    out[2] = setup
+    return out
+}
+// 코드로 적었다가 읽은 순서로 맞춘다
+function arrange(Obj o) -> void {
+    list<Block> all = []
+    for part in zones(o) {
+        for b in part { all.push(b) }
+    }
+    o.scripts = all
 }
 function flat(list<Block> bs, list<Block> out) -> void {
     for b in bs {
@@ -399,13 +517,19 @@ class Lexer {
                 }
                 if (s[start:start + 3] == "///") {
                     kind = "comment"
-                    this.row += 1
-                    while (this.row < this.lines.len() && !this.lines[this.row].trim().startsWith("///")) { this.row += 1 }
+                    // 다음 ///까지. 같은 줄에서 닫을 수도 있다
+                    int from_ = start + 3
+                    while (this.row < this.lines.len() && this.lines[this.row][from_:].indexOf("///") < 0) {
+                        this.row += 1
+                        from_ = 0
+                    }
                     if (this.row >= this.lines.len()) {
                         this.fail("/// 설명이 닫히지 않았어요")
                         this.row = this.lines.len() - 1
+                        this.at = this.lines[this.row].len()
+                    } else {
+                        this.at = from_ + this.lines[this.row][from_:].indexOf("///") + 3
                     }
-                    this.at = this.lines[this.row].len()
                 } else if (s[start:start + 2] == "//") {
                     kind = "comment"
                     this.at = n
@@ -457,6 +581,7 @@ class Parser {
         string this.ret = ""            // 읽고 있는 함수의 반환 형
         int this.wrongLine = 0
         dict<string:string> this.globals = globals
+        int this.foreign = 0            // 1: 아무 형이나 쓰는 메서드 안, 2: 클래스 밖. 식을 풀지 않고 그대로 담는다
         bool this.detached = false      // 떼어 둔 블록을 읽는 중. 지역 변수의 종류를 몰라도 봐준다
     }
     function tok() -> Tok { return this.toks[this.pos] }
@@ -488,7 +613,14 @@ class Parser {
         int pad = 0
         string head = this.lines[first.line]
         while (pad < head.len() && (head[pad] == " " || head[pad] == "\t")) { pad += 1 }
+        list<int> kept = []
+        for i in (a..b - 1) {
+            if (this.toks[i].kind == "str") {
+                for l in (this.toks[i].line + 1..this.toks[i].endLine) { kept.push(l - first.line) }
+            }
+        }
         for i in (1..out.len() - 1) {
+            if (i in kept) { continue }
             int k = 0
             while (k < pad && k < out[i].len() && (out[i][k] == " " || out[i][k] == "\t")) { k += 1 }
             out[i] = out[i][k:]
@@ -553,16 +685,72 @@ class Parser {
     }
     // 값을 돌려주는 것으로 아는 함수만 식에 둘 수 있다
     function known(Expr e) -> bool {
-        if (e.kind == "user" && !(e.name in this.scope.funcs) && !this.detached) { return false }
+        if (!this.detached) {
+            if (e.kind == "user" && !(e.name in this.scope.funcs)) { return false }
+            if (e.kind == "var" && this.scope.local(e.name) == "") { return false }
+            if (e.kind == "field" && !(e.name in this.scope.fields)) { return false }
+        }
         for k in e.kids {
             if (!this.known(k)) { return false }
         }
         return true
     }
+    // float()를 붙이지 않은 정수끼리의 나눗셈은 블록의 나눗셈과 뜻이 다르다
+    function exact(Expr e) -> bool {
+        if (e.kind == "bin" && e.name == "/") {
+            bool whole = true
+            for k in e.kids {
+                if (expr.typeOf(k, this.scope) != "int" || k.kind != "num" && k.num == 1.0) { whole = false }
+            }
+            if (whole) { return false }
+        }
+        for k in e.kids {
+            if (!this.exact(k)) { return false }
+        }
+        return true
+    }
+    // 엔진이 쓰는 이름과 같은 지역 변수는 블록의 식에서 다른 뜻이 되므로 Mika 식 그대로 둔다
+    function hidden(string text) -> bool {
+        for l in this.scope.locals {
+            if (this.names.reserved(l) && expr.renameWord(text, l, "") != text) { return true }
+        }
+        return false
+    }
     function readExpr(int a, int b) -> Expr {
+        if (this.hidden(this.source(a, b))) { return error("블록이 아니에요") }
         Expr e = expr.parse(this.source(a, b), this.names) else return
-        if (!this.known(e)) { return error("블록이 아니에요") }
+        if (!this.known(e) || !this.exact(e)) { return error("블록이 아니에요") }
         return e
+    }
+    // 블록의 식으로 읽을 수 없으면 Mika 식 그대로 담는다
+    function anyExpr(int a, int b) -> Expr {
+        while (a < b && this.toks[a].kind == "nl") { a += 1 }
+        while (b > a && this.toks[b - 1].kind == "nl") { b -= 1 }
+        if (a >= b) { return error("값이 비어 있어요") }
+        if (this.foreign > 0) {
+            var one = this.simple(a, b)
+            if (!(one is error)) { return one }
+        } else {
+            var got = this.readExpr(a, b)
+            if (!(got is error)) { return got }
+        }
+        while (this.is_(a, "(") && this.close(a) == b - 1) {
+            a += 1
+            b -= 1
+        }
+        string text = this.source(a, b)
+        if (!expr.balanced(text)) { return error("식이 아니에요") }
+        return Expr("raw", text)
+    }
+    // 옮겨 적어도 뜻이 같은 낱값
+    function simple(int a, int b) -> Expr {
+        string text = this.source(a, b)
+        if (b - a == 1 && (text in ["true", "false"] || this.toks[a].kind == "num" && !text.endsWith(".0"))) {
+            Expr e = expr.parse(text, this.names) else return
+            return e
+        }
+        string s = this.plain(a, b) else return
+        return Expr("str", s)
     }
     function short(Expr e) -> string { return expr.short(e, this.scope.locals) }
     // 문자열 리터럴을 글자와 식 조각으로 나눈다
@@ -595,7 +783,12 @@ class Parser {
                     j += 1
                 }
                 if (depth > 0) { return error("$" + "{ 가 닫히지 않았어요") }
-                Expr e = expr.parse(s[i + 2:j - 1], this.names) else return
+                var got = expr.parse(s[i + 2:j - 1], this.names)
+                Expr e = Expr("raw", s[i + 2:j - 1].trim())
+                if (this.foreign == 0 && !(got is error) && !this.hidden(s[i + 2:j - 1])) {
+                    Expr parsed = got
+                    if (this.known(parsed) && this.exact(parsed)) { e = parsed }
+                }
                 if (text != "") { out.push(Piece(text, null)) }
                 text = ""
                 out.push(Piece("", e.kind == "call" && e.name == "text" ? e.kids[0] : e))
@@ -622,15 +815,28 @@ class Parser {
                 list<Piece> ps = this.pieces(this.toks[a].text) else return
                 for piece in ps {
                     if (piece.expr == null && "$" + "{" in piece.text) { return error("블록에 담을 수 없는 글이에요") }
-                    if (piece.expr != null && "}" in this.short(piece.expr)) { return error("블록에 담을 수 없는 글이에요") }
                 }
                 return expr.shortText(ps, this.scope.locals)
             }
-            Expr e = this.readExpr(a, b) else return
+            Expr e = this.anyExpr(a, b) else return
             return "$" + "{" + this.short(e) + "}"
         }
+        if (kind == "test") {
+            int open = a + 5
+            if (!this.is_(a, "function") || !this.is_(a + 4, "bool") || !this.is_(open, "{") || this.close(open) != b - 1) { return error("조건이 아니에요") }
+            int c = open + 1
+            while (this.toks[c].kind == "nl") { c += 1 }
+            if (!this.is_(c, "return") || this.stmtEnd(c) < b - 1 && !this.blank(this.stmtEnd(c), b - 1)) { return error("조건이 아니에요") }
+            Expr e = this.anyExpr(c + 1, this.stmtEnd(c)) else return
+            return this.short(e)
+        }
+        if (kind == "onoff") {
+            string word = this.source(a, b)
+            if (!(word in ["true", "false"])) { return error("true나 false가 아니에요") }
+            return word
+        }
         if (model.isExprKind(kind)) {
-            Expr e = this.readExpr(a, b) else return
+            Expr e = this.anyExpr(a, b) else return
             return this.short(e)
         }
         string s = this.plain(a, b) else return
@@ -638,9 +844,25 @@ class Parser {
     }
     // int(...)를 떼고 읽는다 (반복 범위, 목록 번호)
     function intArg(int a, int b) -> string {
-        Expr e = expr.parse("z[" + this.source(a, b) + "]", this.names) else return
-        if (e.kind != "index") { return error("번호가 아니에요") }
-        return this.short(e.kids[1])
+        if (this.foreign == 0 && !this.hidden(this.source(a, b))) {
+            var got = expr.parse("[0][" + this.source(a, b) + "]", this.names)
+            if (!(got is error)) {
+                Expr e = got
+                if (e.kind == "index" && this.known(e) && this.exact(e)) { return this.short(e.kids[1]) }
+            }
+        }
+        if (this.is_(a, "int") && this.is_(a + 1, "(") && this.close(a + 1) == b - 1) {
+            a += 2
+            b -= 1
+        }
+        Expr e = this.anyExpr(a, b) else return
+        return this.short(e)
+    }
+    function blank(int a, int b) -> bool {
+        for i in (a..b - 1) {
+            if (this.toks[i].kind != "nl" && !this.is_(i, ";")) { return false }
+        }
+        return true
     }
 
     // 여는 { 다음부터 짝이 되는 } 까지
@@ -695,6 +917,7 @@ class Parser {
         ps.defs = this.defs
         ps.scope.funcs = this.scope.funcs
         ps.detached = true
+        ps.foreign = this.foreign
         var got = ps.blockList()
         if (got is error || ps.pos < ps.toks.len() - 2) { return false }
         Block b = Block("loose")
@@ -738,10 +961,88 @@ class Parser {
         if (end <= start || this.toks[end].kind == "end" && this.unclosed(start, end)) {
             this.fail("괄호가 닫히지 않았어요") else return
         }
+        var plain = this.anyStmt(start, end)
+        if (!(plain is error)) {
+            this.scope.loose = true
+            this.mark(plain, start)
+            out.push(plain)
+            return true
+        }
+        this.pos = start
+        this.scope.drop(locals)
         this.rawInto(out, this.source(start, end))
         this.pos = end
         this.markRaw(out[-1], start)
         return true
+    }
+    // 엔진 블록이 아닌 Mika 문장. 모양에 맞는 블록에 글자 그대로 담는다
+    function anyStmt(int p, int end) -> Block {
+        string word = this.toks[p].kind == "name" ? this.toks[p].text : ""
+        if (word == "try" && this.is_(p + 1, "{")) {
+            Block b = Block("m_try")
+            this.pos = p + 2
+            b.body = this.blockList() else return
+            while (true) {
+                int k = this.pos
+                while (this.toks[k].kind == "nl" || this.toks[k].kind == "comment") { k += 1 }
+                Block c = Block("m_default")
+                if (this.is_(k, "error") && this.is_(k + 1, "(")) {
+                    int stop = this.close(k + 1)
+                    c.op = "m_catch"
+                    c.args = [this.source(k + 2, stop)]
+                    this.pos = stop + 1
+                } else if (this.is_(k, "default")) {
+                    this.pos = k + 1
+                } else {
+                    break
+                }
+                if (!this.next("{")) { return error("블록이 아니에요") }
+                int size = this.scope.locals.len()
+                if (c.op == "m_catch" && c.args[0].split().len() == 2) { this.scope.push(c.args[0].split()[1], "?") }
+                c.body = this.blockList() else return
+                this.scope.drop(size)
+                this.mark(c, k)
+                b.other.push(c)
+            }
+            return b
+        }
+        // function(int) -> int f = ... 는 함수가 아니라 함수 형의 변수다
+        if (word == "function" && !this.is_(p + 1, "(")) { return error("블록이 아니에요") }
+        if (word in ["class", "if", "else", "while", "for", "return", "break", "continue", "import", "from", "extern", "error", "default"]) { return error("블록이 아니에요") }
+        this.pos = end
+        dict<string:string> verbs = {"throw": "m_throw", "async": "m_async", "parallel": "m_parallel"}
+        if (word in verbs) { return this.verbatim(verbs[word], p + 1, end) }
+        int i = p
+        while (i < end) {
+            if (this.toks[i].kind == "op") {
+                string t = this.toks[i].text
+                if (t in ["=", "+=", "-=", "*=", "/="]) { break }
+                if (t in ["(", "[", "{"]) { i = maxInt(this.close(i), i) }
+            }
+            i += 1
+        }
+        if (i >= end) { return this.verbatim("m_do", p, end) }
+        if (i == p || i + 1 >= end) { return error("블록이 아니에요") }
+        int name = i - 1
+        if (name >= p + 2 && this.is_(name - 1, ".") && this.is_(name - 2, "this")) { name -= 2 }
+        bool typed = this.is_(i, "=") && this.toks[i - 1].kind == "name" && name > p && !this.is_(name - 1, ".")
+        Block b = Block(typed ? "m_let" : "m_set")
+        string value = this.source(i + 1, end)
+        if (!expr.balanced(value)) { return error("블록이 아니에요") }
+        if (typed) {
+            b.args = [this.source(p, name), this.source(name, i), value]
+            if (expr.isIdent(b.args[1])) { this.scope.push(b.args[1], this.foreign > 0 ? "?" : model.typeKind(b.args[0])) }
+        } else {
+            b.args = [this.source(p, i), this.toks[i].text, value]
+        }
+        return b
+    }
+    function verbatim(string op, int a, int b) -> Block {
+        string text = this.source(a, b)
+        if (text == "" || !expr.balanced(text)) { return error("블록이 아니에요") }
+        Block out = Block(op)
+        out.args = [text]
+        return out
     }
     function markRaw(Block b, int start) -> void {
         int first = b.line
@@ -788,8 +1089,7 @@ class Parser {
                     bs.pop(i - 1)
                     i -= 1
                 } else {
-                    b.op = "code"
-                    b.args = ["continue"]
+                    b.op = "continue_now"
                 }
             } else if (b.op == "if" || b.op == "if_else") {
                 this.joinContinue(b.body)
@@ -811,7 +1111,14 @@ class Parser {
         if (t.text == "while" && this.is_(p + 1, "(")) {
             int c = this.close(p + 1)
             if (c < 0 || !this.is_(c + 1, "{")) { return error("블록이 아니에요") }
-            Expr e = this.readExpr(p + 2, c) else return
+            // while (!(조건)) { this.tick() } 은 조건을 풀 수 없어도 기다리기로 읽는다
+            bool negative = this.is_(p + 2, "!") && this.is_(p + 3, "(") && this.close(p + 3) == c - 1
+            Expr e = this.anyExpr(p + 2, c) else return
+            if (e.kind == "raw" && negative) {
+                e = Expr("not", "!")
+                Expr inner = this.anyExpr(p + 4, c - 1) else return
+                e.kids.push(inner)
+            }
             this.pos = c + 2
             list<Block> body = this.blockList() else return
             bool ticks = this.ticking(body)
@@ -846,14 +1153,15 @@ class Parser {
             return Block("stop_script")
         }
         if (t.text == "return" && this.ret != "") {
-            Expr e = this.readExpr(p + 1, end) else return
+            Expr e = this.anyExpr(p + 1, end) else return
             Block b = Block("give")
             b.args = [this.short(e)]
             this.pos = end
             return b
         }
+        if (this.foreign > 1) { return error("블록이 아니에요") }
         // 지역 변수
-        if (t.text in ["float", "string", "bool", "list"] || this.detached && t.text == "var") {
+        if (this.foreign == 0 && t.text in ["float", "string", "bool", "list", "dict"] || this.foreign == 0 && this.detached && t.text == "var") {
             string type = t.text
             int n = p + 1
             if (type == "list") {
@@ -861,9 +1169,18 @@ class Parser {
                 type = "list<" + this.toks[p + 2].text + ">"
                 n = p + 4
             }
-            dict<string:string> kinds = {"float": "num", "string": "str", "bool": "bool", "list<float>": "list", "list<string>": "strs", "var": "?"}
+            if (type == "dict") {
+                if (!this.is_(p + 1, "<") || !this.is_(p + 3, ":") || !this.is_(p + 5, ">")) { return error("블록이 아니에요") }
+                type = "dict<${this.toks[p + 2].text}:${this.toks[p + 4].text}>"
+                n = p + 6
+            }
+            dict<string:string> kinds = expr.mikaTypes()
+            kinds["var"] = "?"
             if (!(type in kinds) || this.toks[n].kind != "name" || !this.is_(n + 1, "=")) { return error("블록이 아니에요") }
             Expr e = this.readExpr(n + 2, end) else return
+            string empty = this.source(n + 2, end)
+            if (type == "list<string>" && empty == "[]") { e = Expr("list", "strs") }
+            if (type == "dict<string:string>" && empty == "{}") { e = Expr("dict", "dicts") }
             string got = expr.typeOf(e, this.scope)
             if ((got == "int" ? "num" : got) != kinds[type]) { return error("블록이 아니에요") }
             Block b = Block("local")
@@ -889,14 +1206,18 @@ class Parser {
             }
             if (name in this.defs) {
                 Block b = Block("call")
-                list<Expr> es = expr.parseList(this.source(p + 4, end - 1), this.names) else return
+                list<int> at = this.commas(p + 4, end - 1)
                 list<string> parts = []
-                for e in es { parts.push(this.short(e)) }
+                for i in (0..at.len() - 2) {
+                    Expr e = this.anyExpr(at[i], at[i + 1] - 1) else return
+                    parts.push(this.short(e))
+                }
                 b.args = [name, ", ".join(parts)]
                 this.pos = end
                 return b
             }
         }
+        if (this.foreign > 0) { return error("블록이 아니에요") }
         Block b = this.assignment(p, end) else return
         this.pos = end
         return b
@@ -908,19 +1229,35 @@ class Parser {
             if (t.kind == "op") {
                 if (t.text in ["(", "[", "{"]) {
                     i = maxInt(this.close(i), i)
-                } else if (t.text == "." && this.is_(i + 2, "(") && this.toks[i + 1].text in ["push", "pop", "clear"] && this.close(i + 2) == b - 1) {
+                } else if (t.text == "." && this.is_(i + 2, "(") && this.toks[i + 1].text in ["push", "pop", "clear", "insert", "remove", "sort", "reverse"] && this.close(i + 2) == b - 1) {
                     string name = this.toks[i + 1].text
                     Expr xs = this.readExpr(a, i) else return
                     string kind = expr.typeOf(xs, this.scope)
+                    if (kind in ["dict", "dicts"]) {
+                        if (name != "remove") { return error("블록이 아니에요") }
+                        string key = this.argOf("any", i + 3, b - 1) else return
+                        Block r = Block("dict_remove")
+                        r.args = [this.short(xs), key]
+                        return r
+                    }
                     if (!(kind in ["list", "strs"] || this.detached && kind == "?")) { return error("블록이 아니에요") }
-                    Block r = Block(name == "push" ? "list_push" : (name == "pop" ? "list_remove" : "list_clear"))
+                    dict<string:string> made = {"pop": i + 3 >= b - 1 ? "list_pop" : "list_remove", "remove": "list_drop"}
+                    Block r = Block(made.get(name, "list_" + name))
                     r.args.push(this.short(xs))
-                    if (name == "clear") { return r }
+                    if (r.op in ["list_clear", "list_pop", "list_sort", "list_reverse"]) { return r }
+                    if (name == "insert") {
+                        list<int> at = this.commas(i + 3, b - 1)
+                        if (at.len() != 3) { return error("블록이 아니에요") }
+                        string where = this.intArg(at[0], at[1] - 1) else return
+                        string what = this.argOf("any", at[1], at[2] - 1) else return
+                        r.args = [r.args[0], where, what]
+                        return r
+                    }
                     if (i + 3 >= b - 1) { return error("블록이 아니에요") }
-                    string v = name == "push" ? this.argOf("any", i + 3, b - 1) : this.intArg(i + 3, b - 1) else return
+                    string v = name == "push" || name == "remove" ? this.argOf("any", i + 3, b - 1) : this.intArg(i + 3, b - 1) else return
                     r.args.push(v)
                     return r
-                } else if (t.text in ["=", "+=", "-="]) {
+                } else if (t.text in ["=", "+=", "-=", "*=", "/="]) {
                     Block r = this.assignTo(a, i, b) else return
                     return r
                 }
@@ -935,10 +1272,11 @@ class Parser {
             return Block(this.is_(i + 1, "true") ? "show" : "hide")
         }
         Expr to = this.readExpr(a, i) else return
-        Expr v = this.readExpr(i + 1, b) else return
+        Expr v = this.anyExpr(i + 1, b) else return
         if (to.kind == "index") {
-            if (op != "=") { return error("블록이 아니에요") }
-            Block r = Block("list_set")
+            string host = expr.typeOf(to.kids[0], this.scope)
+            if (op != "=" || !(host in ["list", "strs", "dict", "dicts"]) && !this.detached) { return error("블록이 아니에요") }
+            Block r = Block(host in ["dict", "dicts"] ? "dict_set" : "list_set")
             r.args = [this.short(to.kids[0]), this.short(to.kids[1]), this.short(v)]
             return r
         }
@@ -950,6 +1288,11 @@ class Parser {
         }
         if (to.kind == "prop") {
             if (!(to.name in blocks.propNames())) { return error("블록이 아니에요") }
+            if (op == "*=" || op == "/=") {
+                Block r = Block("calc_prop")
+                r.args = [to.name, op, value]
+                return r
+            }
             Block r = Block(op == "=" ? "set_prop" : "add_prop")
             r.args = [to.name, value]
             return r
@@ -959,6 +1302,12 @@ class Parser {
         // 정수 반복 변수에 넣거나 글자를 빼는 일은 블록에 없다
         string t = to.kind == "field" ? this.scope.fields[to.name] : this.scope.typeOfVar(to.name)
         if (t == "int" || op == "-=" && t == "str" || op == "+=" && t == "str" && expr.typeOf(v, this.scope) != "str") { return error("블록이 아니에요") }
+        if (t == "?" && !this.detached) { return error("블록이 아니에요") }
+        if (op == "*=" || op == "/=") {
+            Block r = Block("calc_var")
+            r.args = [this.short(to), op, value]
+            return r
+        }
         Block r = Block(op == "=" ? "set_var" : "add_var")
         r.args = [this.short(to), value]
         return r
@@ -968,7 +1317,7 @@ class Parser {
         if (!this.is_(p + 1, "(")) { return error("블록이 아니에요") }
         int c = this.close(p + 1)
         if (c < 0 || !this.is_(c + 1, "{")) { return error("블록이 아니에요") }
-        Expr e = this.readExpr(p + 2, c) else return
+        Expr e = this.anyExpr(p + 2, c) else return
         Block b = Block("if")
         b.args.push(this.short(e))
         this.pos = c + 2
@@ -1041,10 +1390,8 @@ class Parser {
         int brace = p + 3
         while (brace < this.toks.len() && !this.is_(brace, "{") && this.toks[brace].kind != "nl") { brace += 1 }
         if (!this.is_(brace, "{")) { return error("블록이 아니에요") }
-        Expr xs = this.readExpr(p + 3, brace) else return
-        string kind = expr.typeOf(xs, this.scope)
-        if (!(kind in ["list", "strs"] || this.detached && kind == "?")) { return error("블록이 아니에요") }
-        this.scope.push(name, kind == "list" ? "num" : (kind == "strs" ? "str" : "?"))
+        Expr xs = this.anyExpr(p + 3, brace) else return
+        this.scope.push(name, expr.eachKind(expr.typeOf(xs, this.scope)))
         this.pos = brace + 1
         var got = this.blockList()
         this.scope.drop(size)
@@ -1081,6 +1428,93 @@ class Parser {
         if (!this.next(")")) { return error("이벤트가 아니에요") }
         return b
     }
+    // 아무 형이나 쓰는 코드를 읽기 시작하고 끝낸다
+    function enter(int kind) -> void {
+        this.foreign = kind
+        this.ret = "-"
+        this.scope.loose = true
+    }
+    function leave() -> void {
+        this.foreign = 0
+        this.ret = ""
+        this.scope.drop(0)
+    }
+    // 몸통이 있는 함수. start는 function 자리
+    function routine(string op, int start) -> Block {
+        if (!this.is_(start, "function")) { return error("함수가 아니에요") }
+        int k = start + 1
+        while (!this.is_(k, "(") && this.toks[k].kind in ["name", "op"]) { k += 1 }
+        int open = this.is_(k, "(") ? this.close(k) : -1
+        if (open < 0) { return error("함수가 아니에요") }
+        while (!this.is_(open, "{") && this.toks[open].kind != "nl") { open += 1 }
+        if (!this.is_(open, "{")) { return error("함수가 아니에요") }
+        Block b = Block(op)
+        b.args = [this.source(start + 1, open)]
+        this.pos = open + 1
+        this.enter(op == "m_member" ? 1 : 2)
+        if (op == "m_member") { this.ret = retOf(b.args[0]) }
+        var got = this.blockList()
+        this.leave()
+        b.body = got else return
+        this.mark(b, start)
+        return b
+    }
+    // 클래스 밖의 선언이나 문장 하나
+    function outside(list<Block> out, int start, int end) -> bool {
+        string word = this.toks[start].text
+        if (this.tok().kind == "comment") {
+            this.comment(out)
+            return true
+        }
+        if (word == "import" || word == "from" || word == "extern") {
+            Block b = this.verbatim(word == "extern" ? "m_extern" : "m_import", word == "extern" ? start + 2 : start, end) else return
+            this.pos = end
+            this.mark(b, start)
+            out.push(b)
+            return true
+        }
+        if (word == "function") {
+            Block b = this.routine("m_func", start) else return
+            out.push(b)
+            return true
+        }
+        int open = start
+        while (!this.is_(open, "{") && open < end) { open += 1 }
+        if (word == "class" && open < end) {
+            Block b = Block("m_class")
+            b.args = [this.source(start + 1, open)]
+            this.pos = open + 1
+            while (true) {
+                this.skipLines()
+                if (this.next("}")) { break }
+                if (this.tok().kind == "comment") {
+                    this.comment(b.body)
+                    continue
+                }
+                if (!this.is_(this.pos, "function")) {
+                    int stop = this.stmtEnd(this.pos)
+                    Block f = this.verbatim("m_field", this.pos, stop) else return
+                    this.mark(f, this.pos)
+                    this.pos = stop
+                    b.body.push(f)
+                    continue
+                }
+                Block m = this.routine("m_method", this.pos) else return
+                b.body.push(m)
+            }
+            this.mark(b, start)
+            out.push(b)
+            return true
+        }
+        if (out.len() == 0 || out[-1].op != "m_module") { out.push(Block("m_module")) }
+        Block all = out[-1]
+        this.enter(2)
+        var got = this.statement(all.body)
+        this.leave()
+        if (got is error) { return error(got.message) }
+        if (all.line == 0) { this.mark(all, start) } else { all.endLine = this.toks[this.pos - 1].endLine + 1 }
+        return true
+    }
     function events(list<Block> out) -> bool {
         while (true) {
             this.skipLines()
@@ -1101,9 +1535,12 @@ class Parser {
                 if (end <= start || this.toks[end].kind == "end") {
                     this.fail("괄호가 닫히지 않았어요") else return
                 }
-                this.rawInto(out, this.source(start, end))
-                this.pos = end
-                this.markRaw(out[-1], start)
+                if (out.len() == 0 || out[-1].op != "m_setup") { out.push(Block("m_setup")) }
+                Block before = out[-1]
+                this.enter(1)
+                this.statement(before.body) else return
+                this.leave()
+                if (before.line == 0) { this.mark(before, start) } else { before.endLine = this.toks[this.pos - 1].endLine + 1 }
             } else {
                 this.mark(got, start)
                 out.push(got)
@@ -1133,13 +1570,13 @@ class Parser {
         while (eq < b && !this.is_(eq, "=")) { eq += 1 }
         if (eq < b && eq >= a + 4 && this.is_(eq - 3, "this") && this.is_(eq - 2, ".")) {
             string type = this.source(a, eq - 3).replace(" ", "")
-            dict<string:string> kinds = {"float": "num", "string": "str", "bool": "bool", "list<float>": "list", "list<string>": "strs"}
+            dict<string:string> kinds = expr.mikaTypes()
             string name = this.toks[eq - 1].text
             string v = this.argOf("any", eq + 1, b) else ""
             if (!(type in kinds) || v == "") { return false }
-            string got = model.typeOfInit(v, this.names)
-            if (got != kinds[type] && !(type == "list<string>" && v == "[]")) { return false }
-            if (type == "list<string>" && v == "[]") { return false }
+            if (type == "list<string>" && v == "[]") { v = "emptyTexts" }
+            if (type == "dict<string:string>" && v == "{}") { v = "emptyNames" }
+            if (model.typeOfInit(v, this.names) != kinds[type]) { return false }
             o.setField(name, v)
             return true
         }
@@ -1195,24 +1632,32 @@ class Parser {
         }
         return false
     }
-    function readInit(Obj o) -> bool {
-        list<string> rest = []
+    function readInit(Obj o, list<Block> out) -> bool {
+        Block rest = Block("m_init")
+        this.enter(1)
         while (true) {
             this.skipLines()
             if (this.next("}")) { break }
             int end = this.stmtEnd(this.pos)
             if (this.tok().kind == "comment") {
-                rest.push(this.source(this.pos, this.pos + 1))
-                this.pos += 1
+                this.comment(rest.body)
                 continue
             }
             if (this.tok().kind == "end" || end <= this.pos) {
                 this.fail("중괄호 } 가 부족해요") else return
             }
-            if (!this.initStmt(o, this.pos, end)) { rest.push(this.source(this.pos, end)) }
-            this.pos = end
+            // 엔진이 아는 문장은 설정이 되고 나머지는 '만들어질 때' 블록에 들어간다
+            this.foreign = 0
+            bool taken = this.initStmt(o, this.pos, end)
+            this.foreign = 1
+            if (taken) { this.pos = end } else { this.statement(rest.body) else return }
         }
-        o.initCode = "\n".join(rest)
+        this.leave()
+        if (rest.body.len() > 0) {
+            rest.line = rest.body[0].line
+            rest.endLine = rest.body[-1].endLine
+            out.push(rest)
+        }
         return true
     }
     function classBody(Obj o) -> bool {
@@ -1234,13 +1679,14 @@ class Parser {
             this.fail("클래스의 중괄호 } 가 부족해요") else return
         }
         bool named = false
+        list<Block> inits = []
         for h in heads {
             string name = this.toks[h + 1].text
             int c = this.close(h + 2)
             if (name == "init") {
                 while (!this.is_(c, "{")) { c += 1 }
                 this.pos = c + 1
-                this.readInit(o) else return
+                this.readInit(o, inits) else return
                 named = o.name != ""
             } else if (this.is_(c + 1, "->") && !(name in ["scripts", "label"]) && this.simpleParams(this.source(h + 3, c))) {
                 string ret = this.toks[c + 2].text
@@ -1256,7 +1702,7 @@ class Parser {
             this.fail("init에 super.init(\"이름\", \"모양\")이 필요해요") else return
         }
         this.scope.fields = model.fieldTypes(o, this.names)
-        if (o.initCode != "") { this.scope.loose = true }
+        this.scope.loose = inits.len() > 0
         list<Block> events = []
         list<Block> members = []
         this.pos = body
@@ -1317,6 +1763,13 @@ class Parser {
                 members.push(b)
                 continue
             }
+            var made = this.routine("m_member", start)
+            if (!(made is error)) {
+                members.push(made)
+                this.scope.loose = true
+                continue
+            }
+            if (this.wrongLine > 0) { return error(made.message) }
             Block b = Block("member")
             b.args.push(this.source(start, end))
             members.push(b)
@@ -1324,6 +1777,7 @@ class Parser {
             this.pos = end
             this.mark(b, start)
         }
+        for b in inits { o.scripts.push(b) }
         for b in events { o.scripts.push(b) }
         for b in members { o.scripts.push(b) }
         return true
@@ -1349,8 +1803,7 @@ class Parser {
             this.wrongLine = this.lexer.problemLine
             return error(this.lexer.problem)
         }
-        list<string> header = []
-        list<string> footer = []
+        list<Block> around = []
         bool found = false
         while (true) {
             this.skipLines()
@@ -1373,16 +1826,27 @@ class Parser {
                 this.fail("짝이 맞지 않는 괄호예요: " + this.tok().text) else return
             }
             string text = this.source(start, end)
-            if (!(text in ["import SNUWFIELD", "import MikaEngine", "from project import Vars"])) {
-                if (found) { footer.push(text) } else { header.push(text) }
+            if (text in ["import SNUWFIELD", "import MikaEngine", "from project import Vars"]) {
+                this.pos = end
+                continue
             }
-            this.pos = end
+            this.outside(around, start, end) else return
+            // 클래스 바로 앞의 설명은 파일 머리에 둔다
+            if (!found && around[-1].op == "comment") {
+                int k = this.pos
+                while (this.toks[k].kind == "nl") { k += 1 }
+                if (this.is_(k, "class") && this.is_(k + 2, ":") && this.toks[k + 3].text in ["SNUWFIELD", "MikaEngine", "GameObject"]) {
+                    o.header = text
+                    around.pop()
+                }
+            }
         }
         if (!found) {
             this.fail("class 이름 : SNUWFIELD.GameObject 가 필요해요") else return
         }
-        o.header = "\n".join(header)
-        o.footer = "\n".join(footer)
+        for b in o.scripts { around.push(b) }
+        o.scripts = around
+        arrange(o)
         return o
     }
 }

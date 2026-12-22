@@ -22,6 +22,8 @@ class Input {
         bool this.down = false
         int this.window = 0                 // 내 창. -1이면 창이 하나뿐인 게임, 0이면 직접 읽지 않는다
         bool this.clicked = false
+        bool this.rightHeld = false
+        bool this.rightClicked = false
         bool this.raw = false               // 창 메시지를 직접 처리하는 중이라 keyJustPressed가 지워지지 않는다
         list<string> this.names = blocks.keyNames()
         for k in this.names {
@@ -56,5 +58,6 @@ class Input {
         this.pressed.clear()
         this.released.clear()
         this.clicked = false
+        this.rightClicked = false
     }
 }

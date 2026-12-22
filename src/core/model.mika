@@ -518,7 +518,7 @@ function freeName(Scene s, string base) -> string {
 // 블록 나무 전체를 돌며 신호 이름을 모은다
 function collectMessages(list<Block> bs, list<string> out) -> void {
     for b in bs {
-        if ((b.op == "send" || b.op == "on_message") && b.args.len() > 0 && !(b.args[0] in out)) {
+        if ((b.op in ["send", "send_value", "on_message"]) && b.args.len() > 0 && !(b.args[0] in out)) {
             out.push(b.args[0])
         }
         collectMessages(b.body, out)
@@ -614,7 +614,9 @@ function eachArg(list<Block> bs, Catalog cat, function(string, string) -> string
         eachArg(b.other, cat, f)
     }
 }
-function isExprKind(string kind) -> bool { return kind in ["num", "any", "cond", "list"] }
+function isExprKind(string kind) -> bool { return kind in ["num", "any", "cond", "list", "dict", "test"] }
+// 컴파일해야 실행할 수 있는 블록
+function needsMika(string op) -> bool { return op == "code" || op == "member" || op.startsWith("m_") }
 
 // 식이나 글 틀 안의 이름을 바꾼 글을 준다. variable이 false면 오브젝트 이름(따옴표 안)을 바꾼다
 function renameText(string kind, string v, string from_, string to, bool variable, Names names) -> string {
@@ -649,6 +651,7 @@ function renameIn(list<Block> bs, Catalog cat, string from_, string to) -> void 
     Names names = Names()
     eachArg(bs, cat, function(string kind, string v) -> string {
         if (kind in ["near", "self", "target"]) { return v == from_ ? to : v }
+        if (kind == "mika" || kind == "code") { return expr.renameRaw(v, from_, to, false) }
         if ((isExprKind(kind) || kind == "text" || kind == "args") && from_ in v) { return renameText(kind, v, from_, to, false, names) }
         return v
     })
@@ -657,6 +660,7 @@ function renameVarIn(Obj o, Catalog cat, string from_, string to) -> void {
     Names names = Names()
     eachArg(o.scripts, cat, function(string kind, string v) -> string {
         if (kind == "var") { return v == from_ ? to : v }
+        if (kind == "mika" || kind == "code") { return expr.renameRaw(v, from_, to, true) }
         if ((isExprKind(kind) || kind == "text" || kind == "args") && from_ in v) { return renameText(kind, v, from_, to, true, names) }
         return v
     })
@@ -667,6 +671,7 @@ function renameLocal(list<Block> bs, Catalog cat, string from_, string to) -> vo
     Names names = Names()
     eachArg(bs, cat, function(string kind, string v) -> string {
         if (kind == "var") { return v == from_ ? to : v }
+        if (kind in ["mika", "code"] || "mika(" in v) { return expr.renameWord(v, from_, to) }
         if ((isExprKind(kind) || kind == "text" || kind == "args") && from_ in v) { return renameText(kind, v, from_, to, true, names) }
         return v
     })
@@ -800,7 +805,10 @@ function fieldTypes(Obj o, Names names) -> dict<string:string> {
 function hasCode(list<Block> bs) -> bool {
     for b in bs {
         if (b.op == "loose") { continue }
-        if (b.op == "code" || b.op == "member" || hasCode(b.body) || hasCode(b.other)) { return true }
+        if (needsMika(b.op) || hasCode(b.body) || hasCode(b.other)) { return true }
+        for a in b.args {
+            if ("mika(" in a) { return true }
+        }
     }
     return false
 }
@@ -810,7 +818,7 @@ function objNeedsBuild(Obj o) -> bool {
     for line in o.header.split("\n") {
         if (line.trim() != "" && !line.trim().startsWith("//")) { imports = true }
     }
-    return imports || o.initCode != "" || o.footer != "" || o.broken != "" || hasCode(o.scripts)
+    return imports || "mika(" in o.text || o.initCode != "" || o.footer != "" || o.broken != "" || hasCode(o.scripts)
 }
 function needsBuild(Project p) -> bool {
     for s in p.scenes {
@@ -843,8 +851,12 @@ function readParams(string text) -> ParamList {
     }
     return out
 }
+// Mika 형 -> 종류. 블록의 식이 다루지 않는 형은 ?
+function typeKind(string type) -> string {
+    return type == "int" ? "int" : expr.mikaTypes().get(type.replace(" ", ""), "?")
+}
 function typeLabel(string t) -> string {
-    dict<string:string> names = {"num": "숫자", "int": "숫자", "str": "글자", "bool": "참/거짓", "list": "숫자 목록", "strs": "글자 목록"}
+    dict<string:string> names = {"num": "숫자", "int": "숫자", "str": "글자", "bool": "참/거짓", "list": "숫자 목록", "strs": "글자 목록", "dict": "숫자 사전", "dicts": "글자 사전"}
     return names.get(t, t)
 }
 
@@ -860,6 +872,8 @@ class Checker {
         Scope this.scope = null
         list<string> this.tags = []
         string this.ret = ""           // 지금 보는 함수의 반환 종류
+        bool this.free = false         // 엔진이 쓰는 이름도 되는 자리. 식에서는 mika(이름)으로 읽는다
+        string this.within = ""        // 지금 보는 묶음을 가진 블록
     }
     function bad(string text) -> void {
         string line = this.where + ": " + text
@@ -880,6 +894,16 @@ class Checker {
         }
         if (k == "get" && e.kids[0].kind == "str") { this.checkObject(e.kids[0].name) }
         if (k == "user" && !this.scope.loose) { this.checkUser(e) }
+        if (k == "method") {
+            string t = expr.typeOf(e.kids[0], this.scope)
+            list<string> hosts = e.name in ["index", "count"] ? ["list", "strs"] : (e.name in ["get", "keys", "values"] ? ["dict", "dicts"] : ["str"])
+            if (t != "?" && !(t in hosts)) { this.bad(".${e.name}은(는) ${typeLabel(t)}에 쓸 수 없어요") }
+        }
+        if (k == "if") {
+            string a = expr.typeOf(e.kids[1], this.scope)
+            string b = expr.typeOf(e.kids[2], this.scope)
+            if (a != b && !(expr.isNum(a) && expr.isNum(b))) { this.bad("? 와 : 뒤의 값은 종류가 같아야 해요 (${typeLabel(a)}, ${typeLabel(b)})") }
+        }
         if (k == "call" && e.name in this.names.calls) {
             list<string> want = this.names.calls[e.name].args
             for i in (0..want.len() - 1) {
@@ -922,7 +946,8 @@ class Checker {
         string t = this.checkExpr(e)
         if (kind == "num" && !expr.isNum(t)) { this.bad("[${v}] 자리에는 숫자가 필요해요") }
         if (kind == "list" && !(t in ["list", "strs", "?"])) { this.bad("[${v}] 은(는) 목록이 아니에요") }
-        if (kind == "cond" && t in ["list", "strs"]) { this.bad("[${v}] 은(는) 조건이 될 수 없어요") }
+        if (kind == "dict" && !(t in ["dict", "dicts", "?"])) { this.bad("[${v}] 은(는) 사전이 아니에요") }
+        if (kind in ["cond", "test"] && t in ["list", "strs", "dict", "dicts"]) { this.bad("[${v}] 은(는) 조건이 될 수 없어요") }
         return t
     }
     function varType(string v) -> string {
@@ -948,7 +973,7 @@ class Checker {
         } else if (kind == "var") {
             this.varType(v)
         } else if (kind == "name") {
-            if (!expr.isIdent(v)) { this.bad("이름은 영문자와 숫자로 써요: ${v}") } else if (this.names.reserved(v)) { this.bad("이미 쓰이는 이름이에요: ${v}") }
+            if (!expr.isIdent(v)) { this.bad("이름은 영문자와 숫자로 써요: ${v}") } else if (this.names.reserved(v) && !this.free) { this.bad("이미 쓰이는 이름이에요: ${v}") }
         } else if (kind == "color") {
             if (!gfx.validColor(v)) { this.bad("색은 #rrggbb 형식이에요: ${v}") }
         } else if (kind == "key") {
@@ -965,6 +990,15 @@ class Checker {
             if (!(v in blocks.tweenProps())) { this.bad("모르는 속성이에요: ${v}") }
         } else if (kind == "ease") {
             if (!(v in blocks.easeNames())) { this.bad("모르는 움직임이에요: ${v}") }
+        } else if (kind == "mulop") {
+            if (!(v in ["*=", "/="])) { this.bad("*= 나 /= 를 골라 주세요: ${v}") }
+        } else if (kind == "setop") {
+            if (!(v in ["=", "+=", "-=", "*=", "/="])) { this.bad("대입 기호가 아니에요: ${v}") }
+        } else if (kind == "onoff") {
+            if (!(v in ["true", "false"])) { this.bad("true 나 false를 골라 주세요: ${v}") }
+        } else if (kind == "mika") {
+            if (v.trim() == "") { this.bad("Mika 코드 칸이 비어 있어요") }
+            if (!expr.balanced(v)) { this.bad("괄호나 따옴표의 짝이 맞지 않아요: ${v}") }
         } else if (kind == "source") {
             if (v == "") { this.bad("소스를 골라 주세요") }
         } else if (kind == "scene") {
@@ -1031,7 +1065,7 @@ class Checker {
         if (want == "int") { want = "num" }
         if (got == "int") { got = "num" }
         // 빈 목록 []은 어느 목록에나 넣을 수 있다
-        if (want != "?" && got != "?" && want != got && !(want == "strs" && got == "list")) {
+        if (want != "?" && got != "?" && want != got && !(want == "strs" && got == "list") && !(want == "dicts" && got == "dict")) {
             this.bad("${name}은(는) ${typeLabel(want)}인데 ${typeLabel(got)}을(를) 넣고 있어요")
         }
     }
@@ -1045,19 +1079,31 @@ class Checker {
                 this.bad("모르는 블록이에요: '${b.op}'")
                 continue
             }
-            if (s.hat != top && !(top && b.op in ["comment", "code"])) {
+            string home = b.op in ["m_method", "m_field"] ? "m_class" : (b.op in ["m_catch", "m_default"] ? "m_try" : "")
+            if (home != "" && this.within != home) { this.bad("${b.op} 블록은 ${home} 안에만 넣을 수 있어요") }
+            if (this.within == "m_class" && !(b.op in ["m_method", "m_field", "comment", "code"])) { this.bad("클래스 안에는 필드와 메서드 정의만 넣을 수 있어요: ${b.op}") }
+            if (this.within == "m_try" && !(b.op in ["m_catch", "m_default", "comment"])) { this.bad("시도하기의 아래 칸에는 오류 블록만 넣을 수 있어요: ${b.op}") }
+            if (s.top != top && !(top && b.op in ["comment", "code"])) {
                 this.bad(top ? "스크립트는 이벤트 블록으로 시작해야 해요: ${b.op}" : "${b.op} 블록은 안쪽에 넣을 수 없어요")
             }
             if (b.args.len() != s.params.len()) {
                 this.bad("${b.op} 블록은 값이 ${s.params.len()}개 필요해요 (지금 ${b.args.len()}개)")
                 continue
             }
-            for i in (0..s.params.len() - 1) { this.checkArg(s.params[i].kind, b.args[i]) }
+            this.free = b.op in ["for_range", "for_each", "local"]
+            for i in (0..s.params.len() - 1) {
+                string kind = s.params[i].kind
+                // 반복은 사전의 이름도 하나씩 꺼낼 수 있다
+                if (b.op == "for_each" && kind == "list" && this.typed(b.args[i], "any") in ["dict", "dicts"]) { continue }
+                this.checkArg(kind, b.args[i])
+            }
+            this.free = false
             int inner = this.scope.locals.len()
             if (b.op == "for_range") { this.scope.push(b.args[0], "int") }
+            if (b.op in ["m_member", "m_func", "m_method"]) { this.ret = "?" }
             if (b.op == "for_each") {
-                string t = this.typed(b.args[1], "list")
-                this.scope.push(b.args[0], t == "list" ? "num" : (t == "strs" ? "str" : "?"))
+                string t = this.typed(b.args[1], "any")
+                this.scope.push(b.args[0], expr.eachKind(t))
             }
             if (b.op == "def") {
                 ParamList ps = readParams(b.args[1])
@@ -1073,7 +1119,7 @@ class Checker {
                     this.assign(this.ret, this.typed(b.args[0], "any"), "결과값")
                 }
             }
-            if ((b.op == "break" || b.op == "continue") && !loop) { this.bad("${s.label} 블록은 반복 안에서만 써요") }
+            if ((b.op == "break" || b.op == "continue" || b.op == "continue_now") && !loop) { this.bad("${s.label} 블록은 반복 안에서만 써요") }
             if (b.op == "call") { this.checkCall(b) }
             if (b.op == "set_var" || b.op == "add_var") {
                 string want = this.varType(b.args[0])
@@ -1081,15 +1127,21 @@ class Checker {
                 this.assign(want, got, b.args[0])
                 if (b.op == "add_var" && !(want in ["num", "int", "str", "?"])) { this.bad("${b.args[0]}에는 더할 수 없어요") }
             }
-            if (b.op == "list_push" || b.op == "list_set") {
-                string t = this.typed(b.args[0], "list")
-                this.assign(t == "strs" ? "str" : (t == "list" ? "num" : "?"), this.typed(b.args[b.args.len() - 1], "any"), b.args[0])
+            if (b.op == "calc_var" && !(this.varType(b.args[0]) in ["num", "int", "?"])) { this.bad("${b.args[0]}에는 곱하거나 나눌 수 없어요") }
+            if (b.op in ["list_push", "list_set", "list_insert", "list_drop", "dict_set"]) {
+                string t = this.typed(b.args[0], b.op == "dict_set" ? "dict" : "list")
+                this.assign(expr.itemKind(t), this.typed(b.args[b.args.len() - 1], "any"), b.args[0])
             }
             bool repeats = b.op in ["forever", "repeat", "while", "while_now", "for_range", "for_each"]
+            string outside = this.within
+            this.within = b.op == "m_class" ? "m_class" : ""
             this.checkBlocks(b.body, false, repeats || loop && !s.hat)
             this.scope.drop(inner)
+            this.within = b.op == "m_try" ? "m_try" : ""
             this.checkBlocks(b.other, false, loop)
-            if (b.op == "def") { this.ret = "" }
+            this.within = outside
+            if (s.hat || b.op == "m_method") { this.ret = "" }
+            if (b.op == "m_let" && expr.isIdent(b.args[1])) { this.scope.push(b.args[1], typeKind(b.args[0])) }
             if (b.op == "local") {
                 string t = this.typed(b.args[1], "any")
                 if (this.scope.local(b.args[0]) != "") { this.bad("지역 변수 '${b.args[0]}'이(가) 이미 있어요") }

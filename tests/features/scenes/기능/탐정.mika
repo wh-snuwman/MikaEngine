@@ -1,0 +1,32 @@
+import SNUWFIELD
+from project import Vars
+
+class Seeker : SNUWFIELD.GameObject {
+    function init(Vars vars) {
+        super.init("탐정", "rect")
+        Vars this.vars = vars
+        this.place(-200, 0, 30, 30)
+        this.physics = "mover"
+        float this.seen = 0
+    }
+
+    function label() -> string {
+        return this.text(this.seen)
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            while (true) {
+                this.chasePath("목표", 3)
+                if (this.sees("목표")) {
+                    this.seen += 1
+                }
+                if (this.cooldown("쏘기", 0.5)) {
+                    this.dir = this.angleTo("목표")
+                    this.launch("화살", this.dir, 6)
+                }
+                this.tick()
+            }
+        })
+    }
+}
