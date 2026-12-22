@@ -106,7 +106,7 @@ sealed class Claude(Engine engine, Tools tools) : IDisposable
                     if (kind == "content_block_delta" && (string?)e["delta"]?["type"] == "text_delta" && (string?)e["delta"]!["text"] is { } t)
                     {
                         if (!said) t = t.TrimStart();
-                        if (t != "") { if (!said) Screen.Line(); Screen.Say(t); said = true; }
+                        if (t != "") { Screen.Say(t); said = true; }
                     }
                     if (kind == "content_block_stop" && said) { Screen.EndSay(); said = false; }
                 }

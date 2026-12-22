@@ -4,7 +4,7 @@ import ctypes, ctypes.wintypes as w, http.server, json, os, shutil, subprocess, 
 sys.stdout.reconfigure(encoding="utf-8")
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 temp, show = os.path.abspath(sys.argv[1]), "--show" in sys.argv
-exe = os.path.join(root, "bin", "cli", "snuw.exe")
+exe = os.path.join(root, "bin", "cli", "mikaengine.exe")
 fails, passed, results, asks = [], 0, [], []
 
 def ok(name, cond, more=""):
@@ -113,7 +113,11 @@ threading.Thread(target=server.serve_forever, daemon=True).start()
 game = os.path.join(temp, "점프")
 shutil.copytree(os.path.join(root, "samples", "점프 게임"), game, ignore=shutil.ignore_patterns("*.o"))     # 다른 시험이 컴파일하며 잠깐 만드는 파일
 files = lambda: {os.path.relpath(os.path.join(d, f), game).replace("\\", "/"): open(os.path.join(d, f), encoding="utf-8").read() for d, _, fs in os.walk(game) for f in fs}
-start = files()
+# 엔진의 예전 이름으로 쓴 게임도 열면 고쳐져서 컴파일된다
+old = [f for f in files() if f.count("/") == 2 and not f.endswith("_scene.mika")]
+for f in old:
+    text = files()[f].replace("SNUWFIELD", "MikaEngine")
+    open(os.path.join(game, f), "w", encoding="utf-8", newline="\n").write(text)
 # 사용자의 Claude 설정과 로그인은 건드리지 않는다
 env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "ANTHROPIC"))}
 env |= {"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{server.server_port}", "ANTHROPIC_API_KEY": "test-key", "CLAUDE_CONFIG_DIR": os.path.join(temp, "claude"),
@@ -158,7 +162,7 @@ def until(text, seconds=60, times=1):
         time.sleep(0.1)
     ok("기다림: " + text, False, screen()[-1500:])
     return False
-idle = lambda: (time.sleep(0.4), screen().split("\n")[-1].startswith(">"))[1]
+idle = lambda: (time.sleep(0.4), "/ 명령" in screen().split("\n")[-1])[1]
 def ready(seconds=20):
     t = time.time()
     while time.time() - t < seconds:
@@ -166,11 +170,14 @@ def ready(seconds=20):
     ok("입력 줄로 돌아옴", False, screen()[-800:])
 
 try:
-    until("SNUWFIELD"); ready()
+    until("MikaEngine CLI"); ready()
+    start = files()
+    ok("예전 이름을 고친다", old and not any("MikaEngine" in t for t in start.values()))
+    ok("아이콘과 박스", "@@@@" in screen() and "╭─ 게임 ─" in screen() and "╰" in screen(), screen()[-1500:])
     # 입력 줄: 한글, 왼쪽으로 가서 끼워 넣기, 지우기, 명령 제안과 Tab
     type_("가나다", False); time.sleep(0.2); press(37); press(37); press(0, "x"); time.sleep(0.3)
     ok("한글 사이에 끼워 넣기", "> 가x나다" in screen(), screen()[-300:])
-    i = Info(); k32.GetConsoleScreenBufferInfo(cout, ctypes.byref(i)); ok("커서 자리", i.cx == 5, i.cx)
+    i = Info(); k32.GetConsoleScreenBufferInfo(cout, ctypes.byref(i)); ok("커서 자리", i.cx == 7, i.cx)
     press(8, "\b"); press(27, "\x1b"); time.sleep(0.2)
     type_("/un", False); time.sleep(0.3); ok("명령 제안", "마지막 부탁으로 바뀐 것" in screen(), screen()[-300:]); press(9, "\t"); time.sleep(0.2)
     ok("Tab으로 채우기", "> /undo" in screen()); press(27, "\x1b"); time.sleep(0.2)

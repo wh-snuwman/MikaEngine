@@ -2,7 +2,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
-    <AssemblyName>snuw</AssemblyName>
+    <AssemblyName>mikaengine</AssemblyName>
     <RootNamespace>Snuwfield.Cli</RootNamespace>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

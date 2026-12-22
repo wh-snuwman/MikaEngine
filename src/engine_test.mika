@@ -89,6 +89,9 @@ function run(Runner w, int ticks) -> void {
     for i in (1..ticks) { w.tick() }
 }
 
+// 엔진의 예전 이름으로 쓴 파일은 지금 이름으로 바뀐다
+t.same("예전 엔진 이름", store.modern("import MikaEngine\nclass A : MikaEngine.GameObject {"), "import SNUWFIELD\nclass A : SNUWFIELD.GameObject {")
+
 // 예제: 문제 없이 검사되고, 저장하고 읽어도 같고, 5초 동안 오류 없이 돈다
 for name in ["samples/점프 게임", "samples/별 받기", "samples/벽돌 깨기", "tests/parity"] {
     var got = store.loadFolder(name, cat)

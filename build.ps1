@@ -48,9 +48,9 @@ function Publish-Tool($name, $file) {
 }
 # 터미널에서 AI와 대화하며 만드는 프로그램
 if (Get-Command dotnet -ErrorAction SilentlyContinue) {
-    $cli = Publish-Tool "cli" "snuw"
-    try { Copy-Item $cli "$PSScriptRoot\snuw.exe" } catch { Write-Host "snuw.exe가 켜져 있어 바꾸지 못했어요" }
-} else { Write-Host ".NET SDK가 없어서 snuw.exe는 만들지 않았어요" }
+    $cli = Publish-Tool "cli" "mikaengine"
+    try { Copy-Item $cli "$PSScriptRoot\mikaengine.exe" } catch { Write-Host "mikaengine.exe가 켜져 있어 바꾸지 못했어요" }
+} else { Write-Host ".NET SDK가 없어서 mikaengine.exe는 만들지 않았어요" }
 # 바깥 AI와 사람이 볼 프로젝트 형식 설명서를 블록 목록에서 뽑는다
 New-Item -ItemType Directory docs -Force | Out-Null
 [Console]::OutputEncoding = [Text.Encoding]::UTF8

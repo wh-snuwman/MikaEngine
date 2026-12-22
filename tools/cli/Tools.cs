@@ -132,7 +132,7 @@ sealed class Tools : IDisposable
         }
         catch (ToolError e)
         {
-            Screen.Line(Screen.Dim("      " + Screen.Fit(e.Message.Split('\n')[0], 150)));
+            Screen.Line("    " + Screen.Dim(e.Message.Split('\n')[0]));
             return Result(Words(e.Message), true);
         }
         catch (OperationCanceledException) { return Result(Words("사용자가 멈췄어요"), true); }
@@ -141,7 +141,11 @@ sealed class Tools : IDisposable
     }
     static JsonObject Words(string text) => new() { ["type"] = "text", ["text"] = text };
     static JsonObject Result(JsonNode content, bool bad) => new() { ["content"] = new JsonArray(content), ["isError"] = bad };
-    static void Note(string what, string about = "") => Screen.Line($"  {Screen.Blue("*")} {what}  {Screen.Dim(about)}");
+    static void Note(string what, string about = "")
+    {
+        Screen.Line($"{Screen.Accent("■")} {what}  {Screen.Dim(about)}");
+        Screen.Status(what);
+    }
 
     static string Text(JsonObject args, string name, bool need = true) =>
         args[name] is JsonValue v && v.TryGetValue(out string? s) ? s : need ? throw new ToolError($"{name}이(가) 필요해요") : "";
@@ -176,7 +180,7 @@ sealed class Tools : IDisposable
             case "check":
                 Note("검사");
                 var bad = await engine.Check(Work, Stop);
-                foreach (string b in bad.Take(5)) Screen.Line("      " + Screen.Red(Screen.Fit(b, 150)));
+                foreach (string b in bad.Take(5)) Screen.Line("    " + Screen.Red(b));
                 return bad.Count == 0 ? "문제 없음" : "문제가 있습니다:\n" + string.Join("\n", bad.Take(40));
             case "simulate":
                 int seconds = (int)Math.Clamp(Number(args, "seconds"), 1, 30);

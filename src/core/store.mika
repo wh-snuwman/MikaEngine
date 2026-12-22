@@ -113,7 +113,7 @@ function filesOf(Project p, Catalog cat) -> Files {
             // 자리는 코드에서 읽히는 순서로 적어야 다시 읽을 때 맞는다
             code.arrange(o)
             string path = o.file != "" && !out.has(dir + o.file) ? dir + o.file : out.free(dir + safe(o.name))
-            out.put(path, code.objCode(p, o, cat))
+            out.put(path, modern(code.objCode(p, o, cat)))
             out.objs[path] = o
             paths.push(path)
             imports += "import ${expr.literal(path[dir.len():])} as o${n}\n"
@@ -215,8 +215,14 @@ function readScene(Scene s, string dir, function(string) -> string read, dict<st
     }
     model.tidyGroups(s)
 }
+// 엔진의 예전 이름(MikaEngine)으로 쓴 파일을 지금 이름으로 바꾼다. 그대로 두면 컴파일러가 모듈을 찾지 못한다
+function modern(string text) -> string {
+    if (!("MikaEngine" in text)) { return text }
+    return text.replace("import MikaEngine", "import SNUWFIELD").replace("MikaEngine.", "SNUWFIELD.")
+}
 // 읽을 수 없는 파일도 버리지 않는다. 원문을 간직하고 문제를 보여 준다
 function objFromText(string text, string path, dict<string:string> types, Catalog cat) -> Obj {
+    text = modern(text)
     code.Read r = code.readObj(text, types, cat)
     if (r.problem == "") { return r.o }
     Obj o = Obj(path.replace(".mika", ""), "rect")

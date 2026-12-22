@@ -4,16 +4,12 @@ using System.Text;
 
 namespace Snuwfield.Cli;
 
-/// 터미널에 쓰는 모든 것. 맨 아래에는 지금 하는 일을 한 줄로 보여 준다.
-static partial class Screen
+/// 터미널에 쓰는 모든 것. 사람이 볼 때는 박스로 묶어 그리고, 파일이나 다른 프로그램으로 보낼 때는 글만 쓴다.
+static class Screen
 {
     public static readonly bool Keys = !Console.IsInputRedirected && !Console.IsOutputRedirected;    // 사람이 앞에 있다
     static bool color = !Console.IsOutputRedirected && Environment.GetEnvironmentVariable("NO_COLOR") is null or "";
     static readonly object gate = new();
-    static string status = "";
-    static readonly Stopwatch clock = new();
-    static bool drawn, lineOpen;
-    static int frame;
 
     public static void Start()
     {
@@ -23,110 +19,271 @@ static partial class Screen
         Console.TreatControlCAsInput = true;
         IntPtr h = GetStdHandle(-11);
         if (!GetConsoleMode(h, out int mode) || !SetConsoleMode(h, mode | 4)) color = false;     // 색과 커서 이동
-        new Timer(_ => { lock (gate) Draw(); }, null, 120, 120);
+        new Timer(_ => { lock (gate) DrawStatus(); }, null, 100, 100);
     }
     [DllImport("kernel32")] static extern IntPtr GetStdHandle(int which);
     [DllImport("kernel32")] static extern bool GetConsoleMode(IntPtr h, out int mode);
     [DllImport("kernel32")] static extern bool SetConsoleMode(IntPtr h, int mode);
 
-    public static string Paint(string code, string text) => color ? $"\x1b[{code}m{text}\x1b[0m" : text;
-    public static string Dim(string s) => Paint("90", s);
-    public static string Blue(string s) => Paint("94", s);
+    // ---- 색. 두 주요 색은 아이콘에서 가져온다 ----
+    public static Art.Rgb Left = new(168, 26, 255), Right = new(255, 85, 255);
+    public static string Paint(string code, string text) => color && text != "" ? $"\x1b[{code}m{text}\x1b[0m" : text;
+    public static string Paint(Art.Rgb c, string text) => Paint($"38;2;{c.R};{c.G};{c.B}", text);
+    public static string Dim(string s) => Paint("38;2;140;136;150", s);
+    public static string Accent(string s) => Paint(Left.To(Right, 0.75), s);
     public static string Green(string s) => Paint("92", s);
     public static string Red(string s) => Paint("91", s);
     public static string Bold(string s) => Paint("1", s);
+    /// 왼쪽 색에서 오른쪽 색으로 번지는 글. from과 span은 화면 전체에서의 자리
+    static string Fade(string s, int from, int span)
+    {
+        if (!color) return s;
+        var b = new StringBuilder();
+        for (int i = 0; i < s.Length; i += 3) b.Append(Paint(Left.To(Right, Math.Clamp((double)(from + i) / Math.Max(span, 1), 0, 1)), s.Substring(i, Math.Min(3, s.Length - i))));
+        return b.ToString();
+    }
+    public static string Fade(string s) => Fade(s, 0, s.Length);
 
-    /// 하는 일. ""이면 줄을 지운다
-    public static void Status(string text)
+    // ---- 너비 ----
+    public static int Wide => Keys ? Math.Clamp(Console.WindowWidth - 1, 24, 120) : 100;
+    public static int Width(char c) =>
+        c >= 0x1100 && (c <= 0x115f || c is >= '\u2e80' and <= '\ua4cf' || c is >= '\uac00' and <= '\ud7a3' || c is >= '\uf900' and <= '\ufaff' || c is >= '\ufe30' and <= '\ufe6f' || c is >= '\uff00' and <= '\uff60' || c is >= '\uffe0' and <= '\uffe6') ? 2
+        : char.IsLowSurrogate(c) ? 0 : char.IsHighSurrogate(c) ? 2 : 1;
+    /// 색 표시를 뺀 너비
+    public static int Width(string s)
+    {
+        int n = 0;
+        for (int i = 0; i < s.Length; i++) if (s[i] == '\x1b') { while (i < s.Length && s[i] != 'm') i++; } else n += Width(s[i]);
+        return n;
+    }
+    /// 너비에 맞춰 자른다. 색 표시는 남긴다
+    public static string Fit(string s, int most) => Wrap(s, Math.Max(most, 2)) is { Count: > 1 } cut ? cut[0] : s;
+    public static List<string> Wrap(string s, int most)
+    {
+        var all = new List<string>();
+        foreach (string line in s.Split('\n'))
+        {
+            var b = new StringBuilder();
+            string style = "";
+            int n = 0;
+            for (int i = 0; i < line.Length; i++)
+            {
+                if (line[i] == '\x1b')
+                {
+                    int end = line.IndexOf('m', i);
+                    style = line[i..(end + 1)];
+                    b.Append(style);
+                    i = end;
+                    continue;
+                }
+                int w = Width(line[i]);
+                if (n + w > most) { all.Add(b + (style != "" ? "\x1b[0m" : "")); b.Clear().Append(style); n = 0; }
+                b.Append(line[i]);
+                n += w;
+            }
+            all.Add(b.ToString());
+        }
+        return all;
+    }
+    static string Fill(string s, int width) => s + new string(' ', Math.Max(width - Width(s), 0));
+
+    // ---- 박스 ----
+    /// 위아래 테두리. 왼쪽에 제목, 오른쪽에 곁글
+    public static string Edge(bool top, string title, string side, int width, int at = 0, int span = 0)
+    {
+        if (span == 0) span = width;
+        var (a, b) = top ? ("╭", "╮") : ("╰", "╯");
+        side = side == "" || Width(side) + 8 > width ? "" : side;
+        title = title == "" ? "" : Fit(title, width - 6 - (side == "" ? 0 : Width(side) + 4));
+        int used = (title == "" ? 0 : Width(title) + 2) + (side == "" ? 0 : Width(side) + 2);
+        int line = Math.Max(width - 4 - used, 0), x = at;
+        string s = Fade(a + "─", x, span);
+        x += 2;
+        if (title != "") { s += " " + Bold(title) + " "; x += Width(title) + 2; }
+        s += Fade(new string('─', line), x, span);
+        x += line;
+        if (side != "") { s += " " + Dim(side) + " "; x += Width(side) + 2; }
+        return s + Fade("─" + b, x, span);
+    }
+    static string Bar(int at, int span) => Paint(Left.To(Right, (double)at / Math.Max(span, 1)), "│");
+    public static string Row(string text, int width, int at = 0, int span = 0)
+    {
+        if (span == 0) span = width;
+        return Bar(at, span) + " " + Fill(Fit(text, width - 4), width - 4) + " " + Bar(at + width, span);
+    }
+    /// 박스 하나. rows가 있으면 안쪽 줄 수를 맞춘다
+    public static List<string> Panel(string title, IEnumerable<string> lines, int width, int at = 0, int span = 0, int rows = 0, string side = "")
+    {
+        var all = new List<string> { Edge(true, title, side, width, at, span) };
+        foreach (string l in lines) all.Add(Row(l, width, at, span));
+        while (all.Count < rows + 1) all.Add(Row("", width, at, span));
+        all.Add(Edge(false, "", "", width, at, span));
+        return all;
+    }
+    public static List<string> Beside(List<string> a, List<string> b) => [.. a.Zip(b, (x, y) => x + y)];
+    /// btop처럼 네모로 채운 막대
+    public static string Meter(double part, int cells)
+    {
+        int n = part <= 0 ? 0 : Math.Clamp((int)Math.Round(part * cells), 1, cells);
+        return Fade(new string('■', n), 0, cells) + Paint("38;2;60;56;70", new string('■', cells - n));
+    }
+
+    // ---- 지금 쓰는 박스. 줄이 오는 대로 붙이고 다 되면 닫는다 ----
+    static bool open;           // 박스 안에 쓰는 중
+    static bool rowOpen;        // 글이 오는 중인 줄이 있다
+    static int width, column;
+    static string status = "";
+    static readonly Stopwatch clock = new();
+    static bool drawn;
+    static int frame;
+
+    public static void Open(string title, string side = "")
     {
         lock (gate)
         {
-            if (text != "" && status == "") clock.Restart();
-            status = text;
-            if (text == "") Wipe(); else Draw();
+            if (!Keys) return;
+            Close();
+            width = Wide;
+            open = true;
+            Console.Write(Edge(true, title, side, width) + "\n");
         }
     }
-    static void Draw()
+    public static void Close(string foot = "")
     {
-        if (!Keys || status == "" || lineOpen) return;
-        string dots = "|/-\\"[frame++ % 4].ToString();
-        string s = $"{dots} {status} {clock.Elapsed.TotalSeconds:n0}초  Esc 멈춤";
-        Console.Write("\r\x1b[K" + Blue(dots) + Dim(Fit(s, Console.WindowWidth - 2)[1..]));
-        drawn = true;
-    }
-    static void Wipe()
-    {
-        if (drawn) Console.Write("\r\x1b[K");
-        drawn = false;
+        lock (gate)
+        {
+            Wipe();
+            EndSay();
+            if (!Keys) { if (foot != "") Console.Write(foot + "\n"); return; }
+            if (!open) return;
+            open = false;
+            Console.Write(Edge(false, "", foot, width) + "\n");
+        }
     }
     public static void Line(string text = "")
     {
         lock (gate)
         {
             Wipe();
-            if (lineOpen) Console.Write("\n");
-            lineOpen = false;
-            Console.Write(text + "\n");
-            Draw();
+            EndSay();
+            if (!open) Console.Write(text + "\n");
+            else foreach (string l in Wrap(text, width - 4)) Console.Write(Row(l, width) + "\n");
+            DrawStatus();
         }
     }
+    /// 박스 하나를 통째로
+    public static void Box(string title, string text)
+    {
+        Open(title);
+        Line(text);
+        Close();
+    }
 
-    // ---- AI의 말. 글자가 오는 대로 쓰고, 굵게와 코드 표시만 색으로 바꾼다 ----
+    /// 하는 일을 맨 아래 한 줄에 보여 준다. ""이면 지운다
+    public static void Status(string text)
+    {
+        lock (gate)
+        {
+            if (text != "" && status == "") clock.Restart();
+            status = text;
+            if (text == "") Wipe(); else DrawStatus();
+        }
+    }
+    public static double Elapsed => clock.Elapsed.TotalSeconds;
+    static void DrawStatus()
+    {
+        if (!Keys || status == "" || rowOpen) return;
+        string s = Accent("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[frame++ % 10].ToString()) + " " + status + Dim($"  {clock.Elapsed.TotalSeconds:n0}초");
+        if (open) Console.Write("\r" + Row(s, width) + "\n" + Edge(false, "", "Esc 멈춤", width) + "\x1b[1A\r");
+        else Console.Write("\r\x1b[K" + Fit(s + Dim("  Esc 멈춤"), Wide));
+        drawn = true;
+    }
+    static void Wipe()
+    {
+        if (drawn) Console.Write("\r\x1b[J");
+        drawn = false;
+    }
+
+    // ---- AI의 말. 글자가 오는 대로 쓰되 낱말이 줄 끝에서 잘리지 않게 하고, 굵게와 코드 표시는 색으로 바꾼다 ----
     static bool bold, code;
-    static int stars;
+    static int stars, wordWidth;
+    static readonly StringBuilder word = new();
+    static string Style => !color ? "" : code ? $"\x1b[0;38;2;{Right.R};{Right.G};{Right.B}m" : bold ? "\x1b[0;1m" : "\x1b[0m";
     public static void Say(string text)
     {
         lock (gate)
         {
-            var s = new StringBuilder();
             foreach (char c in text)
             {
                 if (c == '\r') continue;
-                if (c == '*' && !code) { if (++stars == 2) { stars = 0; bold = !bold; s.Append(Style()); } continue; }
-                if (stars == 1) { s.Append('*'); stars = 0; }
-                if (c == '`') { code = !code; s.Append(Style()); continue; }
-                if (c == '\n') { if (bold || code) { bold = code = false; s.Append(Style()); } }
-                s.Append(c);
+                if (c == '*' && !code) { if (++stars == 2) { stars = 0; bold = !bold; word.Append(Style); } continue; }
+                if (stars == 1) { stars = 0; Put('*'); }
+                if (c == '`') { code = !code; word.Append(Style); continue; }
+                Put(c);
             }
-            if (s.Length == 0) return;
-            Wipe();
-            Console.Write(s);
-            for (int i = s.Length - 1; i >= 0; i--) if (s[i] != '\x1b') { lineOpen = s[^1] != '\n'; break; }
         }
     }
-    static string Style() => !color ? "" : code ? "\x1b[96m" : bold ? "\x1b[0;1m" : "\x1b[0m";
+    static void Put(char c)
+    {
+        if (c == '\n')
+        {
+            Flush();
+            if (bold || code) (bold, code) = (false, false);
+            if (!rowOpen) Begin();
+            Console.Write((color ? "\x1b[0m" : "") + "\n");
+            rowOpen = false;
+        }
+        else if (c == ' ')
+        {
+            Flush();
+            if (!open || column < width - 4) { if (!rowOpen) Begin(); Console.Write(' '); column++; }
+        }
+        else
+        {
+            word.Append(c);
+            wordWidth += Width(c);
+            if (open && wordWidth >= width - 6 || Width(c) == 2 && !char.IsSurrogate(c) && !open) Flush();
+        }
+    }
+    static void Begin()
+    {
+        Wipe();
+        // 오른쪽 테두리까지 먼저 그리고 안으로 돌아온다
+        if (open) Console.Write(Row("", width) + "\r\x1b[2C");
+        Console.Write(Style);
+        (rowOpen, column) = (true, 0);
+    }
+    static void Flush()
+    {
+        if (word.Length == 0) return;
+        if (rowOpen && open && column + wordWidth > width - 4) { Console.Write("\n"); rowOpen = false; }
+        if (!rowOpen) Begin();
+        Console.Write(word);
+        column += wordWidth;
+        word.Clear();
+        wordWidth = 0;
+    }
     public static void EndSay()
     {
         lock (gate)
         {
-            if (stars == 1) Console.Write("*");
-            (bold, code, stars) = (false, false, 0);
-            if (color) Console.Write("\x1b[0m");
-            if (lineOpen) Console.Write("\n");
-            lineOpen = false;
+            if (stars == 1) word.Append('*');
+            if (wordWidth > 0 || stars == 1) Flush();
+            word.Clear();
+            (bold, code, stars, wordWidth) = (false, false, 0, 0);
+            if (!rowOpen) return;
+            Console.Write((color ? "\x1b[0m" : "") + "\n");
+            rowOpen = false;
         }
-    }
-
-    // ---- 너비 ----
-    public static int Width(char c) =>
-        c >= 0x1100 && (c <= 0x115f || c is >= '\u2e80' and <= '\ua4cf' || c is >= '\uac00' and <= '\ud7a3' || c is >= '\uf900' and <= '\ufaff' || c is >= '\ufe30' and <= '\ufe6f' || c is >= '\uff00' and <= '\uff60' || c is >= '\uffe0' and <= '\uffe6') ? 2
-        : char.IsLowSurrogate(c) ? 0 : char.IsHighSurrogate(c) ? 2 : 1;
-    public static string Fit(string s, int most)
-    {
-        int n = 0;
-        for (int i = 0; i < s.Length; i++) if ((n += Width(s[i])) > most) return s[..i];
-        return s;
     }
 
     /// 바뀐 줄만 최대 몇 줄 보여 준다
     public static void Changes(string before, string after)
     {
-        var (a, b) = (before.Split('\n'), after.Split('\n'));
-        var lines = Compare(a, b);
+        var lines = Compare(before.Split('\n'), after.Split('\n'));
         const int most = 14;
-        int wide = Keys ? Math.Max(Console.WindowWidth - 10, 20) : 200;
-        foreach (var (kind, text) in lines.Take(most)) Line("      " + (kind == '+' ? Green("+ " + Fit(text, wide)) : Red("- " + Fit(text, wide))));
-        if (lines.Count > most) Line(Dim($"      ... {lines.Count - most}줄 더"));
+        foreach (var (kind, text) in lines.Take(most)) Line("    " + Fit(kind == '+' ? Green("+ " + text) : Red("- " + text), Wide - 8));
+        if (lines.Count > most) Line(Dim($"    ... {lines.Count - most}줄 더"));
     }
     public static List<(char Kind, string Text)> Compare(string[] a, string[] b)
     {
@@ -148,140 +305,3 @@ static partial class Screen
     }
 }
 
-/// 입력 줄. 한글 너비, 여러 줄, 지난 입력, 명령 제안을 다룬다
-sealed class Prompt(IReadOnlyList<(string Name, string Help)> commands)
-{
-    readonly List<string> history = [];
-    int row;            // 커서가 있는 줄 (입력의 첫 줄이 0)
-    bool leaving;
-
-    /// 입력을 받는다. 끝내려고 하면 null
-    public string? Read(string start = "")
-    {
-        if (!Screen.Keys)
-        {
-            string? line = Console.ReadLine();
-            if (line != null) Screen.Line("> " + line);
-            return line;
-        }
-        var text = new StringBuilder(start);
-        int at = text.Length, back = history.Count;
-        string draft = "";
-        row = 0;
-        Draw(text.ToString(), at);
-        while (true)
-        {
-            var k = Console.ReadKey(true);
-            bool ctrl = (k.Modifiers & ConsoleModifiers.Control) != 0, alt = (k.Modifiers & ConsoleModifiers.Alt) != 0;
-            bool wasLeaving = leaving;
-            leaving = false;
-            if (ctrl && k.Key == ConsoleKey.C || k.Key == ConsoleKey.Escape)
-            {
-                if (text.Length == 0 && ctrl)
-                {
-                    if (wasLeaving) { Finish(""); return null; }
-                    leaving = true;
-                }
-                text.Clear();
-                at = 0;
-            }
-            else if (ctrl && k.Key == ConsoleKey.D && text.Length == 0) { Finish(""); return null; }
-            else if (k.Key == ConsoleKey.Enter || k.KeyChar is '\r' or '\n')
-            {
-                // 붙여 넣은 글은 줄바꿈 뒤에 글자가 바로 이어진다
-                if (ctrl || alt || (k.Modifiers & ConsoleModifiers.Shift) != 0 || k.KeyChar == '\n' || Console.KeyAvailable) text.Insert(at++, '\n');
-                else if (at > 0 && text[at - 1] == '\\') text[at - 1] = '\n';
-                else
-                {
-                    string all = text.ToString().Trim();
-                    Finish(text.ToString());
-                    if (all != "" && (history.Count == 0 || history[^1] != all)) history.Add(all);
-                    return all;
-                }
-            }
-            else if (k.Key == ConsoleKey.Tab)
-            {
-                var hit = Hints(text.ToString());
-                if (hit.Count > 0) { text.Clear().Append(hit[0].Name).Append(' '); at = text.Length; }
-            }
-            else if (k.Key == ConsoleKey.Backspace) { if (at > 0) { int n = Pair(text, at - 1) ? 2 : 1; at -= n; text.Remove(at, n); } }
-            else if (k.Key == ConsoleKey.Delete) { if (at < text.Length) text.Remove(at, Pair(text, at + 1) ? 2 : 1); }
-            else if (k.Key == ConsoleKey.LeftArrow) at = Math.Max(0, at - (Pair(text, at - 1) ? 2 : 1));
-            else if (k.Key == ConsoleKey.RightArrow) at = Math.Min(text.Length, at + (Pair(text, at + 1) ? 2 : 1));
-            else if (k.Key == ConsoleKey.Home || ctrl && k.Key == ConsoleKey.A) at = 0;
-            else if (k.Key == ConsoleKey.End || ctrl && k.Key == ConsoleKey.E) at = text.Length;
-            else if (ctrl && k.Key == ConsoleKey.U) { text.Remove(0, at); at = 0; }
-            else if (k.Key is ConsoleKey.UpArrow or ConsoleKey.DownArrow)
-            {
-                int to = back + (k.Key == ConsoleKey.UpArrow ? -1 : 1);
-                if (to < 0 || to > history.Count) continue;
-                if (back == history.Count) draft = text.ToString();
-                back = to;
-                text.Clear().Append(to == history.Count ? draft : history[to]);
-                at = text.Length;
-            }
-            else if (!char.IsControl(k.KeyChar) && (!ctrl || alt)) text.Insert(at++, k.KeyChar);
-            else continue;
-            if (!Console.KeyAvailable) Draw(text.ToString(), at);
-        }
-    }
-    static bool Pair(StringBuilder s, int low) => low > 0 && low < s.Length && char.IsLowSurrogate(s[low]) && char.IsHighSurrogate(s[low - 1]);
-    List<(string Name, string Help)> Hints(string text) => text.StartsWith('/') && !text.Contains(' ') && !text.Contains('\n') ? [.. commands.Where(c => c.Name.StartsWith(text, StringComparison.OrdinalIgnoreCase))] : [];
-
-    // 줄바꿈을 직접 해서 한글이 섞여도 커서 자리가 맞는다
-    (string Out, int Row, int Col, int Rows) Lay(string text, int at)
-    {
-        int wide = Math.Max(Console.WindowWidth - 1, 10), r = 0, c = 2, ar = 0, ac = 2;
-        var s = new StringBuilder(Screen.Blue("> "));
-        for (int i = 0; ; i++)
-        {
-            int w = i < text.Length && text[i] != '\n' ? Screen.Width(text[i]) : 0;
-            if (c + w > wide) { s.Append("\n  "); r++; c = 2; }
-            if (i == at) (ar, ac) = (r, c);
-            if (i == text.Length) break;
-            if (text[i] == '\n') { s.Append("\n  "); r++; c = 2; } else { s.Append(text[i]); c += w; }
-        }
-        return (s.ToString(), ar, ac, r);
-    }
-    void Draw(string text, int at)
-    {
-        var (shown, r, c, rows) = Lay(text, at);
-        var s = new StringBuilder("\x1b[?25l").Append(row > 0 ? $"\x1b[{row}A" : "").Append("\r\x1b[J").Append(shown);
-        var under = Hints(text).Select(h => $"  {h.Name,-10} {h.Help}").ToList();
-        if (leaving) under = ["  한 번 더 누르면 끝나요"];
-        foreach (string line in under.Take(Math.Max(Console.WindowHeight - rows - 3, 0))) { s.Append('\n').Append(Screen.Dim(Screen.Fit(line, Console.WindowWidth - 1))); rows++; }
-        if (rows > r) s.Append($"\x1b[{rows - r}A");
-        s.Append('\r').Append($"\x1b[{c}C").Append("\x1b[?25h");
-        Console.Write(s);
-        row = r;
-    }
-    void Finish(string text)
-    {
-        leaving = false;
-        Console.Write((row > 0 ? $"\x1b[{row}A" : "") + "\r\x1b[J" + Lay(text, 0).Out + "\n");
-        row = 0;
-    }
-
-    /// 위아래로 고르기. 그만두면 -1
-    public static int Pick(string title, IReadOnlyList<string> items, int at = 0)
-    {
-        if (!Screen.Keys || items.Count == 0) return -1;
-        Console.WriteLine(title);
-        int show = Math.Clamp(Console.WindowHeight - 4, 3, 15), n = Math.Min(items.Count, show);
-        Console.Write("\x1b[?25l");
-        while (true)
-        {
-            int top = Math.Clamp(at - n / 2, 0, items.Count - n);
-            for (int i = top; i < top + n; i++) Console.Write("\r\x1b[K" + (i == at ? Screen.Blue("> " + Screen.Fit(items[i], Console.WindowWidth - 4)) : "  " + Screen.Fit(items[i], Console.WindowWidth - 4)) + "\n");
-            var k = Console.ReadKey(true);
-            Console.Write($"\x1b[{n}A");
-            if (k.Key == ConsoleKey.UpArrow) at = (at + items.Count - 1) % items.Count;
-            else if (k.Key == ConsoleKey.DownArrow) at = (at + 1) % items.Count;
-            else if (k.Key is ConsoleKey.Enter or ConsoleKey.Escape || k.Key == ConsoleKey.C && k.Modifiers == ConsoleModifiers.Control)
-            {
-                Console.Write("\x1b[1A\r\x1b[J\x1b[?25h");
-                return k.Key == ConsoleKey.Enter ? at : -1;
-            }
-        }
-    }
-}

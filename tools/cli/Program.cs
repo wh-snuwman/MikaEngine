@@ -5,8 +5,8 @@ using System.Text.Json.Nodes;
 namespace Snuwfield.Cli;
 
 /// 터미널에서 AI와 대화하며 게임을 만든다.
-///   snuw [게임 이름이나 폴더] [-c]          대화. -c는 지난 대화 이어 가기
-///   snuw [게임] -p "부탁"                   한 번만 시키고 끝낸다
+///   mikaengine [게임 이름이나 폴더] [-c]    대화. -c는 지난 대화 이어 가기
+///   mikaengine [게임] -p "부탁"             한 번만 시키고 끝낸다
 ///   --model opus|sonnet|haiku|fable   --effort low|medium|high
 static class Program
 {
@@ -47,6 +47,8 @@ static class Program
     static async Task<int> Go(string[] args)
     {
         string game = "", ask = "", model = "", effort = "";
+        string art = "", style = "ascii";
+        int size = 40;
         bool resume = false, once = false;
         for (int i = 0; i < args.Length; i++)
         {
@@ -55,14 +57,19 @@ static class Program
             else if (args[i] is "-c" or "--continue") resume = true;
             else if (args[i] == "--model") model = Next();
             else if (args[i] == "--effort") effort = Next();
+            else if (args[i] == "--art") art = Next();
+            else if (args[i] == "--style") style = Next();
+            else if (args[i] == "--size") size = int.TryParse(Next(), out int n) ? n : size;
             else if (args[i] is "-h" or "--help") { Usage(); return 0; }
-            else if (args[i].StartsWith('-') || game != "") throw new InvalidOperationException("모르는 옵션이에요: " + args[i] + "  (snuw --help)");
+            else if (args[i].StartsWith('-') || game != "") throw new InvalidOperationException("모르는 옵션이에요: " + args[i] + "  (mikaengine --help)");
             else game = args[i];
         }
+        if (art != "") { foreach (string line in new Art(art).Draw(Math.Clamp(size, 4, 200), style)) Screen.Line(line); return 0; }
         engine = new Engine();
+        Dress();
         if (game == "" && File.Exists("project.mika")) game = Environment.CurrentDirectory;
         if (game == "" && await Choose() is { } picked) game = picked;
-        if (game == "") throw new InvalidOperationException("게임을 골라 주세요. 예: snuw \"내 게임\"");
+        if (game == "") throw new InvalidOperationException("게임을 골라 주세요. 예: mikaengine \"내 게임\"");
         work = await Open(game);
         tools = new Tools(engine, work);
         claude = new Claude(engine, tools);
@@ -77,7 +84,6 @@ static class Program
         var prompt = new Prompt(commands);
         while (true)
         {
-            Screen.Line();
             string? line = prompt.Read(ahead);
             ahead = "";
             if (line == null) break;
@@ -89,19 +95,61 @@ static class Program
                 Screen.Status("");
                 Screen.Line(Screen.Red(e.Message));
             }
+            Screen.Close();
         }
         return 0;
     }
     static void Usage()
     {
-        Screen.Line("snuw [게임 이름이나 폴더]      대화하며 게임 만들기\nsnuw [게임] -c                지난 대화 이어 가기\nsnuw [게임] -p \"부탁\"         한 번만 시키기");
-        Screen.Line("  --model opus|sonnet|haiku|fable\n  --effort low|medium|high");
+        Screen.Line("mikaengine [게임 이름이나 폴더]   대화하며 게임 만들기\nmikaengine [게임] -c             지난 대화 이어 가기\nmikaengine [게임] -p \"부탁\"      한 번만 시키기\nmikaengine --art 그림             이미지를 글자 그림으로 바꾸기");
+        Screen.Line("  --model opus|sonnet|haiku|fable\n  --effort low|medium|high\n  --size 칸수   --style ascii|braille|block   (--art와 함께)");
     }
+    /// 처음 화면: 아이콘, 게임, 장면, AI
     static void Head()
     {
-        Screen.Line();
-        Screen.Line(Screen.Blue(Screen.Bold("SNUWFIELD")) + "  " + Screen.Bold(work.Name));
-        Screen.Line(Screen.Dim($"{Label(models, claude.Model)}, {Label(efforts, claude.Effort)}  |  / 명령, Esc 멈춤, Ctrl+C 두 번 끝내기"));
+        int wide = Screen.Wide;
+        var files = work.Files();
+        var scenes = files.Keys.Where(f => f.StartsWith("scenes/")).GroupBy(f => f.Split('/')[1]).Select(g => (Name: g.Key, Count: g.Count(f => !f.EndsWith("/_scene.mika")))).ToList();
+        int most = Math.Max(scenes.Count == 0 ? 1 : scenes.Max(s => s.Count), 1);
+        string[] about =
+        [
+            Screen.Bold(work.Name),
+            Screen.Dim($"장면 {scenes.Count}   오브젝트 {scenes.Sum(s => s.Count)}   코드 {files.Where(f => f.Key != "main.mika").Sum(f => f.Value.Count(c => c == '\n')):n0}줄"),
+            Screen.Dim(work.Folder.StartsWith(engine.Root) ? Path.GetRelativePath(engine.Root, work.Folder) : work.Folder),
+        ];
+        // 아이콘 옆에 놓을 자리가 없으면 게임만 보여 준다
+        var icon = icons;
+        bool roomy = wide >= 80 && icon.Count > 0;
+        int left = roomy ? icon.Max(l => Screen.Width(l)) + 6 : 0, right = wide - left, half = right / 2;
+        var head = Screen.Panel("게임", about, right, left, wide);
+        if (roomy)
+        {
+            int rows = Math.Max(icon.Count - head.Count, 4);
+            int meter = Math.Clamp(half - 22, 4, 16);
+            var list = scenes.Take(rows).Select(s => Pad(s.Name, half - 4 - meter - 5) + Screen.Meter((double)s.Count / most, meter) + $" {s.Count,3}").ToList();
+            if (scenes.Count > rows) list[^1] = Screen.Dim($"... 모두 {scenes.Count}개");
+            int step = Array.FindIndex(efforts, e => e.Id == claude.Effort) + 1;
+            string[] ai = [Pad("모델", 8) + Label(models, claude.Model), Pad("생각", 8) + Screen.Meter(step / 3.0, 6) + " " + Label(efforts, claude.Effort), Pad("대화", 8) + (claude.Session == "" ? "새로 시작" : "이어 가기"), "", Screen.Dim("/help 명령   Ctrl+C 두 번 끝내기")];
+            head.AddRange(Screen.Beside(Screen.Panel("장면", list, half, left, wide, rows), Screen.Panel("AI", ai.Take(rows), right - half, left + half, wide, rows)));
+            head = Screen.Beside(Screen.Panel("MikaEngine CLI", icon.Select(l => " " + l), left, 0, wide, head.Count - 2), head);
+        }
+        else Screen.Line(Screen.Bold(Screen.Fade("MikaEngine CLI")) + Screen.Dim($"  {Label(models, claude.Model)}, {Label(efforts, claude.Effort)}"));
+        Screen.Line(string.Join("\n", head));
+    }
+    static string Pad(string s, int width) { s = Screen.Fit(s, width - 1); return s + new string(' ', Math.Max(width - Screen.Width(s), 0)); }
+    static List<string> icons = [];
+    /// 아이콘을 글자로 바꾸고 주요 색도 거기서 가져온다. src\assets\mika.png 를 바꾸면 둘 다 따라 바뀐다
+    static void Dress()
+    {
+        string file = Path.Combine(engine.Root, @"src\assets\mika.png");
+        if (!Screen.Keys || !File.Exists(file)) return;
+        try
+        {
+            var art = new Art(file);
+            (Screen.Left, Screen.Right) = (art.Left, art.Right);
+            icons = art.Draw(28, "ascii");
+        }
+        catch (InvalidOperationException) { }       // 읽을 수 없는 그림이면 아이콘 없이 연다
     }
     static string Label((string Id, string Name)[] all, string id) => all.First(m => m.Id == id).Name;
     static string? Named((string Id, string Name)[] all, string text) => text == "" ? null : all.FirstOrDefault(m => m.Id == text || m.Name == text || m.Id.Split('-').Contains(text.ToLowerInvariant())).Id;
@@ -123,11 +171,17 @@ static class Program
         await engine.New(folder, name);
         return folder;
     }
-    static Task<Workspace> Open(string game)
+    static async Task<Workspace> Open(string game)
     {
         foreach (string at in new[] { game, Path.Combine(Projects, game) })
-            if (File.Exists(Path.Combine(at, "project.mika"))) return Task.FromResult(new Workspace(at));
-        throw new InvalidOperationException($"'{game}' 게임이 없어요. 새로 만들려면 snuw 를 켜고 '+ 새 게임'이나 /new 이름 을 쓰세요.");
+        {
+            if (!File.Exists(Path.Combine(at, "project.mika"))) continue;
+            var found = new Workspace(at);
+            // 엔진의 예전 이름으로 쓴 파일은 컴파일되지 않으므로 열 때 지금 이름으로 맞춘다
+            if (found.Files().Values.Any(t => t.Contains("import MikaEngine"))) await engine.Check(found, default);
+            return found;
+        }
+        throw new InvalidOperationException($"'{game}' 게임이 없어요. 새로 만들려면 mikaengine 을 켜고 '+ 새 게임'이나 /new 이름 을 쓰세요.");
     }
     static void Switch(Workspace to)
     {
@@ -190,6 +244,7 @@ static class Program
     static async Task<bool> Turn(string text)
     {
         var before = work.Files();
+        Screen.Open("Mika", Label(models, claude.Model));
         string about = "";
         if (seen == null) about = $"게임: {work.Name}\n파일:\n{work.List()}\n";
         else if (Workspace.Diff(seen, before) is { Count: > 0 } moved)
@@ -213,7 +268,7 @@ static class Program
                     Screen.Status("검사하는 중");
                     var left = await engine.Check(work, stop);
                     if (left.Count == 0) return true;
-                    foreach (string l in left.Take(5)) Screen.Line("      " + Screen.Red(Screen.Fit(l, 150)));
+                    foreach (string l in left.Take(5)) Screen.Line("    " + Screen.Red(l));
                     if (tries == 3) { problem = "검사에서 나온 문제가 아직 남아 있어요. /undo 로 되돌리거나 다시 부탁해 주세요."; return false; }
                     Screen.Status("남은 문제를 고치는 중");
                     say = "엔진 검사에서 나온 문제입니다. 고쳐 주세요.\n" + string.Join("\n", left.Take(40));
@@ -228,10 +283,9 @@ static class Program
         seen = after;
         Remember();
         var changed = Workspace.Diff(before, after).Where(d => d.Path != "main.mika").ToList();
-        if (stopped || problem != "" || changed.Count > 0) Screen.Line();
         if (stopped) Screen.Line(Screen.Dim("멈췄어요."));
         if (problem != "") Screen.Line(Screen.Red(problem));
-        if (changed.Count > 0) Screen.Line(Screen.Dim($"파일 {changed.Count}개 바뀜.  /play 해 보기, /undo 되돌리기"));
+        Screen.Close((changed.Count > 0 ? $"파일 {changed.Count}개 바뀜   /play 해 보기   /undo 되돌리기   " : "") + (Screen.Keys ? $"{Screen.Elapsed:n0}초" : ""));
         return ok;
     }
 
@@ -239,12 +293,14 @@ static class Program
     static async Task<bool> Command(string line)
     {
         string name = line.Split(' ')[0].ToLowerInvariant(), rest = line[name.Length..].Trim();
+        // 아래 명령들은 스스로 박스를 그린다
+        if (name is not ("/exit" or "/quit" or "/open" or "/new" or "/login" or "/model" or "/effort")) Screen.Open(name[1..]);
         switch (name)
         {
             case "/exit" or "/quit": return false;
             case "/help":
-                foreach (var c in commands) Screen.Line($"  {Screen.Blue($"{c.Name,-9}")} {c.Help}");
-                Screen.Line(Screen.Dim("  줄바꿈은 줄 끝에 \\ 를 쓰고 Enter, 지난 입력은 위아래 화살표"));
+                foreach (var c in commands) Screen.Line($"{Screen.Accent($"{c.Name,-9}")} {c.Help}");
+                Screen.Line(Screen.Dim("줄바꿈은 줄 끝에 \\ 를 쓰고 Enter, 지난 입력은 위아래 화살표"));
                 break;
             case "/play":
                 await Try("게임을 만드는 중", async stop => { await engine.Play(work, stop); return "게임을 켰어요. 해 보면서 난 문제는 다음 말에 함께 전해요."; });
@@ -262,8 +318,8 @@ static class Program
                 break;
             case "/undo":
                 if (work.Undo() is not { } u) { Screen.Line("되돌릴 것이 없어요."); break; }
-                foreach (var (kind, path) in u.Undone) if (path != "main.mika") Screen.Line($"  되돌림  {Screen.Dim(path)}");
-                foreach (string path in u.Kept) Screen.Line($"  그대로 둠  {path}  {Screen.Dim("(그 뒤에 직접 고친 파일)")}");
+                foreach (var (kind, path) in u.Undone) if (path != "main.mika") Screen.Line($"되돌림  {Screen.Dim(path)}");
+                foreach (string path in u.Kept) Screen.Line($"그대로 둠  {path}  {Screen.Dim("(그 뒤에 직접 고친 파일)")}");
                 await engine.Check(work, default);
                 break;
             case "/clear":
