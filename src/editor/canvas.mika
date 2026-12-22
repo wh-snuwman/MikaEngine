@@ -104,14 +104,16 @@ class Line_ {
     }
 }
 
+// 아래에 칸을 늘릴 수 있는 블록
+function grows(string op) -> bool { return op in ["if", "m_try", "m_class"] }
 function growLabel(string op) -> string {
-    dict<string:string> names = {"m_catch": "+ 오류 칸", "m_default": "+ 그 밖의 오류", "m_field": "+ 필드", "init": "+ 생성자", "m_method": "+ 메서드"}
+    dict<string:string> names = {"elif": "+ 아니면 만약", "else": "+ 아니면", "m_catch": "+ 오류 칸", "m_default": "+ 그 밖의 오류", "m_field": "+ 필드", "init": "+ 생성자", "m_method": "+ 메서드"}
     return names[op]
 }
 // 감싸는 블록의 둘째 칸부터: 줄 하나와 그 아래 블록들
 class Arm {
     function init(Block head, list<Block> body, int owner, int part, float h) {
-        Block this.head = head          // 줄에 칸이 있는 블록. "아니면"은 null
+        Block this.head = head          // 줄에 칸이 있는 블록
         list<Block> this.body = body
         int this.owner = owner
         int this.part = part
@@ -227,16 +229,15 @@ class Canvas {
     // 첫 줄 바로 아래의 높이. 클래스는 첫 줄 뒤에 바로 칸들이 이어진다
     function inner(Block b) -> float { return b.op == "m_class" ? 0.0 : this.stackHeight(b.body, b.id, 0) }
     function room_(Arm a) -> float { return a.open ? this.stackHeight(a.body, a.owner, a.part) : 0.0 }
-    // 시도하기와 클래스는 아래 팔에 칸을 늘리는 단추가 있다
-    function footOf(Block b) -> float { return b.op in ["m_try", "m_class"] ? 26.0 : skin.FOOT() }
+    // 만약, 시도하기, 클래스는 아래 팔에 칸을 늘리는 단추가 있다
+    function footOf(Block b) -> float { return grows(b.op) ? 26.0 : skin.FOOT() }
     // 첫 안쪽 아래로 이어지는 칸들. at은 첫 칸이 시작하는 높이
     function armsOf(Block b, Spec s, float at) -> list<Arm> {
         list<Arm> out = []
-        if (s.bodies == 2) { out.push(Arm(null, b.other, b.id, 1, skin.ELSE())) }
-        if (b.op == "m_try") {
+        if (b.op in ["if", "m_try"]) {
             for c in b.other {
                 Spec cs = this.cat.find(c.op)
-                if (c.op in ["m_catch", "m_default"]) { out.push(Arm(c, c.body, c.id, 0, this.rowOf(c, cs))) }
+                if (c.op in ["elif", "else", "m_catch", "m_default"]) { out.push(Arm(c, c.body, c.id, 0, this.rowOf(c, cs))) }
             }
         }
         if (b.op == "m_class") {
@@ -401,11 +402,11 @@ class Canvas {
         float w = s.cap ? 41.0 : 11.0
         for bit in out.bits { w += bit.w + 6.0 }
         out.w = maxFloat(w + 7.0, s.cap ? 110.0 : 78.0)
-        if (b.op in ["m_try", "m_class"]) {
+        if (grows(b.op)) {
             float need = 14.0
             for t in this.growth(b) { need += this.g.textWidth(growLabel(t), this.size, false) + 20.0 }
             out.w = maxFloat(out.w, need)
-            for c in b.op == "m_try" ? b.other : b.body { out.w = maxFloat(out.w, this.measure(c, this.cat.find(c.op)).w + 24.0) }
+            for c in b.op == "m_class" ? b.body : b.other { out.w = maxFloat(out.w, this.measure(c, this.cat.find(c.op)).w + 24.0) }
         }
         return out
     }
@@ -876,16 +877,12 @@ class Canvas {
         list<Arm> arms = []
         if (f.bodies > 0) { arms = this.armsOf(b, s, f.h + this.inner(b)) }
         bool on = b.id == this.selected
-        for a in arms { on = on || a.head != null && a.head.id == this.selected }
+        for a in arms { on = on || a.head.id == this.selected }
         this.paint(f, x, y, b.op == "comment" ? "#38424f" : this.cat.colors[s.cat], live && on, hot)
         if (!this.ghost) {
             if (s.cap) { this.badge(b.op, x, y) }
             bool onArg = this.row(b, s, line, x, y, live)
             for a in arms {
-                if (a.head == null) {
-                    this.g.text("아니면", x + 11.0, y + a.y + 6.5, this.size, "#ffffff")
-                    continue
-                }
                 Spec hs = this.cat.find(a.head.op)
                 Line_ own = this.measure(a.head, hs)
                 if (this.row(a.head, hs, own, x, y + a.y, live)) { onArg = true }
@@ -896,7 +893,7 @@ class Canvas {
                     if (this.ui.pressed) { this.cutArm = a.head }
                 }
             }
-            if (b.op in ["m_try", "m_class"] && this.grow(b, x, y + f.footY, live)) { onArg = true }
+            if (grows(b.op) && this.grow(b, x, y + f.footY, live)) { onArg = true }
             this.grab(b, x, y, hot, onArg)
         }
         if (s.bodies == 0) { return h }
@@ -905,7 +902,7 @@ class Canvas {
         if (b.op != "m_class") { this.stack(b.body, ix, y + head, live, b.id, 0) }
         for a in arms {
             if (!a.open) { continue }
-            if (live && a.head != null) { this.ui.spot("in:" + a.head.op, ix + 4.0, y + a.y + a.h + 6.0, 20.0, 8.0) }
+            if (live) { this.ui.spot("in:" + a.head.op, ix + 4.0, y + a.y + a.h + 6.0, 20.0, 8.0) }
             this.stack(a.body, ix, y + a.y + a.h, live, a.owner, a.part)
         }
         return h
@@ -921,9 +918,10 @@ class Canvas {
     // 아래 팔에서 늘릴 수 있는 칸. 그 밖의 오류와 생성자는 하나만 둔다
     function growth(Block b) -> list<string> {
         list<string> out = []
-        if (b.op == "m_try") {
-            out.push("m_catch")
-            if (b.other.len() == 0 || b.other[-1].op != "m_default") { out.push("m_default") }
+        if (b.op != "m_class") {
+            string last = b.op == "if" ? "else" : "m_default"
+            out.push(b.op == "if" ? "elif" : "m_catch")
+            if (b.other.len() == 0 || b.other[-1].op != last) { out.push(last) }
             return out
         }
         bool made = false
@@ -961,10 +959,10 @@ class Canvas {
             this.growTo = null
             Block c = model.newBlock(this.cat.find(this.growOp == "init" ? "m_method" : this.growOp))
             if (this.growOp == "init") { c.args = ["init", "", ""] }
-            list<Block> to = b.op == "m_try" ? b.other : b.body
-            // 필드, 생성자, 메서드 차례. 그 밖의 오류는 맨 아래
+            list<Block> to = b.op == "m_class" ? b.body : b.other
+            // 필드, 생성자, 메서드 차례. 아니면과 그 밖의 오류는 맨 아래
             int at = to.len()
-            if (b.op == "m_try" && at > 0 && to[-1].op == "m_default") { at -= 1 }
+            if (b.op != "m_class" && at > 0 && to[-1].op in ["else", "m_default"]) { at -= 1 }
             if (this.growOp in ["m_field", "init"]) {
                 at = 0
                 for i in (0..to.len() - 1) {
@@ -1159,8 +1157,26 @@ class Canvas {
             this.changed = true
         }
     }
+    // 칸만 따로 떼어 쓸 수 없는 블록이면 그 칸을 가진 블록
+    function whole(Block b) -> Block {
+        if (b.op in ["elif", "else", "m_catch", "m_default", "m_field", "m_method"]) {
+            list<Block> all = []
+            code.flat(this.obj.scripts, all)
+            for o in all {
+                for k in o.op == "m_class" ? o.body : o.other {
+                    if (k.id == b.id) { return o }
+                }
+            }
+        }
+        return b
+    }
     function duplicate(int id) -> void {
         Place at = this.locate(id)
+        // 아니면과 그 밖의 오류는 하나뿐이라 블록째 복제한다
+        if (at != null && at.parent[at.index].op in ["else", "m_default"]) {
+            id = this.whole(at.parent[at.index]).id
+            at = this.locate(id)
+        }
         if (at != null) {
             Block c = model.copyBlock(at.parent[at.index])
             for u in this.units {
@@ -1274,7 +1290,7 @@ class Canvas {
         if (s.op == "member") { return "Mika 함수 (값 돌려주기)" }
         string out = s.label
         for i in (0..s.params.len() - 1) { out = out.replace("{${i}}", "…") }
-        return s.op == "if_else" ? "만약 … 아니면" : out.replace("  ", " ")
+        return s.op == "if" ? "만약 … 아니면" : out.replace("  ", " ")
     }
     function sample(Spec s) -> Block {
         if (!(s.op in this.samples)) {

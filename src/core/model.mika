@@ -13,7 +13,7 @@ class Block {
         string this.op = op
         list<string> this.args = []
         list<Block> this.body = []
-        list<Block> this.other = []     // if_else의 "아니면"
+        list<Block> this.other = []     // 만약과 시도하기의 아래 칸들 (elif, else, m_catch, m_default)
         int this.line = 0               // 코드에서의 줄 (1부터). 코드에서 읽었을 때만 있다
         int this.endLine = 0
         // 블록 화면에서의 자리. 묶음(units)의 마지막 블록에 적는다
@@ -148,6 +148,27 @@ function toText(any v) -> string {
     return "${v}"
 }
 
+// 예전 저장본과 AI는 "아니면"의 블록을 else에 바로 적는다. 칸으로 옮긴다
+function armIf(Block b) -> void {
+    bool old = b.op == "if_else"
+    for c in b.other { old = old || !(c.op in ["elif", "else", "comment"]) }
+    b.op = "if"
+    bool ready = b.other.len() > 0
+    for c in b.other { ready = ready && c.op in ["elif", "else"] }
+    if (!old || ready) { return }
+    if (b.other.len() == 1 && b.other[0].op == "if") {
+        Block next = b.other[0]
+        Block arm = Block("elif")
+        arm.args = next.args
+        arm.body = next.body
+        b.other = [arm]
+        for c in next.other { b.other.push(c) }
+        return
+    }
+    Block last = Block("else")
+    last.body = b.other
+    b.other = [last]
+}
 function blockFrom(any v, int depth) -> Block {
     if (!isDict(v) || depth > 60) {
         return null
@@ -175,6 +196,7 @@ function blockFrom(any v, int depth) -> Block {
             b.other.push(kid)
         }
     }
+    if (b.op == "if" || b.op == "if_else") { armIf(b) }
     return b
 }
 
@@ -1081,10 +1103,11 @@ class Checker {
                 this.bad("모르는 블록이에요: '${b.op}'")
                 continue
             }
-            string home = b.op in ["m_method", "m_field"] ? "m_class" : (b.op in ["m_catch", "m_default"] ? "m_try" : "")
+            string home = b.op in ["m_method", "m_field"] ? "m_class" : (b.op in ["m_catch", "m_default"] ? "m_try" : (b.op in ["elif", "else"] ? "if" : ""))
             if (home != "" && this.within != home) { this.bad("${b.op} 블록은 ${home} 안에만 넣을 수 있어요") }
             if (this.within == "m_class" && !(b.op in ["m_method", "m_field", "comment", "code"])) { this.bad("클래스 안에는 필드와 메서드 정의만 넣을 수 있어요: ${b.op}") }
             if (this.within == "m_try" && !(b.op in ["m_catch", "m_default", "comment"])) { this.bad("시도하기의 아래 칸에는 오류 블록만 넣을 수 있어요: ${b.op}") }
+            if (this.within == "if" && !(b.op in ["elif", "else", "comment"])) { this.bad("만약의 아래 칸에는 아니면 블록만 넣을 수 있어요: ${b.op}") }
             if (s.top != top && !(top && b.op in ["comment", "code"])) {
                 this.bad(top ? "스크립트는 이벤트 블록으로 시작해야 해요: ${b.op}" : "${b.op} 블록은 안쪽에 넣을 수 없어요")
             }
@@ -1140,7 +1163,7 @@ class Checker {
             this.within = b.op == "m_class" ? "m_class" : ""
             this.checkBlocks(b.body, false, repeats || loop && !s.hat)
             this.scope.drop(inner)
-            this.within = b.op == "m_try" ? "m_try" : ""
+            this.within = b.op in ["m_try", "if"] ? b.op : ""
             this.checkBlocks(b.other, false, loop)
             this.within = outside
             if (s.hat || b.op == "m_method") { this.ret = "" }

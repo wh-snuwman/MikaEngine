@@ -2,7 +2,7 @@
 wait 10
 tap 블록
 wait 5
-expect count 23
+expect count 24
 toss 331 174 222
 toss 666 69 57
 toss 840 116 207
@@ -14,7 +14,7 @@ toss 434 80 309
 toss 126 248 342
 toss 642 83 315
 wait 25
-expect count 23
+expect count 24
 expect synced yes
 expect inside yes
 toss 599 426 45
@@ -28,7 +28,7 @@ toss 99 84 308
 toss 61 230 274
 toss 696 457 417
 wait 25
-expect count 23
+expect count 24
 expect synced yes
 expect inside yes
 toss 321 496 319
@@ -42,7 +42,7 @@ toss 74 140 282
 toss 428 188 407
 toss 350 175 270
 wait 25
-expect count 23
+expect count 24
 expect synced yes
 expect inside yes
 toss 431 60 362
@@ -56,7 +56,7 @@ toss 591 476 165
 toss 733 415 362
 toss 355 43 256
 wait 25
-expect count 23
+expect count 24
 expect synced yes
 expect inside yes
 toss 363 192 332
@@ -70,7 +70,7 @@ toss 838 460 301
 toss 285 445 203
 toss 699 409 138
 wait 25
-expect count 23
+expect count 24
 expect synced yes
 expect inside yes
 toss 154 104 110
@@ -84,16 +84,19 @@ toss 707 547 336
 toss 670 75 253
 toss 921 421 223
 wait 25
-expect count 23
+expect count 24
 expect synced yes
 expect inside yes
 wait 60
 expect saved yes
 expect problems 0
 shot t1_toss
+# 맨 아래로 내려 빈 자리를 누른다
+wheel 1200 400 -100
+wait 30
 rtap blank
 tap menu:블록 정리
 wait 40
 shot t2_tidy
-expect count 23
+expect count 24
 expect saved yes

@@ -600,11 +600,16 @@ class Runner : World {
     function flow(BlockScript t, Frame f, Code c) -> bool {
         string op = c.op
         Actor a = t.a
-        if (op == "if" || op == "if_else") {
+        if (op == "if") {
             if (this.eval(c.args[0].expr, a).yes()) {
                 t.frames.push(Frame(c.body, "", c))
-            } else if (op == "if_else") {
-                t.frames.push(Frame(c.other, "", c))
+                return false
+            }
+            for arm in c.other {
+                if (arm.op == "else" || arm.op == "elif" && this.eval(arm.args[0].expr, a).yes()) {
+                    t.frames.push(Frame(arm.body, "", arm))
+                    break
+                }
             }
             return false
         }

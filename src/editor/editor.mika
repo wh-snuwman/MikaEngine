@@ -3754,6 +3754,7 @@ class Editor {
             this.canvas.remove(now.id)
             this.canvas.selected = 0
         } else if (what == "copy" || what == "cut") {
+            now = this.canvas.whole(now)
             this.blockClip = model.copyBlock(now)
             if (what == "cut") {
                 this.canvas.remove(now.id)

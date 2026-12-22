@@ -41,6 +41,43 @@ tap drop:m_catch
 wait 3
 expect ops on_start,m_try,m_catch,m_default
 expect synced yes
+# 만약: 아니면 만약과 아니면 칸을 늘리고 줄인다
+tap 오브젝트 추가
+tap 새로 만들기
+tap 빈 오브젝트
+wait 5
+tap field:find
+ctrl 65
+type 아니면
+wait 10
+tap add:if
+wait 5
+expect ops on_start,if
+tap grow:else
+wait 3
+tap grow:elif
+wait 3
+tap grow:elif
+wait 3
+expect ops on_start,if,elif,elif,else
+tap field:find
+ctrl 65
+type 숨기
+wait 10
+move add:hide in:else
+wait 5
+expect ops on_start,if,elif,elif,else,hide
+shot m5_if
+tap drop:elif
+wait 3
+expect ops on_start,if,elif,else,hide
+tap drop:else
+wait 3
+expect ops on_start,if,elif
+ctrl 90
+wait 3
+expect ops on_start,if,elif,else,hide
+expect synced yes
 # 클래스: 필드, 생성자, 메서드 칸을 늘리고 만든 클래스를 꺼내 쓴다
 tap field:find
 ctrl 65
@@ -59,7 +96,7 @@ ctrl 65
 type item
 wait 10
 shot m7_class
-move add:m_new in:m_try
+move add:m_new in:if
 wait 5
 expect args:m_new Item, item, ""
 wait 5

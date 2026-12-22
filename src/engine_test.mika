@@ -149,7 +149,8 @@ dict<string:string> cases = {
     "            while (true) { this.moveX(3); this.tick() }": "on_start(forever(move_x))",
     "            while (true) { this.moveX(3) }": "on_start(while_now(move_x))",
     "            for i in (1..3) { this.moveX(i) }": "on_start(for_range(move_x))",
-    "            if (this.x > 3) {\n                this.x = 0\n            }\n            else if (this.key(\"space\")) { this.hide() }\n            else { this.show() }": "on_start(if_else(set_prop|if_else(hide|show)))",
+    "            if (this.x > 3) {\n                this.x = 0\n            }\n            else if (this.key(\"space\")) { this.hide() }\n            else { this.show() }": "on_start(if(set_prop|elif(hide) else(show)))",
+    "            if (this.x > 3) {\n                this.hide()\n            } else {\n                if (this.y > 3) {\n                    this.show()\n                }\n            }": "on_start(if(hide|else(if(show))))",
     "            int n = 3\n            print(n)\n            this.hp -= 1": "on_start(m_let m_do add_var)",
     "            var q = this.other(\"적\")\n            this.vars.score += q.x": "on_start(m_let add_var)",
     "            this.say(\"체력 \${this.hp} \${this.vars.title}\", 2) // 말하기": "on_start(say comment)",
@@ -258,6 +259,20 @@ run(w, 10)
 t.ok("반복 5번", w.vars["a"].n == 5.0)
 run(w, 40)
 t.ok("기다리기", w.vars["a"].n == 100.0)
+// 만약의 아래 칸: 위에서부터 처음 맞는 것 하나만. 예전 if_else도 그대로 읽는다
+function pick(int n) -> string { return `[{"name":"o","scripts":[{"op":"on_start","body":[{"op":"set_var","args":["a",${n}]},{"op":"if","args":["a == 1"],"body":[{"op":"set_var","args":["b",10]}],"else":[{"op":"elif","args":["a < 3"],"body":[{"op":"set_var","args":["b",20]}]},{"op":"elif","args":["a < 4"],"body":[{"op":"set_var","args":["b",30]}]},{"op":"else","body":[{"op":"set_var","args":["b",40]}]}]}]}]}]` }
+string picked = ""
+for n in (1..4) {
+    w = open(pick(n))
+    run(w, 3)
+    picked += "${int(w.vars["b"].n)} "
+}
+t.same("아니면 만약", picked, "10 20 30 40 ")
+w = open(`[{"name":"o","scripts":[{"op":"on_start","body":[{"op":"set_var","args":["a",2]},{"op":"if_else","args":["a == 1"],"body":[],"else":[{"op":"if_else","args":["a == 5"],"body":[],"else":[{"op":"set_var","args":["b",7]}]}]}]}]}]`)
+run(w, 3)
+t.ok("예전 아니면", w.vars["b"].n == 7.0)
+model.Project older = model.parseProject(`{"scenes":[{"name":"s","objects":[{"name":"o","scripts":[{"op":"on_start","body":[{"op":"if_else","args":["a == 1"],"else":[{"op":"if_else","args":["a == 5"],"body":[{"op":"hide"}],"else":[{"op":"show"}]}]}]}]}]}]}`)
+t.same("예전 아니면을 칸으로", ops(older.scenes[0].objects[0].scripts), "on_start(if(|elif(hide) else(show)))")
 w = open(`[{"name":"o","scripts":[{"op":"on_start","body":[{"op":"forever","body":[{"op":"add_var","args":["a",1]},{"op":"if","args":["a >= 7"],"body":[{"op":"break"}]}]},{"op":"send","args":["m"]}]},{"op":"on_message","args":["m"],"body":[{"op":"goto_scene","args":["s2"]}]}]}]`)
 run(w, 30)
 t.ok("반복 멈추기와 신호, 장면", w.vars["a"].n == 7.0 && w.sceneName == "s2")

@@ -101,8 +101,8 @@ class Writer {
             for l in b.args[0].split("\n") { this.line(tab, "// " + l) }
         } else if (op == "code") {
             this.raw(tab, b.args[0])
-        } else if (op == "if" || op == "if_else") {
-            this.ifs("", b, tab, ticks)
+        } else if (op == "if") {
+            this.ifs(b, tab, ticks)
         } else if (op == "forever") {
             this.loop("while (true)", b.body, tab, true)
         } else if (op == "while" || op == "while_now") {
@@ -265,16 +265,21 @@ class Writer {
         }
         this.line(tab, "${target} += ${this.value("num", v)}")
     }
-    function ifs(string before, Block b, int tab, bool ticks) -> void {
-        this.line(tab, "${before}if (${this.value("cond", b.args[0])}) {")
+    function ifs(Block b, int tab, bool ticks) -> void {
+        this.line(tab, "if (${this.value("cond", b.args[0])}) {")
         this.body(b.body, tab + 1, ticks)
-        if (b.op == "if_else") {
-            if (b.other.len() == 1 && (b.other[0].op == "if" || b.other[0].op == "if_else")) {
-                this.ifs("} else ", b.other[0], tab, ticks)
-                return
+        // else는 하나뿐이고 맨 뒤에 온다
+        list<Block> arms = b.other.filter(function(Block c) -> bool { return c.op == "elif" })
+        for c in b.other {
+            if (c.op == "else") {
+                arms.push(c)
+                break
             }
-            this.line(tab, "} else {")
-            this.body(b.other, tab + 1, ticks)
+        }
+        for c in arms {
+            if (c.op == "elif" && c.args.len() == 0) { c.args.push("true") }
+            this.line(tab, c.op == "elif" ? "} else if (${this.value("cond", c.args[0])}) {" : "} else {")
+            this.body(c.body, tab + 1, ticks)
         }
         this.line(tab, "}")
     }
@@ -1100,7 +1105,7 @@ class Parser {
                 } else {
                     b.op = "continue_now"
                 }
-            } else if (b.op == "if" || b.op == "if_else") {
+            } else if (b.op in ["if", "elif", "else"]) {
                 this.joinContinue(b.body)
                 this.joinContinue(b.other)
             }
@@ -1331,21 +1336,27 @@ class Parser {
         b.args.push(this.short(e))
         this.pos = c + 2
         b.body = this.blockList() else return
-        int k = this.pos
-        while (this.toks[k].kind == "nl") { k += 1 }
-        if (this.is_(k, "else")) {
-            b.op = "if_else"
+        // else if 와 else 는 아래로 이어지는 칸이다
+        while (true) {
+            int k = this.pos
+            while (this.toks[k].kind == "nl") { k += 1 }
+            if (!this.is_(k, "else")) { break }
+            Block arm = Block("else")
             this.pos = k + 1
-            if (this.is_(this.pos, "if")) {
-                int start = this.pos
-                Block next = this.readIf() else return
-                this.mark(next, start)
-                b.other.push(next)
-            } else if (this.next("{")) {
-                b.other = this.blockList() else return
-            } else {
-                return error("블록이 아니에요")
+            if (this.is_(k + 1, "if")) {
+                if (!this.is_(k + 2, "(")) { return error("블록이 아니에요") }
+                int shut = this.close(k + 2)
+                if (shut < 0) { return error("블록이 아니에요") }
+                Expr test = this.anyExpr(k + 3, shut) else return
+                arm.op = "elif"
+                arm.args.push(this.short(test))
+                this.pos = shut + 1
             }
+            if (!this.next("{")) { return error("블록이 아니에요") }
+            arm.body = this.blockList() else return
+            this.mark(arm, k)
+            b.other.push(arm)
+            if (arm.op == "else") { break }
         }
         return b
     }
