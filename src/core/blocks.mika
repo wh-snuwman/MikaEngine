@@ -173,7 +173,8 @@ class Catalog {
         this.add("log", c, "log", "콘솔 출력 {0}", [p("text", "")], 0, "편집기 콘솔에 남긴다")
 
         c = "함수"
-        this.add("def", c, "", "함수 {0} ( {1} )", [p("name", "attack"), p("params", "")], 1, "이 오브젝트의 함수. 매개변수는 float power, string kind 처럼 쓴다")
+        this.add("def", c, "", "함수 {0} ( {1} ) {2}", [p("name", "attack"), p("params", ""), p("ret", "")], 1, "이 오브젝트의 함수. 매개변수는 float power, string kind 처럼 쓴다")
+        this.add("give", c, "", "{0} 돌려주기", [p("any", "0")], 0, "값을 돌려주는 함수에서 결과값을 내보내고 끝낸다")
         this.add("call", c, "", "{0} ( {1} ) 실행", [p("func", "attack"), p("args", "")], 0, "함수를 부르고 끝날 때까지 기다린다")
         this.add("comment", c, "", "// {0}", [p("comment", "")], 0, "설명")
         this.add("code", c, "", "{0}", [p("code", "print(\"hello\")")], 0, "Mika 코드를 그대로 쓴다. 이 블록이 있으면 컴파일해서 실행한다")

@@ -55,8 +55,46 @@ class Calc : SNUWFIELD.GameObject {
             this.out = this.text(this.other("주인공").x) + " " + this.text(this.count("적")) + " " + this.text(this.count("#bad"))
             this.wait(0.2)
             this.out = this.text(this.number("12.5") + 1) + " " + this.text(this.min(3, 2)) + " " + this.text(this.max(3, 2)) + " " + this.text(this.abs(-4))
+            this.wait(0.2)
+            this.out = this.text(this.fact(5)) + " " + this.text(this.power(2, 10)) + " " + this.grade(this.power(3, 4)) + " " + this.grade(1)
+            if (this.big(this.fact(4))) {
+                this.out += " big"
+            }
             this.wait(2)
             this.goToScene("둘째")
         })
+    }
+
+    function fact(float n) -> float {
+        if (n <= 1) {
+            return 1
+        }
+        return n * this.fact(n - 1)
+    }
+
+    function power(float base, float times) -> float {
+        float made = 1
+        for n1 in (1..int(times)) {
+            made = made * base
+        }
+        return made
+    }
+
+    function grade(float points) -> string {
+        float left = points
+        while (true) {
+            left -= 10
+            if (left < 0) {
+                break
+            }
+            if (left > 50) {
+                return "A"
+            }
+        }
+        return "B"
+    }
+
+    function big(float n) -> bool {
+        return n > 20
     }
 }

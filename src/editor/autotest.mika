@@ -113,11 +113,25 @@ class Script {
             var at = e.canvas.locate(e.canvas.selected)
             return at == null ? "" : at.parent[at.index].op
         }
+        // order:함수 -> 그 함수 안의 블록 차례
+        if (what.startsWith("order:")) {
+            for d in e.obj().scripts {
+                if (d.op == "def" && d.args[0] == what[6:]) {
+                    list<string> ops = []
+                    for b in d.body { ops.push(b.op) }
+                    return " ".join(ops)
+                }
+            }
+            return "없음"
+        }
         if (what.startsWith("args:")) {
             list<Block> all = []
             code.flat(e.obj().scripts, all)
             for b in all {
-                if (b.op == what[5:]) { return ", ".join(b.args) }
+                if (b.op == what[5:]) {
+                    string got = ", ".join(b.args).trim()
+                    return got.endsWith(",") ? got[0:got.len() - 1] : got
+                }
             }
             return "없음"
         }

@@ -20,6 +20,8 @@ class Writer {
         Scope this.scope = Scope(this.names, model.varTypes(p, this.names), model.fieldTypes(o, this.names))
         list<string> this.out = []
         int this.depth = 0              // repeat가 겹친 깊이 (n1, n2 ...)
+        string this.ret = ""            // 지금 쓰는 함수의 반환 형
+        this.scope.funcs = model.funcTypes(o.scripts)
     }
     function line(int tab, string text) -> void {
         string pad = ""
@@ -74,6 +76,7 @@ class Writer {
         this.scope.drop(size)
     }
     function loop(string head, list<Block> bs, int tab, bool ticks) -> void {
+        if (this.ret != "") { ticks = false }   // 값을 돌려주는 함수는 쉬지 않고 끝까지 돈다
         this.line(tab, head + " {")
         this.body(bs, tab + 1, ticks)
         if (ticks) { this.line(tab + 1, "this.tick()") }
@@ -122,7 +125,9 @@ class Writer {
             if (ticks) { this.line(tab, "this.tick()") }
             this.line(tab, "continue")
         } else if (op == "stop_script") {
-            this.line(tab, "return")
+            this.line(tab, this.ret == "" ? "return" : "return " + model.retDefault(this.ret))
+        } else if (op == "give") {
+            this.line(tab, "return ${this.value(this.ret == "bool" ? "cond" : "any", b.args[0])}")
         } else if (op == "set_prop") {
             this.line(tab, "this.${b.args[0]} = ${this.value("num", b.args[1])}")
         } else if (op == "add_prop") {
@@ -207,8 +212,12 @@ class Writer {
         } else {
             model.ParamList ps = model.readParams(b.args[1])
             for i in (0..ps.names.len() - 1) { this.scope.push(ps.names[i], ps.types[i]) }
-            this.line(1, "function ${b.args[0]}(${b.args[1]}) -> void {")
+            this.ret = b.args.len() > 2 ? b.args[2] : ""
+            this.line(1, "function ${b.args[0]}(${b.args[1]}) -> ${this.ret == "" ? "void" : this.ret} {")
             this.body(b.body, 2, false)
+            // Mika는 어느 길로 가든 값을 돌려줘야 한다
+            if (this.ret != "" && (b.body.len() == 0 || b.body[-1].op != "give")) { this.line(2, "return " + model.retDefault(this.ret)) }
+            this.ret = ""
             this.line(1, "}")
             this.scope.drop(0)
         }
@@ -445,6 +454,7 @@ class Parser {
         list<string> this.fieldNames = []
         list<string> this.fieldInits = []
         int this.depth = 0
+        string this.ret = ""            // 읽고 있는 함수의 반환 형
         int this.wrongLine = 0
         dict<string:string> this.globals = globals
         bool this.detached = false      // 떼어 둔 블록을 읽는 중. 지역 변수의 종류를 몰라도 봐준다
@@ -541,8 +551,17 @@ class Parser {
         out.push(b + 1)
         return out
     }
+    // 값을 돌려주는 것으로 아는 함수만 식에 둘 수 있다
+    function known(Expr e) -> bool {
+        if (e.kind == "user" && !(e.name in this.scope.funcs) && !this.detached) { return false }
+        for k in e.kids {
+            if (!this.known(k)) { return false }
+        }
+        return true
+    }
     function readExpr(int a, int b) -> Expr {
         Expr e = expr.parse(this.source(a, b), this.names) else return
+        if (!this.known(e)) { return error("블록이 아니에요") }
         return e
     }
     function short(Expr e) -> string { return expr.short(e, this.scope.locals) }
@@ -674,6 +693,7 @@ class Parser {
         ps.scope.fields = this.scope.fields
         ps.scope.loose = true
         ps.defs = this.defs
+        ps.scope.funcs = this.scope.funcs
         ps.detached = true
         var got = ps.blockList()
         if (got is error || ps.pos < ps.toks.len() - 2) { return false }
@@ -750,6 +770,7 @@ class Parser {
     }
     // 반복이 한 바퀴마다 프레임을 쉬면(끝이 this.tick()) 그 줄을 떼고 true
     function ticking(list<Block> body) -> bool {
+        if (this.ret != "") { return true }     // 쉬는 줄이 없어도 반복 블록으로 읽는다
         bool ticks = body.len() > 0 && body[-1].op == "tick"
         if (ticks) {
             body.pop()
@@ -797,7 +818,7 @@ class Parser {
             Block b = Block("while_now")
             if (ticks && e.kind == "bool" && e.name == "true") {
                 b.op = "forever"
-            } else if (ticks && body.len() == 0 && e.kind == "not") {
+            } else if (ticks && this.ret == "" && body.len() == 0 && e.kind == "not") {
                 b.op = "wait_until"
                 b.args.push(this.short(e.kids[0]))
             } else {
@@ -823,6 +844,13 @@ class Parser {
             if (!this.is_(end, ";") && !this.is_(k, "}")) { return error("블록이 아니에요") }
             this.pos += 1
             return Block("stop_script")
+        }
+        if (t.text == "return" && this.ret != "") {
+            Expr e = this.readExpr(p + 1, end) else return
+            Block b = Block("give")
+            b.args = [this.short(e)]
+            this.pos = end
+            return b
         }
         // 지역 변수
         if (t.text in ["float", "string", "bool", "list"] || this.detached && t.text == "var") {
@@ -999,7 +1027,7 @@ class Parser {
                 this.scope.drop(size)
                 list<Block> body = got else return
                 Block b = Block("for_range")
-                if (name == auto && from_ == "1" && body.len() > 0 && body[-1].op == "tick" && !this.uses(body, name)) {
+                if (name == auto && from_ == "1" && (this.ret != "" || body.len() > 0 && body[-1].op == "tick") && !this.uses(body, name)) {
                     this.ticking(body)
                     b.op = "repeat"
                     b.args = [to]
@@ -1214,8 +1242,14 @@ class Parser {
                 this.pos = c + 1
                 this.readInit(o) else return
                 named = o.name != ""
-            } else if (this.is_(c + 1, "->") && this.is_(c + 2, "void") && name != "scripts" && this.simpleParams(this.source(h + 3, c))) {
-                this.defs.push(name)
+            } else if (this.is_(c + 1, "->") && !(name in ["scripts", "label"]) && this.simpleParams(this.source(h + 3, c))) {
+                string ret = this.toks[c + 2].text
+                if (ret == "void") {
+                    this.defs.push(name)
+                } else if (model.retKind(ret) != "" && !this.hasWait(c + 3)) {
+                    this.defs.push(name)
+                    this.scope.funcs[name] = model.retKind(ret)
+                }
             }
         }
         if (!named) {
@@ -1271,9 +1305,13 @@ class Parser {
                 model.ParamList ps = model.readParams(params)
                 for i in (0..ps.names.len() - 1) { this.scope.push(ps.names[i], ps.types[i]) }
                 Block b = Block("def")
-                b.args = [name, params]
+                string ret = this.toks[c + 2].text
+                if (ret == "void") { ret = "" }
+                b.args = [name, params, ret]
                 this.pos = open + 1
+                this.ret = ret
                 b.body = this.blockList() else return
+                this.ret = ""
                 this.scope.drop(0)
                 this.mark(b, start)
                 members.push(b)
@@ -1289,6 +1327,17 @@ class Parser {
         for b in events { o.scripts.push(b) }
         for b in members { o.scripts.push(b) }
         return true
+    }
+    // 여는 { 안에 기다리는 호출이 있는가. 있으면 손으로 쓴 함수로 둔다
+    function hasWait(int from_) -> bool {
+        int i = from_
+        while (!this.is_(i, "{") && this.toks[i].kind != "end") { i += 1 }
+        int stop = this.close(i)
+        while (i < stop) {
+            if (this.toks[i].text in ["wait", "waitUntil", "tick", "glide"]) { return true }
+            i += 1
+        }
+        return false
     }
     function simpleParams(string text) -> bool {
         model.ParamList ps = model.readParams(text)

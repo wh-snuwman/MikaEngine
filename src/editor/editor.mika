@@ -177,6 +177,10 @@ class Editor {
         list<string> this.fnTypes = []
         list<string> this.fnNames = []
         list<int> this.fnFrom = []      // 원래 몇 번째 매개변수였나. 새것은 -1
+        int this.fnRet = 0              // 결과값: 없음 숫자 글 참/거짓
+        list<string> this.fnVars = []   // 지역변수 이름, 처음 값, 원래 자리
+        list<string> this.fnInits = []
+        list<int> this.fnKeep = []
         string this.fresh = ""
         bool this.wasAll = false
         int this.wasCaret = 0
@@ -2758,18 +2762,39 @@ class Editor {
                 this.fnFrom.push(i)
             }
         }
+        this.fnRet = 0
+        this.fnVars = []
+        this.fnInits = []
+        this.fnKeep = []
+        if (d != null) {
+            list<string> rets = ["", "float", "string", "bool"]
+            for i in (0..3) {
+                if (d.args.len() > 2 && rets[i] == d.args[2]) { this.fnRet = i }
+            }
+            // 함수 맨 앞의 지역 변수 블록이 창에서 다루는 지역변수다
+            int i = 0
+            while (i < d.body.len() && d.body[i].op == "local") {
+                this.fnVars.push(d.body[i].args[0])
+                this.fnInits.push(d.body[i].args[1])
+                this.fnKeep.push(i)
+                i += 1
+            }
+        }
         this.openPopup("func", 0.0, 0.0)
         this.ui.startEdit("fn.name", this.fnName)
     }
     function funcPopup() -> void {
         UI u = this.ui
-        float tall = 190.0 + float(this.fnNames.len()) * 40.0
+        float tall = 278.0 + float(this.fnNames.len() + this.fnVars.len()) * 40.0
         if (!this.dialog(this.fnDef == null ? "함수 만들기" : "함수 편집", 560.0, tall)) { return }
         float x = this.popX + 18.0
         float y = this.popY + 58.0
         float w = this.boxW - 36.0
         this.g.text("함수 이름", x, y + 7.0, 13.0, this.t.dim)
         this.fnName = u.field("fn.name", x + 90.0, y, w - 90.0, 30.0, this.fnName, "이름")
+        y += 44.0
+        this.g.text("결과값", x, y + 7.0, 13.0, this.t.dim)
+        this.fnRet = u.segments(x + 90.0, y, w - 90.0, 30.0, ["결과 없음", "숫자 값", "글 값", "참/거짓 값"], this.fnRet)
         y += 44.0
         int gone = -1
         list<string> kinds = ["num", "str", "bool"]
@@ -2804,8 +2829,34 @@ class Editor {
                 this.fnFrom.push(-1)
             }
         }
-        u.spot("fn.ok", x + w - 100.0, y + 8.0, 100.0, 32.0)
-        if (u.button(x + w - 100.0, y + 8.0, 100.0, 32.0, "확인", "main") || u.submitted && u.focus == "fn.name") {
+        y += 48.0
+        int lost = -1
+        for i in (0..this.fnVars.len() - 1) {
+            this.g.text("지역변수", x, y + 7.0, 13.0, this.t.dim)
+            this.fnVars[i] = u.field("fn.l${i}", x + 90.0, y, 180.0, 30.0, this.fnVars[i], "이름")
+            this.g.text("=", x + 280.0, y + 7.0, 13.0, this.t.dim)
+            this.fnInits[i] = u.field("fn.v${i}", x + 300.0, y, w - 340.0, 30.0, this.fnInits[i], "처음 값")
+            u.spot("fn.lose:${i}", x + w - 30.0, y, 30.0, 30.0)
+            if (u.button(x + w - 30.0, y, 30.0, 30.0, "×", "ghost")) { lost = i }
+            y += 40.0
+        }
+        if (lost >= 0) {
+            u.stopEdit()
+            u.doneId = ""
+            this.fnVars.pop(lost)
+            this.fnInits.pop(lost)
+            this.fnKeep.pop(lost)
+            return
+        }
+        u.spot("fn.local", x, y + 4.0, 130.0, 32.0)
+        if (u.button(x, y + 4.0, 130.0, 32.0, "+ 지역변수", "plain") && this.fnVars.len() < 8) {
+            u.stopEdit()
+            this.fnVars.push("local${this.fnVars.len() + 1}")
+            this.fnInits.push("0")
+            this.fnKeep.push(-1)
+        }
+        u.spot("fn.ok", x + w - 100.0, y + 4.0, 100.0, 32.0)
+        if (u.button(x + w - 100.0, y + 4.0, 100.0, 32.0, "확인", "main") || u.submitted && u.focus == "fn.name") {
             u.stopEdit()
             u.submitted = false
             this.closePopup()
@@ -2846,22 +2897,44 @@ class Editor {
         this.canvas.obj = o
         this.canvas.p = this.p
         this.canvas.scene = this.scene()
+        list<string> vars = []
+        list<string> inits = []
+        list<string> taken = words[0:]
+        for i in (0..this.fnVars.len() - 1) {
+            string v = this.goodName(this.fnVars[i], "local", taken)
+            taken.push(v)
+            vars.push(v)
+            var got = expr.parse(this.fnInits[i], this.names)
+            inits.push(got is error ? "0" : this.fnInits[i])
+        }
+        list<string> rets = ["", "float", "string", "bool"]
+        string ret = rets[this.fnRet]
         Block d = this.fnDef
         if (d == null) {
             d = Block("def")
-            d.args = [name, ", ".join(params)]
+            d.args = [name, ", ".join(params), ret]
+            for i in (0..vars.len() - 1) {
+                Block l = Block("local")
+                l.args = [vars[i], inits[i]]
+                d.body.push(l)
+            }
+            if (ret != "") {
+                Block g = Block("give")
+                g.args = [model.retDefault(ret)]
+                d.body.push(g)
+            }
             this.canvas.addTop([d], -1)
         } else {
             string old = d.args[0]
+            string before = d.args[2]
             model.ParamList was = model.readParams(d.args[1])
-            // 서로 이름을 맞바꿔도 섞이지 않게 두 번에 걸쳐 바꾼다
+            // 부르는 곳부터 새 이름과 값 순서에 맞춘다
+            list<Expr> fill = []
             for i in (0..words.len() - 1) {
-                if (this.fnFrom[i] >= 0) { model.renameLocal(d.body, this.cat, was.names[this.fnFrom[i]], "tmpParam${i}") }
+                var e = expr.parse(this.fnTypes[i] == "bool" ? "false" : (this.fnTypes[i] == "str" ? "\"\"" : "0"), this.names)
+                if (!(e is error)) { fill.push(e) }
             }
-            for i in (0..words.len() - 1) {
-                if (this.fnFrom[i] >= 0) { model.renameLocal(d.body, this.cat, "tmpParam${i}", words[i]) }
-            }
-            d.args = [name, ", ".join(params)]
+            model.remapCalls(o.scripts, this.cat, old, name, this.fnFrom, fill)
             for b in all {
                 if (b.op != "call" || b.args.len() < 2 || b.args[0] != old) { continue }
                 Expr given = reporter.read(b.args[1], "args", this.names)
@@ -2871,10 +2944,61 @@ class Editor {
                     if (given != null && from_ >= 0 && from_ < given.kids.len()) {
                         next.push(expr.short(given.kids[from_], this.localNames()))
                     } else {
-                        next.push(this.fnTypes[i] == "bool" ? "false" : (this.fnTypes[i] == "str" ? "\"\"" : "0"))
+                        next.push(expr.short(fill[i], []))
                     }
                 }
                 b.args = [name, ", ".join(next)]
+            }
+            // 지역변수 블록을 창에 적은 대로 맞춘다
+            int head = 0
+            while (head < d.body.len() && d.body[head].op == "local") { head += 1 }
+            list<Block> front = []
+            list<string> from_names = []
+            list<string> to_names = []
+            for i in (0..vars.len() - 1) {
+                Block l = null
+                if (this.fnKeep[i] >= 0) {
+                    l = d.body[this.fnKeep[i]]
+                    from_names.push(l.args[0])
+                    to_names.push(vars[i])
+                    l.args[1] = inits[i]
+                } else {
+                    l = Block("local")
+                    l.args = ["newLocal${i}", inits[i]]
+                    from_names.push(l.args[0])
+                    to_names.push(vars[i])
+                }
+                front.push(l)
+            }
+            for i in (0..words.len() - 1) {
+                if (this.fnFrom[i] >= 0) {
+                    from_names.push(was.names[this.fnFrom[i]])
+                    to_names.push(words[i])
+                }
+            }
+            list<Block> body = front
+            for i in (head..d.body.len() - 1) { body.push(d.body[i]) }
+            d.body = body
+            // 서로 이름을 맞바꿔도 섞이지 않게 두 번에 걸쳐 바꾼다
+            for i in (0..from_names.len() - 1) { model.renameLocal(d.body, this.cat, from_names[i], "tmpName${i}") }
+            for i in (0..to_names.len() - 1) { model.renameLocal(d.body, this.cat, "tmpName${i}", to_names[i]) }
+            for i in (0..vars.len() - 1) { d.body[i].args[0] = vars[i] }
+            d.args = [name, ", ".join(params), ret]
+            if (ret == "") {
+                list<Block> inner = []
+                code.flat(d.body, inner)
+                for b in inner {
+                    if (b.op == "give") {
+                        b.op = "stop_script"
+                        b.args = []
+                    }
+                }
+            } else if (d.body.len() == 0 || d.body[-1].op != "give") {
+                Block g = Block("give")
+                g.args = [model.retDefault(ret)]
+                d.body.push(g)
+            } else if (before != ret && d.body[-1].args[0] == model.retDefault(before)) {
+                d.body[-1].args[0] = model.retDefault(ret)
             }
         }
         this.canvas.selected = d.id

@@ -152,9 +152,9 @@ for text in cases {
 }
 string extra = "\n    // 넓이\n    function area() -> float {\n        return this.w * this.h\n    }\n\n    function hit(float power, string kind) -> void {\n        this.hp -= power\n    }\n"
 code.Read r = code.readObj(objText("            this.hit(this.area() / 100, \"불\")", extra), types, cat)
-t.same("함수와 메서드", r.problem == "" ? ops(r.o.scripts) : r.problem, "on_start(code) comment member def(add_var)")
+t.same("함수와 메서드", r.problem == "" ? ops(r.o.scripts) : r.problem, "on_start(call) comment def(give) def(add_var)")
 r = code.readObj(objText("            this.hit(2, \"불\")", extra), types, cat)
-t.same("함수 부르기", ops(r.o.scripts), "on_start(call) comment member def(add_var)")
+t.same("함수 부르기", ops(r.o.scripts), "on_start(call) comment def(give) def(add_var)")
 r = code.readObj(objText("            if (this.x > 1) {", ""), types, cat)
 t.ok("중괄호 오류", r.problem != "" && r.line > 0)
 r = code.readObj(objText("            this.say(\"열린, 1)", ""), types, cat)
@@ -164,6 +164,46 @@ t.ok("빈 파일", r.problem != "")
 string whole = objText("            this.hide()", "")
 for i in (1..60) { r = code.readObj(whole[0:whole.len() * i / 61], types, cat) }     // 잘린 파일에도 멈추지 않는다
 t.ok("잘린 파일", r.problem != "")
+
+// 값을 돌려주는 함수와 지역변수
+string adds = "\n    function total(float n) -> float {\n        float sum = 0\n        for i in (1..int(n)) {\n            sum += i\n        }\n        return sum\n    }\n"
+r = code.readObj(objText("            this.hp = this.total(4) + 1", adds), types, cat)
+t.same("값 함수 블록", r.problem == "" ? ops(r.o.scripts) : r.problem, "on_start(set_var) def(local for_range(add_var) give)")
+string key2 = model.objKey(r.o)
+r.o.source = ""
+string made2 = code.objCode(empty, r.o, cat)
+code.Read again2 = code.readObj(made2, types, cat)
+t.same("값 함수 다시 읽기", again2.problem == "" ? model.objKey(again2.o) : again2.problem, key2)
+w = open(`[{"name":"o","scripts":[{"op":"on_start","body":[{"op":"set_var","args":["a","this.total(4) + 1"]}]},{"op":"def","args":["total","float n","float"],"body":[{"op":"local","args":["sum","0"]},{"op":"repeat","args":["n"],"body":[{"op":"add_var","args":["sum","2"]}]},{"op":"give","args":["sum"]}]}]}]`)
+run(w, 5)
+string waity = "\n    function slow() -> float {\n        this.wait(1)\n        return 1\n    }\n"
+r = code.readObj(objText("            this.hide()", waity), types, cat)
+t.same("기다리는 값 함수는 코드로 둔다", r.problem == "" ? ops(r.o.scripts) : r.problem, "on_start(hide) member")
+// 이름과 매개변수를 바꾸면 식 안의 호출도 따라간다
+function called(string kind, string v) -> string {
+    model.Block b = model.Block(kind == "text" ? "set_text" : "set_var")
+    b.args = kind == "text" ? [v] : ["a", v]
+    expr.Expr zero = expr.parse("0", expr.Names()) else null
+    model.remapCalls([b], blocks.Catalog(), "f", "g", [1, -1, 0], [zero, zero, zero])
+    return b.args[-1]
+}
+t.same("호출 바꾸기", called("any", "this.f(1, this.f(2, 3)) + this.ff(1)"), "this.g(this.g(3, 0, 2), 0, 1) + this.ff(1)")
+t.same("글 속 호출 바꾸기", called("text", "값 \${this.f(1, 2)}"), "값 \${this.g(2, 0, 1)}")
+function flaws(string body, string ret, string use) -> string {
+    var parsed = model.parseProject("{\"variables\":{\"a\":0},\"scenes\":[{\"name\":\"s\",\"objects\":[{\"name\":\"o\",\"scripts\":[{\"op\":\"on_start\",\"body\":[{\"op\":\"set_var\",\"args\":[\"a\",\"${use}\"]}]},{\"op\":\"def\",\"args\":[\"f\",\"float n\",\"${ret}\"],\"body\":[${body}]}]}]}]}")
+    if (parsed is error) { return "못 읽음" }
+    Project q = parsed
+    return "\n".join(model.check(q, blocks.Catalog()))
+}
+string give = "{\"op\":\"give\",\"args\":[\"n\"]}"
+t.same("검사: 바른 함수", flaws(give, "float", "this.f(1)"), "")
+t.ok("검사: 반환 없는 함수의 돌려주기", "돌려주기" in flaws(give, "", "1"))
+t.ok("검사: 반환 없는 함수를 값으로", "돌려주지 않아요" in flaws("", "", "this.f(1)"))
+t.ok("검사: 결과값 종류", "결과값" in flaws(give, "string", "1"))
+t.ok("검사: 값 개수", "1개 필요" in flaws(give, "float", "this.f()"))
+t.ok("검사: 없는 함수", "없어요" in flaws(give, "float", "this.zz(1)"))
+t.ok("검사: 기다리기", "기다리는" in flaws("{\"op\":\"wait\",\"args\":[\"1\"]}," + give, "float", "1"))
+t.same("값 함수 실행", w.vars["a"].text() + " ".join(w.log), "9")
 
 // 흐름
 w = open(`[{"name":"o","scripts":[{"op":"on_start","body":[{"op":"repeat","args":[5],"body":[{"op":"add_var","args":["a",1]}]},{"op":"wait","args":[0.5]},{"op":"set_var","args":["a",100]}]}]}]`)

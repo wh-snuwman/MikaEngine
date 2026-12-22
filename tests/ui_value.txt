@@ -74,3 +74,54 @@ wait 60
 expect saved yes
 expect log 0
 shot v5_renamed
+tap cat:함수
+wait 5
+tap newfunc
+wait 5
+tap fn.add:num
+wait 3
+tap 숫자_값
+wait 3
+tap fn.local
+wait 5
+shot v6_dialog
+tap fn.ok
+wait 5
+expect args:give 0
+expect args:local local1, 0
+# 새 블록은 돌려주기 앞에 들어간다
+tap cat:데이터
+wait 5
+tap add:set_var
+wait 5
+expect order:myFunction local set_var give
+# 매개변수와 지역변수, 결과값을 칸에 끼운다
+tap cat:함수
+wait 5
+move value:local1 arg:give:0
+wait 5
+expect args:give local1
+move value:this.myFunction(0) arg:if:0
+wait 5
+expect args:if this.myFunction(0) == 0
+tap fname:myFunction
+wait 5
+tap field:fn.l0
+wait 3
+ctrl 65
+type total
+wait 3
+tap field:fn.name
+wait 3
+ctrl 65
+type score2
+wait 3
+tap fn.add:bool
+wait 3
+tap fn.ok
+wait 5
+expect args:give total
+expect args:local total, 0
+expect args:if this.score2(0, false) == 0
+expect log 0
+shot v7_value

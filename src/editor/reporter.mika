@@ -16,6 +16,7 @@ class Node {
         string this.want = "num"            // 이 자리에 넣을 수 있는 것
         float this.w = 0.0
         float this.h = 20.0
+        bool this.mine = false              // 만든 함수의 결과값
     }
 }
 class Part {
@@ -49,13 +50,13 @@ function isBool(Expr e) -> bool {
 }
 // 값 블록으로 그리는 식인가. 아니면 한 칸으로 그린다
 function isBlock(Expr e) -> bool {
-    if (e.kind in ["bin", "not", "call", "get", "index"]) { return true }
+    if (e.kind in ["bin", "not", "call", "user", "get", "index"]) { return true }
     if (e.kind == "neg") { return e.kids[0].kind != "num" }
     return e.kind == "prop" && e.name in words()
 }
 // want 자리에 e를 넣을 수 있는가
 function fits(string want, Expr e) -> bool {
-    if (e.kind == "var" || e.kind == "global" || e.kind == "field" || e.kind == "index") { return true }
+    if (e.kind == "var" || e.kind == "global" || e.kind == "field" || e.kind == "index" || e.kind == "user") { return true }
     if (want == "cond") { return isBool(e) }
     if (want == "num" || want == "list") { return !isBool(e) }
     return true
@@ -69,7 +70,8 @@ function leafNode(string look, string text, bool logic, Gfx g, float size) -> No
 }
 
 // 식 나무를 조각으로 만든다. want: cond num any text list
-function build(Expr e, list<int> path, string want, Gfx g, float size) -> Node {
+// funcs: 만든 함수 이름 -> [반환 형, 종류, 매개변수, 종류, 매개변수 ...]
+function build(Expr e, list<int> path, string want, dict<string:list<string>> funcs, Gfx g, float size) -> Node {
     Node n = null
     if (e.kind == "num" || e.kind == "str") {
         n = leafNode("lit", e.kind == "num" ? expr.short(e, []) : e.name, false, g, size)
@@ -85,26 +87,32 @@ function build(Expr e, list<int> path, string want, Gfx g, float size) -> Node {
         n = leafNode("lit", expr.short(e, []), false, g, size)
     } else {
         n = Node("rep", "", isBool(e))
+        list<string> made = ["", ""]
+        if (e.kind == "user") {
+            n.mine = true
+            if (e.name in funcs) { made = funcs[e.name] }
+            n.logic = made[0] == "bool"
+        }
         dict<string:string> names = words()
         if (e.kind == "prop") {
             n.parts.push(Part(names[e.name], null))
         } else if (e.kind == "neg") {
             n.parts.push(Part("-", null))
-            n.parts.push(Part("", build(e.kids[0], under(path, 0), "num", g, size)))
+            n.parts.push(Part("", build(e.kids[0], under(path, 0), "num", funcs, g, size)))
         } else if (e.kind == "not") {
-            n.parts.push(Part("", build(e.kids[0], under(path, 0), "cond", g, size)))
+            n.parts.push(Part("", build(e.kids[0], under(path, 0), "cond", funcs, g, size)))
             n.parts.push(Part("이 아니다", null))
         } else if (e.kind == "get") {
-            n.parts.push(Part("", chooser(e.kids[0], under(path, 0), "near", g, size)))
+            n.parts.push(Part("", chooser(e.kids[0], under(path, 0), "near", funcs, g, size)))
             n.parts.push(Part("의 " + e.name, null))
         } else if (e.kind == "index") {
-            n.parts.push(Part("", build(e.kids[0], under(path, 0), "list", g, size)))
+            n.parts.push(Part("", build(e.kids[0], under(path, 0), "list", funcs, g, size)))
             n.parts.push(Part("의", null))
-            n.parts.push(Part("", build(e.kids[1], under(path, 1), "num", g, size)))
+            n.parts.push(Part("", build(e.kids[1], under(path, 1), "num", funcs, g, size)))
             n.parts.push(Part("번째", null))
         } else {
             dict<string:string> all = templates()
-            string shape = all.get(e.name, "")
+            string shape = e.kind == "user" ? "" : all.get(e.name, "")
             if (shape == "") {
                 shape = e.name
                 for i in (0..e.kids.len() - 1) { shape += " {${i}}" }
@@ -117,16 +125,22 @@ function build(Expr e, list<int> path, string want, Gfx g, float size) -> Node {
                 int i = int(shape[open + 1:open + 2]) else 0
                 shape = shape[open + 3:]
                 if (i >= e.kids.len()) { continue }
+                string takes = ""
+                if (e.kind == "user" && made.len() > i * 2 + 2) {
+                    takes = made[i * 2 + 1]
+                    n.parts.push(Part(made[i * 2 + 2], null))
+                }
                 Expr kid = e.kids[i]
                 string what = ""
                 if (e.name in ["touching", "distance", "angleTo", "count"]) { what = "near" }
                 if (e.name in ["key", "pressed"]) { what = "key" }
                 if (what != "" && kid.kind == "str") {
-                    n.parts.push(Part("", chooser(kid, under(path, i), what, g, size)))
+                    n.parts.push(Part("", chooser(kid, under(path, i), what, funcs, g, size)))
                 } else {
                     string inner = e.kind == "bin" ? (e.name == "&&" || e.name == "||" ? "cond" : "num") : (e.name == "len" ? "list" : "num")
-                    if (e.name == "number" || e.name == "loadData" && i == 0 || e.name == "==" || e.name == "!=") { inner = "any" }
-                    n.parts.push(Part("", build(kid, under(path, i), inner, g, size)))
+                    if (e.kind == "user" || e.name == "number" || e.name == "loadData" && i == 0 || e.name == "==" || e.name == "!=") { inner = "any" }
+                    if (takes != "") { inner = takes == "bool" ? "cond" : (takes == "num" ? "num" : "any") }
+                    n.parts.push(Part("", build(kid, under(path, i), inner, funcs, g, size)))
                 }
             }
         }
@@ -145,8 +159,8 @@ function build(Expr e, list<int> path, string want, Gfx g, float size) -> Node {
     n.want = want
     return n
 }
-function chooser(Expr e, list<int> path, string what, Gfx g, float size) -> Node {
-    if (e.kind != "str") { return build(e, path, "any", g, size) }
+function chooser(Expr e, list<int> path, string what, dict<string:list<string>> funcs, Gfx g, float size) -> Node {
+    if (e.kind != "str") { return build(e, path, "any", funcs, g, size) }
     string shown = e.name
     if (what == "near") { shown = e.name == "mouse" ? "마우스" : (e.name == "edge" ? "화면 끝" : e.name) }
     Node n = leafNode("pick", shown, false, g, size)

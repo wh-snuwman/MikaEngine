@@ -244,6 +244,12 @@ function readName(Reader r, string word) -> Expr {
             g.kids = kids
             return g
         }
+        // this.이름(...) 가운데 정해진 함수가 아닌 것은 만든 함수다
+        if (own && !(tok in r.names.calls) && !(tok in r.names.values) && !(tok in ["len", "int", "string"])) {
+            Expr user = Expr("user", tok)
+            user.kids = kids
+            return user
+        }
         return callNamed(tok, kids, r.names)
     }
     if (tok in r.names.props || !own && tok in r.names.values) { return Expr("prop", tok) }
@@ -409,6 +415,11 @@ function shortAt(Expr e, int outer, list<string> locals) -> string {
     if (k == "get") { return "other(${shortAt(e.kids[0], 0, locals)}).${e.name}" }
     if (k == "neg" || k == "not") { return e.name + shortAt(e.kids[0], 6, locals) }
     if (k == "index") { return "${shortAt(e.kids[0], 7, locals)}[${shortAt(e.kids[1], 0, locals)}]" }
+    if (k == "user") {
+        list<string> parts = []
+        for kid in e.kids { parts.push(shortAt(kid, 0, locals)) }
+        return "this.${e.name}(${", ".join(parts)})"
+    }
     if (k == "call" || k == "list") {
         list<string> parts = []
         for kid in e.kids { parts.push(shortAt(kid, 0, locals)) }
@@ -457,6 +468,7 @@ class Scope {
         dict<string:string> this.fields = fields
         list<string> this.locals = []
         list<string> this.types = []
+        dict<string:string> this.funcs = {}    // 값을 돌려주는 만든 함수 -> 종류
         bool this.loose = false         // 직접 쓴 코드가 있어서 모르는 이름을 봐준다
     }
     function push(string name, string type) -> void {
@@ -493,6 +505,7 @@ function typeOf(Expr e, Scope s) -> string {
     if (k == "field") { return s.fields.get(e.name, "?") }
     if (k == "prop") { return e.name in s.names.props ? s.names.props[e.name] : s.names.values.get(e.name, "?") }
     if (k == "get") { return s.names.props.get(e.name, "?") }
+    if (k == "user") { return s.funcs.get(e.name, "?") }
     if (k == "call") {
         if (e.name == "len") { return "int" }
         return e.name in s.names.calls ? s.names.calls[e.name].ret : "?"
@@ -533,6 +546,11 @@ function codeAt(Expr e, int outer, Scope s) -> string {
     if (k == "neg") { return "-" + codeAt(e.kids[0], 6, s) }
     if (k == "not") { return "!" + boolCode(e.kids[0], 6, s) }
     if (k == "index") { return "${codeAt(e.kids[0], 7, s)}[${indexCode(e.kids[1], s)}]" }
+    if (k == "user") {
+        list<string> parts = []
+        for kid in e.kids { parts.push(codeAt(kid, 0, s)) }
+        return "this.${e.name}(${", ".join(parts)})"
+    }
     if (k == "list") {
         list<string> parts = []
         for kid in e.kids { parts.push(codeAt(kid, 0, s)) }
