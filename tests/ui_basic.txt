@@ -50,7 +50,7 @@ play
 wait 40
 expect moved yes
 shot 4_play
-tap ■  정지
+tap 정지
 expect playing no
 # 이름 바꾸기와 숫자 칸. 코드의 이름도 같이 바뀐다
 tap field:name:오브젝트

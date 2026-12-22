@@ -51,6 +51,7 @@ function mixed(string a, string b, float k) -> string {
     return "#" + hex2(x.r * k + y.r * (1.0 - k)) + hex2(x.g * k + y.g * (1.0 - k)) + hex2(x.b * k + y.b * (1.0 - k))
 }
 function plainShapes() -> list<string> { return ["rect", "circle", "triangle", "text"] }
+function PLAYBAR() -> float { return 44.0 }       // 게임 화면 아래 막대의 높이
 
 class Note {
     function init(string kind, string text) {
@@ -1611,28 +1612,35 @@ class Editor {
             }
             x += mw + 2.0
         }
-        float rx = maxFloat(floor(this.midX + this.midW / 2.0 - 93.0), x + 10.0)
         string state = this.saveAt > 0.0 || this.touched ? "저장하는 중" : (this.unsaved ? "저장 안 됨" : "저장됨")
         bool news = this.status != "" && time.now() < this.statusEnd
-        float sx = maxFloat(this.midX + this.midW + 14.0, rx + 196.0)
+        float sx = maxFloat(this.midX + this.midW + 14.0, x + 14.0)
         this.g.text(this.g.fit(news ? this.status : "${this.p.name}  ·  ${state}", 13.0, false, w - sx - 130.0), sx, 15.0, 13.0, news ? this.t.ink : this.t.faint)
-        // 가운데: 무대 위에 실행 단추
-        if (!this.running()) {
-            if (u.button(rx, 8.0, 92.0, 32.0, "▶  실행", "go")) { this.play(false) }
-            u.hint(rx, 8.0, 92.0, 32.0, "${this.keyHint("run")}. ${this.keyHint("runHere")}는 지금 장면부터")
-        } else if (u.button(rx, 8.0, 92.0, 32.0, "■  정지", "stop")) {
-            this.stop()
-        }
-        if (u.button(rx + 98.0, 8.0, 92.0, 32.0, this.big ? "작게 보기" : "크게 보기", "ghost")) {
-            if (!this.running()) { this.play(false) }
-            this.big = !this.big
-        }
         if (this.buildFor == "export") {
             u.button(w - 118.0, 8.0, 108.0, 32.0, "빌드 ${int(time.now() - this.buildStart)}초", "off")
         } else if (u.button(w - 118.0, 8.0, 108.0, 32.0, "exe 빌드", "plain")) {
             this.export()
         }
         u.hint(w - 118.0, 8.0, 108.0, 32.0, "Mika로 컴파일해 혼자 실행되는 게임을 만든다 (${this.keyHint("build")})")
+    }
+
+    // 게임 화면 아래의 막대: 왼쪽에 실행, 오른쪽에 크게 보기
+    function playBar(float x, float y, float w) -> void {
+        UI u = this.ui
+        this.g.rect(x, y, w, PLAYBAR(), 0.0, this.t.bg)
+        this.g.rect(x, y, w, 1.0, 0.0, this.t.line)
+        this.g.rect(x, y + PLAYBAR() - 1.0, w, 1.0, 0.0, this.t.line)
+        float by = y + 7.0
+        if (!this.running()) {
+            if (u.iconButton(x + 12.0, by, 92.0, 30.0, "play", "실행", "go")) { this.play(false) }
+            u.hint(x + 12.0, by, 92.0, 30.0, "${this.keyHint("run")}. ${this.keyHint("runHere")}는 지금 장면부터")
+        } else if (u.iconButton(x + 12.0, by, 92.0, 30.0, "stop", "정지", "stop")) {
+            this.stop()
+        }
+        if (u.iconButton(x + w - 116.0, by, 104.0, 30.0, this.big ? "shrink" : "expand", this.big ? "작게 보기" : "크게 보기", "ghost")) {
+            if (!this.running()) { this.play(false) }
+            this.big = !this.big
+        }
     }
 
     function refreshPreview() -> void {
@@ -4050,8 +4058,9 @@ class Editor {
         u.live = this.popup == ""
         string wasPicked = this.picked
         if (this.big && this.running()) {
-            this.stage(0.0, 48.0, w, h - 48.0)
+            this.stage(0.0, 48.0, w, h - 48.0 - PLAYBAR())
             this.topBar(w)
+            this.playBar(0.0, h - PLAYBAR(), w)
         } else {
             this.big = false
             // 왼쪽 목록, 가운데 무대와 속성, 오른쪽 블록과 코드
@@ -4073,8 +4082,8 @@ class Editor {
             float sh = floor((mid - 1.0) * float(this.p.height) / float(this.p.width))
             sh = minFloat(sh, floor((h - top) * 0.5))
             this.stage(left, top, mid - 1.0, sh)
-            this.inspector(left, top + sh, mid - 1.0, h - top - sh)
-            this.g.rect(left, top + sh, mid, 1.0, 0.0, this.t.line)
+            float under = top + sh + PLAYBAR()
+            this.inspector(left, under, mid - 1.0, h - under)
             this.g.rect(rx - 1.0, top, 1.0, h - top, 0.0, this.grip == "center" ? this.t.main : this.t.line)
             // 이름 칸을 다 썼으면 이름을 바꾼다
             if (u.focus.startsWith("name:") && u.submitted) { u.stopEdit() }
@@ -4091,6 +4100,7 @@ class Editor {
             this.bottom(rx, h - dock, rw, dock)
             this.work(rx, top, rw, h - top - dock)
             this.topBar(w)
+            this.playBar(left, top + sh, mid - 1.0)
         }
         if (this.popup != "") {
             u.live = true

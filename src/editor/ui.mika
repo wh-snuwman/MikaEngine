@@ -230,14 +230,23 @@ class UI {
     // ---- 단추 ----
 
     // kind: main go stop plain ghost pick off
-    function button(float x, float y, float w, float h, string label, string kind) -> bool {
+    function button(float x, float y, float w, float h, string label, string kind) -> bool { return this.iconButton(x, y, w, h, "", label, kind) }
+    // 글 앞에 아이콘(src/assets/icons)이 있는 단추
+    function iconButton(float x, float y, float w, float h, string icon, string label, string kind) -> bool {
         bool hot = this.over(x, y, w, h) && kind != "off"
         this.spot(label, x, y, w, h)
         string fill = kind == "main" ? this.t.main : (kind == "go" ? this.t.go : (kind == "stop" ? "#b83a45" : (kind == "pick" ? this.t.pick : this.t.soft)))
         if (kind != "ghost" && kind != "off" || hot) { this.g.rect(x, y, w, h, 8.0, fill) }
         if (hot && kind != "ghost") { this.g.rectAlpha(x, y, w, h, 8.0, "#ffffff", 0.08) }
         string ink = kind == "off" ? this.t.faint : (kind == "main" || kind == "go" || kind == "stop" || kind == "pick" ? "#ffffff" : (kind == "ghost" && !hot ? this.t.dim : this.t.ink))
-        this.g.textCenter(label, x, y, w, h, 13.0, kind == "main" || kind == "go" || kind == "stop", ink)
+        bool bold = kind == "main" || kind == "go" || kind == "stop"
+        if (icon == "") {
+            this.g.textCenter(label, x, y, w, h, 13.0, bold, ink)
+        } else {
+            float left = x + (w - this.g.textWidth(label, 13.0, bold) - 22.0) / 2.0
+            this.g.imageAt(this.g.image("src/assets/icons/${icon}.png"), left + 8.0, y + h / 2.0, 16.0, 16.0, 0.0, kind == "ghost" && !hot ? 0.62 : 1.0, false)
+            this.g.textCenter(label, left + 22.0, y, this.g.textWidth(label, 13.0, bold), h, 13.0, bold, ink)
+        }
         return hot && this.pressed
     }
     // 여러 개 중 하나 고르기. 고른 번호
