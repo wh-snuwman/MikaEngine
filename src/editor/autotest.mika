@@ -3,7 +3,7 @@
 //   press A+F (단축키) | allkeys (단축키 표의 동작이 모두 있는지)
 //   code 줄 글 (그 줄을 바꿔 쓴다) | click x y | right x y | drag x1 y1 x2 y2 | type 글 | key 코드 | ctrl 코드 | hold 키이름 | release
 //   bring 파일 (불러오기) | exportto 파일 (내보내기)
-//   wait 프레임 | wheel x y 양 | shot 이름 | pick 오브젝트 | play | stop | expect 항목 값
+//   wait 프레임 | wheel x y 양 | shot 이름 | pick 오브젝트 | play | big (크게 보기) | stop | expect 항목 값
 import core.model
 from core.model import Block
 from editor.editor import Editor
@@ -362,6 +362,8 @@ store.Files want = store.filesOf(e.p, e.cat)
             e.picked = line[5:]
         } else if (op == "play") {
             e.play(false)
+        } else if (op == "big") {
+            e.big = true
         } else if (op == "minimize") {
             e.minimize(w[1] == "on")
         } else if (op == "resize") {

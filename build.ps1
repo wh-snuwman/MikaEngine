@@ -35,6 +35,22 @@ if (Test-Path $old) { Move-Item $old "$PSScriptRoot\bin\old-$([guid]::NewGuid().
 if (Test-Path $app) { Move-Item $app "$PSScriptRoot\bin\old-$([guid]::NewGuid().ToString('N').Substring(0, 8)).exe" }
 Copy-AsWindowApp "$PSScriptRoot\bin\editor.exe" $app
 Remove-Item "$PSScriptRoot\bin\old-*.exe" -ErrorAction SilentlyContinue
+# C#으로 만든 도구를 소스가 바뀌었을 때만 다시 만든다. tools\<이름> -> bin\<이름>\<파일>.exe
+function Publish-Tool($name, $file) {
+    $exe = "$PSScriptRoot\bin\$name\$file.exe"
+    $newest = (Get-ChildItem "tools\$name", tools\tester\Native.cs -File | Sort-Object LastWriteTime | Select-Object -Last 1).LastWriteTime
+    if (-not (Test-Path $exe) -or (Get-Item $exe).LastWriteTime -lt $newest) {
+        dotnet publish "tools\$name" -c Release -v q -o "bin\$name" | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "tools\$name 빌드 실패 (.NET SDK 10 이상이 필요해요)" }
+        (Get-Item $exe).LastWriteTime = Get-Date
+    }
+    return $exe
+}
+# 터미널에서 AI와 대화하며 만드는 프로그램
+if (Get-Command dotnet -ErrorAction SilentlyContinue) {
+    $cli = Publish-Tool "cli" "snuw"
+    try { Copy-Item $cli "$PSScriptRoot\snuw.exe" } catch { Write-Host "snuw.exe가 켜져 있어 바꾸지 못했어요" }
+} else { Write-Host ".NET SDK가 없어서 snuw.exe는 만들지 않았어요" }
 # 바깥 AI와 사람이 볼 프로젝트 형식 설명서를 블록 목록에서 뽑는다
 New-Item -ItemType Directory docs -Force | Out-Null
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -43,12 +59,7 @@ if ($LASTEXITCODE -ne 0) { throw "설명서를 만들지 못했어요" }
 [IO.File]::WriteAllText("$PSScriptRoot\docs\PROJECT_FORMAT.md", $guide + "`n")
 if ($Test) {
     # 테스트 프로그램(tools\tester). 시험 창은 숨은 데스크톱에서 돌아서 화면을 가리지 않는다
-    $tester = "$PSScriptRoot\bin\tester\snuwtest.exe"
-    $newest = (Get-ChildItem tools\tester -File | Sort-Object LastWriteTime | Select-Object -Last 1).LastWriteTime
-    if (-not (Test-Path $tester) -or (Get-Item $tester).LastWriteTime -lt $newest) {
-        dotnet publish tools\tester -c Release -v q -o bin\tester | Out-Host
-        if ($LASTEXITCODE -ne 0) { throw "테스트 프로그램 빌드 실패 (.NET SDK 10 이상이 필요해요)" }
-    }
+    $tester = Publish-Tool "tester" "snuwtest"
     $window = "$PSScriptRoot\SNUWFIELD Test.exe"
     if (-not (Test-Path $window) -or (Get-Item $window).LastWriteTime -lt (Get-Item $tester).LastWriteTime) {
         try { Copy-AsWindowApp $tester $window } catch { Write-Host "SNUWFIELD Test.exe가 켜져 있어 바꾸지 못했어요" }

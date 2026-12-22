@@ -25,6 +25,18 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | Tab | 코드 제안 넣기 |
 | Shift+휠 | 옆으로 스크롤 |
 
+## 대화형 AI (snuw)
+
+터미널에서 AI와 이야기하며 게임을 만든다. AI는 열려 있는 게임의 파일만 읽고 쓰며, 스스로 검사하고 모의 실행하고 화면을 본다. 설치된 Claude Code로 연결하므로 Claude Code의 로그인이나 `ANTHROPIC_API_KEY`를 그대로 쓴다.
+
+```powershell
+.\snuw.exe                       # 게임을 골라 대화하기
+.\snuw.exe "내 게임" -c           # 지난 대화 이어 가기
+.\snuw.exe "내 게임" -p "점수판을 크게 해 줘"
+```
+
+`/`를 치면 명령이 나온다: `/play` 해 보기, `/undo` 되돌리기, `/login` 로그인 등. 편집기에서 같은 게임을 열어 두면 바뀐 것이 바로 보인다.
+
 ## 상단 메뉴
 
 - 파일: 새 프로젝트, 열기, 예제, 저장, 사본, 불러오기, 내보내기, exe 빌드. 내보낸 `.snuw`는 프로젝트를 통째로 묶은 파일(zip)이고, 불러오면 `projects`에 새 폴더로 풀린다.

@@ -1,0 +1,134 @@
+// 창 없이 쓰는 명령. 대화형 AI(tools/cli)처럼 파일을 직접 고치는 프로그램이 부른다.
+//   --new 폴더 이름         빈 프로젝트를 만든다
+//   --sync 폴더             파일에 맞춰 _scene.mika와 main.mika를 다시 쓰고, 검사하고, 컴파일까지 해 본다
+//   --run 폴더 초 [입력]     창 없이 돌리고 1초마다 상태를 찍는다. 입력: right@0-2,space@1,click:0:-50@1.5
+import core.model
+import core.expr
+import core.blocks
+import core.store
+import core.runtime
+import core.sound
+import core.world
+import editor.ai
+from core.model import Project, Scene, Obj
+from core.blocks import Catalog
+
+function make(string folder, string name) -> bool {
+    Project p = Project(name)
+    p.setVar("score", "0")
+    p.scenes.push(Scene("게임"))
+    dict<string:string> disk = {}
+    return store.save(folder, store.filesOf(p, Catalog()), disk)
+}
+
+// 새로 생긴 오브젝트 파일과 장면 폴더를 넣고, 없어진 파일의 오브젝트는 뺀다
+function adopt(string folder, Catalog cat) -> Project {
+    Project p = store.loadFolder(folder, cat) else return
+    dict<string:string> types = model.varTypes(p, expr.Names())
+    list<string> dirs = file.list(folder + "/scenes") else []
+    dirs.sort()
+    for dir in dirs {
+        string at = "${folder}/scenes/${dir}"
+        if (!file.isDir(at)) { continue }
+        list<string> names = (file.list(at) else []).filter(function(string n) -> bool { return n.endsWith(".mika") })
+        if (names.len() == 0) { continue }
+        names.sort()
+        bool fresh = true
+        for s in p.scenes { fresh = fresh && s.name != dir && store.safe(s.name) != dir }
+        Scene s = ai.sceneFor(p, dir)
+        if (fresh && "_scene.mika" in names) {
+            store.readScene(s, "scenes/${dir}/", function(string path) -> string { return (file.read(folder + "/" + path) else "").replace("\r", "") }, types, cat)
+        }
+        s.objects = s.objects.filter(function(Obj o) -> bool { return ai.fileOf(o) in names })
+        for n in names {
+            bool there = n == "_scene.mika"
+            for o in s.objects { there = there || ai.fileOf(o) == n }
+            if (there) { continue }
+            Obj o = store.objFromText((file.read("${at}/${n}") else "").replace("\r", ""), n, types, cat)
+            if (n != store.safe(o.name) + ".mika") { o.file = n }
+            s.objects.push(o)
+        }
+        model.tidyGroups(s)
+    }
+    list<Scene> left = p.scenes.filter(function(Scene s) -> bool { return file.exists("${folder}/scenes/${store.safe(s.name)}/_scene.mika") || s.objects.len() > 0 })
+    if (left.len() > 0) { p.scenes = left }
+    return p
+}
+function sync(string folder) -> list<string> {
+    Catalog cat = Catalog()
+    Project p = adopt(folder, cat) else return
+    // 달라진 파일만 쓴다
+    store.Files now = store.filesOf(p, cat)
+    dict<string:string> disk = {}
+    for path in now.paths { disk[path] = (file.read(folder + "/" + path) else "").replace("\r", "") }
+    store.save(folder, now, disk) else return
+    list<string> bad = ai.inspect(p, cat, "")
+    return bad.len() > 0 ? bad : ai.compileCheck(p, cat)
+}
+
+function state(runtime.Runner w, int second) -> string {
+    string s = "${second}초 장면=${w.sceneName}"
+    for name in w.vars.keys() { s += " ${name}=${w.vars[name].text()}" }
+    if (w.ended != "") { s += " 끝남=[${w.ended}]" }
+    int n = 0
+    for a in w.actors {
+        n += 1
+        if (n > 60) { continue }
+        string more = w.captionOf(a) == "" ? "" : " \"${w.captionOf(a)}\""
+        s += "\n  ${a.name} (${world.numText(a.x)}, ${world.numText(a.y)}) ${world.numText(a.w)}x${world.numText(a.h)}${a.visible ? "" : " 안 보임"}${more}"
+    }
+    return s + (n > 60 ? "\n  ... 모두 ${n}개" : "")
+}
+class Press {
+    function init(string text) {
+        list<string> half = text.split("@")
+        list<string> this.what = half[0].trim().split(":")
+        list<string> span = half.len() > 1 ? half[1].split("-") : ["0"]
+        int this.from_ = int((float(span[0]) else 0.0) * 60.0) + 1
+        int this.to = span.len() > 1 ? int((float(span[1]) else 0.0) * 60.0) : this.from_ + 5
+    }
+}
+function run(string folder, int seconds, string input) -> bool {
+    Catalog cat = Catalog()
+    Project p = store.loadFolder(folder, cat) else return
+    list<string> bad = model.check(p, cat)
+    if (bad.len() > 0) { return error("먼저 고칠 문제가 있어요: " + bad[0]) }
+    if (model.needsBuild(p)) { return error("컴파일해야 하는 코드가 있어서 모의 실행은 할 수 없어요. 검사는 됩니다") }
+    list<Press> presses = []
+    for part in input.split(",") {
+        if (part.trim() != "") { presses.push(Press(part)) }
+    }
+    var w = runtime.Runner(p, ".", cat, sound.Sound(false))
+    w.start("")
+    print(state(w, 0))
+    for i in (1..seconds * 60) {
+        for k in presses {
+            string key = k.what[0]
+            if (key == "click" || key == "mouse") {
+                if (i < k.from_ || i > k.to) { continue }
+                w.input.mouseX = k.what.len() > 1 ? float(k.what[1]) else 0.0 : 0.0
+                w.input.mouseY = k.what.len() > 2 ? float(k.what[2]) else 0.0 : 0.0
+                if (key == "click") {
+                    if (i == k.from_) { w.input.clicked = true }
+                    w.input.down = i < k.to
+                }
+                continue
+            }
+            if (i == k.from_) {
+                w.input.held[key] = true
+                w.input.pressed.push(key)
+            }
+            if (i == k.to) {
+                w.input.held[key] = false
+                w.input.released.push(key)
+            }
+        }
+        w.tick()
+        for line in w.printed { print("출력: " + line) }
+        w.printed.clear()
+        if (i % 60 == 0) { print(state(w, i / 60)) }
+    }
+    w.stopAll()
+    for line in w.log { print("문제: " + line) }
+    return true
+}

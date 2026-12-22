@@ -1,5 +1,6 @@
 // SNUWFIELD 편집기.   실행: mika src/main.mika   (엔진 폴더에서)
 //   인자: 프로젝트 폴더,  --test 파일 (자동 시험)
+//         --new, --sync, --run (창 없이 쓰는 명령. editor/outside.mika)
 //         --guide (프로젝트 형식과 블록 설명 출력),  --check 폴더 (프로젝트 검사)
 import graphics
 import core.model
@@ -7,6 +8,7 @@ import core.blocks
 import core.store
 import editor.ai
 import editor.editor
+import editor.outside
 import editor.autotest
 import editor.view
 
@@ -25,6 +27,28 @@ if (args.len() > 1 && args[0] == "--check") {
     for s in problems { print(s) }
     if (problems.len() == 0) { print("문제 없음") }
     os.exit(problems.len() > 0 ? 1 : 0)
+}
+if (args.len() > 2 && args[0] == "--new") {
+    bool made = outside.make(args[1].replace("\\", "/"), args[2]) else false
+    os.exit(made ? 0 : 1)
+}
+if (args.len() > 1 && args[0] == "--sync") {
+    var problems = outside.sync(args[1].replace("\\", "/"))
+    if (problems is error) {
+        print("프로젝트를 읽을 수 없어요:", problems.message)
+        os.exit(1)
+    }
+    for s in problems { print(s) }
+    if (problems.len() == 0) { print("문제 없음") }
+    os.exit(problems.len() > 0 ? 1 : 0)
+}
+if (args.len() > 2 && args[0] == "--run") {
+    var ran = outside.run(args[1].replace("\\", "/"), int(args[2]) else 3, args.len() > 3 ? args[3] : "")
+    if (ran is error) {
+        print(ran.message)
+        os.exit(1)
+    }
+    os.exit(0)
 }
 string folder = ""
 string script = ""

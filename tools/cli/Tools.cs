@@ -1,0 +1,191 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Snuwfield.Cli;
+
+/// AI가 쓰는 도구. 이 프로그램 안에서 도는 MCP 서버로 Claude Code에 내준다. 이것 말고는 아무 도구도 주지 않는다.
+sealed class Tools : IDisposable
+{
+    public Workspace Work;
+    public CancellationToken Stop;
+    readonly Engine engine;
+    readonly HttpListener http = new();
+    readonly SemaphoreSlim one = new(1);
+    readonly string pass = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+    public readonly string Config;
+
+    public Tools(Engine engine, Workspace work)
+    {
+        (this.engine, Work) = (engine, work);
+        var free = new TcpListener(IPAddress.Loopback, 0);
+        free.Start();
+        int port = ((IPEndPoint)free.LocalEndpoint).Port;
+        free.Stop();
+        http.Prefixes.Add($"http://127.0.0.1:{port}/");
+        http.Start();
+        Config = Path.Combine(engine.Work, $"mcp-{Environment.ProcessId}.json");
+        File.WriteAllText(Config, new JsonObject { ["mcpServers"] = new JsonObject { ["snuwfield"] = new JsonObject {
+            ["type"] = "http", ["url"] = $"http://127.0.0.1:{port}/mcp", ["headers"] = new JsonObject { ["Authorization"] = "Bearer " + pass } } } }.ToJsonString());
+        _ = Listen();
+    }
+    public void Dispose()
+    {
+        http.Close();
+        File.Delete(Config);
+    }
+
+    async Task Listen()
+    {
+        while (http.IsListening)
+        {
+            HttpListenerContext c;
+            try { c = await http.GetContextAsync(); }
+            catch (Exception e) when (e is HttpListenerException or ObjectDisposedException or InvalidOperationException) { return; }
+            _ = Task.Run(() => Answer(c));
+        }
+    }
+    async Task Answer(HttpListenerContext c)
+    {
+        try
+        {
+            if (c.Request.Headers["Authorization"] != "Bearer " + pass) c.Response.StatusCode = 401;
+            else if (c.Request.HttpMethod != "POST") c.Response.StatusCode = 405;
+            else
+            {
+                using var read = new StreamReader(c.Request.InputStream, Encoding.UTF8);
+                var ask = JsonNode.Parse(await read.ReadToEndAsync())!;
+                if (ask["id"] == null) c.Response.StatusCode = 202;
+                else
+                {
+                    var back = new JsonObject { ["jsonrpc"] = "2.0", ["id"] = ask["id"]!.DeepClone() };
+                    if (await Reply((string?)ask["method"], ask["params"]) is { } result) back["result"] = result;
+                    else back["error"] = new JsonObject { ["code"] = -32601, ["message"] = "Method not found" };
+                    c.Response.ContentType = "application/json";
+                    await c.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(back.ToJsonString()));
+                }
+            }
+            c.Response.Close();
+        }
+        catch (Exception e) when (e is IOException or HttpListenerException or JsonException or ObjectDisposedException or InvalidOperationException) { c.Response.Abort(); }
+    }
+    async Task<JsonNode?> Reply(string? method, JsonNode? p) => method switch
+    {
+        "initialize" => new JsonObject
+        {
+            ["protocolVersion"] = (string?)p?["protocolVersion"] ?? "2025-06-18", ["capabilities"] = new JsonObject { ["tools"] = new JsonObject() },
+            ["serverInfo"] = new JsonObject { ["name"] = "snuwfield", ["version"] = "1.0" },
+        },
+        "ping" => new JsonObject(),
+        "tools/list" => new JsonObject { ["tools"] = List() },
+        "tools/call" => await Call((string?)p?["name"] ?? "", p?["arguments"] as JsonObject ?? []),
+        _ => null,
+    };
+
+    static JsonArray List() =>
+    [
+        Tool("list_files", "게임의 파일과 줄 수를 보여 준다."),
+        Tool("read_file", "게임 파일 하나를 읽는다.", ("path", "string", "예: scenes/게임/플레이어.mika", true)),
+        Tool("write_file", "파일을 새로 만들거나 전체를 바꿔 쓴다. 이미 있는 파일을 조금 고칠 때는 edit_file을 쓴다. 새 오브젝트는 파일만 쓰면 장면에 저절로 들어간다.",
+            ("path", "string", "project.mika 또는 scenes/장면/이름.mika", true), ("content", "string", "파일 전체 내용", true)),
+        Tool("edit_file", "파일의 한 부분을 바꾼다. old_text는 파일에 딱 한 번 나와야 한다.",
+            ("path", "string", "파일 경로", true), ("old_text", "string", "지금 있는 글 그대로 (공백과 줄바꿈 포함)", true), ("new_text", "string", "바꿀 글", true)),
+        Tool("delete_file", "오브젝트 파일을 지운다. 장면에서도 빠진다.", ("path", "string", "파일 경로", true)),
+        Tool("check", "새 파일을 장면에 넣고, 코드와 이름을 검사하고, 짧게 돌려 보고, 필요하면 컴파일까지 해 본다. 고친 다음에는 꼭 부른다."),
+        Tool("simulate", "창 없이 게임을 빠르게 돌리고 1초마다 변수와 모든 오브젝트의 위치를 알려 준다. 움직임, 충돌, 점수, 끝나는 조건을 확인할 때 쓴다.",
+            ("seconds", "integer", "돌릴 시간. 1~30", true), ("input", "string", "누를 키와 시간(초). 예: right@0-2,space@1,click:0:-50@1.5 (click:x:y는 그 자리를 누르기)", false)),
+        Tool("look", "게임을 몇 초 돌린 뒤의 화면을 그림으로 본다. 배치, 색, 글자가 어떻게 보이는지 확인할 때만 쓴다. 몇 초 걸린다.",
+            ("seconds", "number", "시작하고 몇 초 뒤의 화면인지. 0.5~10", true), ("hold", "string", "그동안 누르고 있을 키. 예: right", false)),
+    ];
+    static JsonObject Tool(string name, string about, params (string Name, string Type, string About, bool Need)[] args)
+    {
+        var fields = new JsonObject();
+        foreach (var a in args) fields[a.Name] = new JsonObject { ["type"] = a.Type, ["description"] = a.About };
+        return new JsonObject
+        {
+            ["name"] = name, ["description"] = about,
+            ["inputSchema"] = new JsonObject { ["type"] = "object", ["properties"] = fields, ["required"] = new JsonArray([.. args.Where(a => a.Need).Select(a => (JsonNode)a.Name)]), ["additionalProperties"] = false },
+        };
+    }
+
+    async Task<JsonNode> Call(string name, JsonObject args)
+    {
+        await Task.Delay(30);       // 도구를 부르기 전에 한 말이 화면에 먼저 나오게 한다
+        await one.WaitAsync();
+        try
+        {
+            Stop.ThrowIfCancellationRequested();
+            if (name == "look")
+            {
+                double at = Math.Clamp(Number(args, "seconds"), 0.5, 10);
+                string hold = Text(args, "hold", false);
+                Note("화면 보기", $"{at:0.#}초 뒤" + (hold == "" ? "" : $"  {hold}"));
+                var keys = hold.Split([',', ' '], StringSplitOptions.RemoveEmptyEntries);
+                if (keys.Any(k => !k.All(char.IsLetterOrDigit))) throw new ToolError("hold에는 키 이름만 쓸 수 있어요");
+                byte[] png = await engine.Look(Work, at, keys, Stop);
+                return Result(new JsonObject { ["type"] = "image", ["data"] = Convert.ToBase64String(png), ["mimeType"] = "image/png" }, false);
+            }
+            return Result(Words(await Do(name, args)), false);
+        }
+        catch (ToolError e)
+        {
+            Screen.Line(Screen.Dim("      " + Screen.Fit(e.Message.Split('\n')[0], 150)));
+            return Result(Words(e.Message), true);
+        }
+        catch (OperationCanceledException) { return Result(Words("사용자가 멈췄어요"), true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or FormatException) { return Result(Words("도구를 쓰지 못했어요: " + e.Message), true); }
+        finally { one.Release(); }
+    }
+    static JsonObject Words(string text) => new() { ["type"] = "text", ["text"] = text };
+    static JsonObject Result(JsonNode content, bool bad) => new() { ["content"] = new JsonArray(content), ["isError"] = bad };
+    static void Note(string what, string about = "") => Screen.Line($"  {Screen.Blue("*")} {what}  {Screen.Dim(about)}");
+
+    static string Text(JsonObject args, string name, bool need = true) =>
+        args[name] is JsonValue v && v.TryGetValue(out string? s) ? s : need ? throw new ToolError($"{name}이(가) 필요해요") : "";
+    static double Number(JsonObject args, string name) =>
+        args[name] is JsonValue v && double.TryParse(v.ToString(), System.Globalization.CultureInfo.InvariantCulture, out double n) ? n : throw new ToolError($"{name}에는 숫자가 필요해요");
+
+    async Task<string> Do(string name, JsonObject args)
+    {
+        string path = name is "read_file" or "write_file" or "edit_file" or "delete_file" ? Text(args, "path") : "";
+        switch (name)
+        {
+            case "list_files":
+                return Work.List();
+            case "read_file":
+                Note("읽기", path);
+                return Work.Read(path);
+            case "write_file":
+            case "edit_file":
+                var (before, after) = name == "write_file" ? Work.Write(path, Text(args, "content")) : Work.Edit(path, Text(args, "old_text"), Text(args, "new_text"));
+                if (before == "") Note("새 파일", $"{path}  {after.Count(c => c == '\n')}줄");
+                else
+                {
+                    var lines = Screen.Compare(before.Split('\n'), after.Split('\n'));
+                    Note("고침", $"{path}  +{lines.Count(l => l.Kind == '+')} -{lines.Count(l => l.Kind == '-')}");
+                    Screen.Changes(before, after);
+                }
+                return "썼습니다";
+            case "delete_file":
+                Work.Delete(path);
+                Note("지움", path);
+                return "지웠습니다";
+            case "check":
+                Note("검사");
+                var bad = await engine.Check(Work, Stop);
+                foreach (string b in bad.Take(5)) Screen.Line("      " + Screen.Red(Screen.Fit(b, 150)));
+                return bad.Count == 0 ? "문제 없음" : "문제가 있습니다:\n" + string.Join("\n", bad.Take(40));
+            case "simulate":
+                int seconds = (int)Math.Clamp(Number(args, "seconds"), 1, 30);
+                string input = Text(args, "input", false);
+                Note("모의 실행", $"{seconds}초  {input}");
+                if (Work.Dirty) await engine.Check(Work, Stop);
+                return await engine.Simulate(Work, seconds, input, Stop);
+            default:
+                throw new ToolError("없는 도구예요: " + name);
+        }
+    }
+}
