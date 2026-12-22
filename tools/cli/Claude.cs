@@ -7,34 +7,39 @@ using System.Threading.Channels;
 namespace Snuwfield.Cli;
 
 /// 설치된 Claude Code를 대화 상대로 켜 두고 말을 주고받는다. 로그인이나 API 키는 Claude Code가 알아서 한다.
-sealed class Claude(Engine engine, Tools tools) : IDisposable
+sealed class Claude(Engine engine, Tools tools) : Ai(engine, tools)
 {
-    public string Model = "claude-opus-5-6", Effort = "medium", Session = "";
+    public override string Id => "claude";
+    public override string Name => "Claude";
+    public override string Program => "Claude Code";
+    public override string Page => "https://claude.com/claude-code";
     Process? process;
     Channel<JsonNode> inbox = Channel.CreateUnbounded<JsonNode>();
     readonly StringBuilder trouble = new();
 
-    public static string? Find()
+    public override (string Exe, string[] First)? Find()
     {
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         string? set = Environment.GetEnvironmentVariable("SNUW_CLAUDE");
-        if (!string.IsNullOrEmpty(set)) return File.Exists(set) ? set : null;
-        return Engine.OnPath("claude.exe") ?? new[] { Path.Combine(home, @".local\bin\claude.exe") }.FirstOrDefault(File.Exists) ?? Engine.OnPath("claude.cmd");
+        string? exe = !string.IsNullOrEmpty(set) ? (File.Exists(set) ? set : null)
+            : Engine.OnPath("claude.exe") ?? new[] { Path.Combine(home, @".local\bin\claude.exe") }.FirstOrDefault(File.Exists) ?? Engine.OnPath("claude.cmd");
+        return exe == null ? null : (exe, []);
     }
+    public override Task<List<(string Id, string Name)>> Models() => Task.FromResult<List<(string, string)>>(
+        [("claude-opus-5-6", "Opus 5.6"), ("claude-sonnet-5-6", "Sonnet 5.6"), ("claude-haiku-5-5", "Haiku 5.5"), ("claude-fable-5-2", "Fable 5.2")]);
+    public override string[] LoginArgs => ["auth", "login"];
 
     async Task Start()
     {
-        string exe = Find() ?? throw new InvalidOperationException("Claude Code가 없어요. https://claude.com/claude-code 에서 설치한 뒤 다시 켜 주세요.");
-        string guide = Path.Combine(engine.Work, "guide.md");
-        await File.WriteAllTextAsync(guide, Rules + await engine.Guide());
+        string exe = Need().Exe, guide = await Guide();
         var info = new ProcessStartInfo(exe)
         {
-            WorkingDirectory = engine.Work, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            WorkingDirectory = Engine.Work, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
         };
         // 기본 도구는 모두 끄고 게임 도구만 준다. 사용자의 다른 설정, 확장, 메모도 읽지 않는다
         foreach (string a in new[] { "-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages",
-            "--tools", "", "--allowedTools", "mcp__snuwfield", "--permission-mode", "dontAsk", "--strict-mcp-config", "--mcp-config", tools.Config,
+            "--tools", "", "--allowedTools", "mcp__snuwfield", "--permission-mode", "dontAsk", "--strict-mcp-config", "--mcp-config", Tools.Config,
             "--setting-sources", "", "--disable-slash-commands", "--system-prompt-file", guide, "--model", Model, "--effort", Effort }) info.ArgumentList.Add(a);
         if (Session != "") { info.ArgumentList.Add("--resume"); info.ArgumentList.Add(Session); }
         var p = Process.Start(info)!;
@@ -55,14 +60,13 @@ sealed class Claude(Engine engine, Tools tools) : IDisposable
         });
     }
     /// 모델이나 대화를 바꾸면 다음 말부터 새로 켠다
-    public void Restart()
+    public override void Restart()
     {
         if (process == null) return;
         try { process.Kill(true); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
         process.Dispose();
         process = null;
     }
-    public void Dispose() => Restart();
 
     async Task Send(JsonObject o)
     {
@@ -71,10 +75,11 @@ sealed class Claude(Engine engine, Tools tools) : IDisposable
     }
 
     /// 한 번 말하고 답이 끝날 때까지 화면에 옮긴다. 문제가 있으면 그 글, 없으면 ""
-    public async Task<string> Ask(string text, CancellationToken stop)
+    public override async Task<string> Ask(string text, CancellationToken stop)
     {
         if (process is null or { HasExited: true }) { Restart(); await Start(); }
         bool said = false, stopped = false;
+        Said = "";
         string failure = "";
         try
         {
@@ -106,9 +111,9 @@ sealed class Claude(Engine engine, Tools tools) : IDisposable
                     if (kind == "content_block_delta" && (string?)e["delta"]?["type"] == "text_delta" && (string?)e["delta"]!["text"] is { } t)
                     {
                         if (!said) t = t.TrimStart();
-                        if (t != "") { Screen.Say(t); said = true; }
+                        if (t != "") { Screen.Say(t); Said += t; said = true; }
                     }
-                    if (kind == "content_block_stop" && said) { Screen.EndSay(); said = false; }
+                    if (kind == "content_block_stop" && said) { Screen.EndSay(); Said += "\n"; said = false; }
                 }
                 if (type == "assistant" && (string?)n["error"] is { Length: > 0 } why) failure = why;
                 if (type == "result")
@@ -141,24 +146,4 @@ sealed class Claude(Engine engine, Tools tools) : IDisposable
         }
         return text;
     }
-
-    const string Rules = """
-        당신은 2D 게임 엔진 SNUWFIELD의 터미널 개발 도우미입니다. 사용자와 대화하며 열려 있는 게임 하나를 직접 만들고 고칩니다.
-        게임은 Mika 언어로 쓰고, 오브젝트 하나가 파일 하나입니다. 파일은 주어진 도구로만 읽고 씁니다.
-
-        # 일하는 방법
-        - 고치기 전에 관련된 파일을 읽습니다. 있는 파일은 edit_file로 필요한 곳만 고칩니다.
-        - 고친 뒤에는 check를 부르고, 문제가 나오면 스스로 고친 다음 다시 check를 부릅니다. 문제가 남은 채로 끝내지 않습니다.
-        - 움직임이나 규칙을 바꿨으면 simulate로 정말 그렇게 되는지 확인합니다. 배치나 색처럼 눈으로 봐야 하는 것만 look을 씁니다.
-        - 부탁받은 것만 합니다. 질문이면 파일을 고치지 않고 답합니다. 크게 갈리는 선택이 있을 때만 짧게 하나 묻고, 나머지는 알아서 정합니다.
-        - 새 장면은 scenes/새이름/ 에 오브젝트 파일을 쓰면 생깁니다. 변수는 project.mika에서 더합니다. main.mika는 엔진이 만듭니다.
-        - _scene.mika는 배경색, 그리는 순서, 처음에 나오지 않는 오브젝트(game.add 대신 game.addInactive)를 바꿀 때만 고칩니다.
-        - 확인하지 않은 것을 확인했다고 하지 않습니다.
-
-        # 말하는 방법
-        - 한국어로 짧게, 무엇이 어떻게 달라졌는지 게임을 하는 사람의 눈으로 말합니다. 코드를 답에 다시 붙이지 않습니다.
-        - 터미널이라 표와 제목은 쓰지 않습니다. 이모지도 쓰지 않습니다.
-
-
-        """;
 }

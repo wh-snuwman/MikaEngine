@@ -98,7 +98,7 @@ sealed class Workspace(string folder)
 
     // ---- 되돌리기 ----
     sealed record Step(SortedDictionary<string, string> Before, SortedDictionary<string, string> After);
-    readonly Stack<Step> steps = new();
+    readonly Stack<Step> steps = new(), undone = new();
 
     /// 한 번의 부탁으로 바뀐 것: 경로와 +(새 파일) ~(고침) -(지움)
     public static List<(char Kind, string Path)> Diff(SortedDictionary<string, string> before, SortedDictionary<string, string> after)
@@ -113,27 +113,43 @@ sealed class Workspace(string folder)
     }
     public void Remember(SortedDictionary<string, string> before, SortedDictionary<string, string> after)
     {
-        if (Diff(before, after).Count > 0) steps.Push(new(before, after));
+        if (Diff(before, after).Count == 0) return;
+        steps.Push(new(before, after));
+        undone.Clear();
     }
+    /// 마지막 부탁으로 바뀐 것
+    public (SortedDictionary<string, string> Before, SortedDictionary<string, string> After)? Last => steps.TryPeek(out var s) ? (s.Before, s.After) : null;
     /// 마지막 부탁 하나를 되돌린다. 그 뒤에 사람이 고친 파일은 그대로 두고 이름을 알려 준다
-    public (List<(char Kind, string Path)> Undone, List<string> Kept)? Undo()
+    public (List<(char Kind, string Path)> Done, List<string> Kept)? Undo()
     {
         if (!steps.TryPop(out var step)) return null;
+        undone.Push(step);
+        return Move(step.After, step.Before);
+    }
+    /// 되돌린 것을 다시 한다
+    public (List<(char Kind, string Path)> Done, List<string> Kept)? Redo()
+    {
+        if (!undone.TryPop(out var step)) return null;
+        steps.Push(step);
+        return Move(step.Before, step.After);
+    }
+    (List<(char Kind, string Path)>, List<string>) Move(SortedDictionary<string, string> from, SortedDictionary<string, string> to)
+    {
         var now = Files();
-        var undone = new List<(char, string)>();
+        var done = new List<(char, string)>();
         var kept = new List<string>();
-        foreach (var (kind, path) in Diff(step.Before, step.After))
+        foreach (var (kind, path) in Diff(from, to))
         {
-            if (now.GetValueOrDefault(path) != step.After.GetValueOrDefault(path) && path != "main.mika" && !path.EndsWith("/_scene.mika")) { kept.Add(path); continue; }
+            if (now.GetValueOrDefault(path) != from.GetValueOrDefault(path) && path != "main.mika" && !path.EndsWith("/_scene.mika")) { kept.Add(path); continue; }
             string at = Path.Combine(Folder, path);
-            if (step.Before.TryGetValue(path, out var text))
+            if (to.TryGetValue(path, out var text))
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(at)!);
                 File.WriteAllText(at, text);
             }
             else if (File.Exists(at)) { File.Delete(at); Sweep(at); }
-            undone.Add((kind, path));
+            done.Add((kind, path));
         }
-        return (undone, kept);
+        return (done, kept);
     }
 }

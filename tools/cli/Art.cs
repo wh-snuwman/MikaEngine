@@ -18,14 +18,15 @@ sealed class Art
     readonly double[] ink;      // 0 배경 ~ 1 그림
     readonly byte[] pixels;     // BGRA
 
-    public Art(string path)
+    /// whole이면 배경을 빼지 않고 그림 전체를 쓴다. 게임 화면처럼 배경도 그림인 것
+    public Art(string path, bool whole = false)
     {
         (byte[] all, int w, int h) = Load(path);
         // 네 귀퉁이가 불투명하고 색이 비슷하면 그 색을 배경으로 본다. 투명한 그림은 투명도를 쓴다
         int[] corners = [0, (w - 1) * 4, (h - 1) * w * 4, (h * w - 1) * 4];
         bool solid = corners.All(c => all[c + 3] > 200 && Far(all, c, all[0], all[1], all[2]) < 40);
         var cover = new double[w * h];
-        for (int i = 0; i < cover.Length; i++) cover[i] = all[i * 4 + 3] / 255.0 * (solid ? Math.Min(Far(all, i * 4, all[0], all[1], all[2]) / 120.0, 1) : 1);
+        for (int i = 0; i < cover.Length; i++) cover[i] = whole ? 1 : all[i * 4 + 3] / 255.0 * (solid ? Math.Min(Far(all, i * 4, all[0], all[1], all[2]) / 120.0, 1) : 1);
         // 둘레의 빈 곳은 잘라 낸다
         int x0 = w, x1 = -1, y0 = h, y1 = -1;
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) if (cover[y * w + x] > 0.3) { x0 = Math.Min(x0, x); x1 = Math.Max(x1, x); y0 = Math.Min(y0, y); y1 = Math.Max(y1, y); }
@@ -78,6 +79,13 @@ sealed class Art
             var s = new StringBuilder();
             for (int x = 0; x < columns; x++)
             {
+                if (style == "photo")
+                {
+                    // 한 칸에 위아래 두 점을 색으로 찍는다
+                    var (a, b) = (Mean(x * w, y * h, (x + 1) * w, (y + 0.5) * h).Color, Mean(x * w, (y + 0.5) * h, (x + 1) * w, (y + 1) * h).Color);
+                    s.Append(Screen.Paint($"38;2;{a.R};{a.G};{a.B};48;2;{b.R};{b.G};{b.B}", "▀"));
+                    continue;
+                }
                 double Part(int i, int j, int across, int down) => Mean((x + (double)i / across) * w, (y + (double)j / down) * h, (x + (i + 1.0) / across) * w, (y + (j + 1.0) / down) * h).Ink;
                 var (_, color) = Mean(x * w, y * h, (x + 1) * w, (y + 1) * h);
                 char c;

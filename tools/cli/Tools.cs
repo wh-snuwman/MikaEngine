@@ -7,7 +7,7 @@ using System.Text.Json.Nodes;
 
 namespace Snuwfield.Cli;
 
-/// AI가 쓰는 도구. 이 프로그램 안에서 도는 MCP 서버로 Claude Code에 내준다. 이것 말고는 아무 도구도 주지 않는다.
+/// AI가 쓰는 도구. 이 프로그램 안에서 도는 MCP 서버로 내준다. 이것 말고는 아무 도구도 주지 않는다.
 sealed class Tools : IDisposable
 {
     public Workspace Work;
@@ -15,8 +15,11 @@ sealed class Tools : IDisposable
     readonly Engine engine;
     readonly HttpListener http = new();
     readonly SemaphoreSlim one = new(1);
-    readonly string pass = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
-    public readonly string Config;
+    public readonly string Pass = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+    public readonly string Config, Url;
+    /// 이 주소로 부르면 도구 이름 앞에 game_을 붙인다. Gemini는 자기 도구를 막을 때 이름이 같은 read_file, write_file도 함께 뺀다
+    public const string Marked = "/game";
+    public bool ReadOnly;       // 계획만 세우는 중
 
     public Tools(Engine engine, Workspace work)
     {
@@ -27,9 +30,10 @@ sealed class Tools : IDisposable
         free.Stop();
         http.Prefixes.Add($"http://127.0.0.1:{port}/");
         http.Start();
+        Url = $"http://127.0.0.1:{port}/mcp";
         Config = Path.Combine(engine.Work, $"mcp-{Environment.ProcessId}.json");
         File.WriteAllText(Config, new JsonObject { ["mcpServers"] = new JsonObject { ["snuwfield"] = new JsonObject {
-            ["type"] = "http", ["url"] = $"http://127.0.0.1:{port}/mcp", ["headers"] = new JsonObject { ["Authorization"] = "Bearer " + pass } } } }.ToJsonString());
+            ["type"] = "http", ["url"] = Url, ["headers"] = new JsonObject { ["Authorization"] = "Bearer " + Pass } } } }.ToJsonString());
         _ = Listen();
     }
     public void Dispose()
@@ -52,7 +56,7 @@ sealed class Tools : IDisposable
     {
         try
         {
-            if (c.Request.Headers["Authorization"] != "Bearer " + pass) c.Response.StatusCode = 401;
+            if (c.Request.Headers["Authorization"] != "Bearer " + Pass) c.Response.StatusCode = 401;
             else if (c.Request.HttpMethod != "POST") c.Response.StatusCode = 405;
             else
             {
@@ -62,7 +66,7 @@ sealed class Tools : IDisposable
                 else
                 {
                     var back = new JsonObject { ["jsonrpc"] = "2.0", ["id"] = ask["id"]!.DeepClone() };
-                    if (await Reply((string?)ask["method"], ask["params"]) is { } result) back["result"] = result;
+                    if (await Reply((string?)ask["method"], ask["params"], c.Request.Url!.AbsolutePath.EndsWith(Marked) ? "game_" : "") is { } result) back["result"] = result;
                     else back["error"] = new JsonObject { ["code"] = -32601, ["message"] = "Method not found" };
                     c.Response.ContentType = "application/json";
                     await c.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(back.ToJsonString()));
@@ -72,7 +76,7 @@ sealed class Tools : IDisposable
         }
         catch (Exception e) when (e is IOException or HttpListenerException or JsonException or ObjectDisposedException or InvalidOperationException) { c.Response.Abort(); }
     }
-    async Task<JsonNode?> Reply(string? method, JsonNode? p) => method switch
+    async Task<JsonNode?> Reply(string? method, JsonNode? p, string mark) => method switch
     {
         "initialize" => new JsonObject
         {
@@ -80,11 +84,17 @@ sealed class Tools : IDisposable
             ["serverInfo"] = new JsonObject { ["name"] = "snuwfield", ["version"] = "1.0" },
         },
         "ping" => new JsonObject(),
-        "tools/list" => new JsonObject { ["tools"] = List() },
-        "tools/call" => await Call((string?)p?["name"] ?? "", p?["arguments"] as JsonObject ?? []),
+        "tools/list" => new JsonObject { ["tools"] = List(mark) },
+        "tools/call" => await Call(((string?)p?["name"] ?? "") is { } name && name.StartsWith(mark) ? name[mark.Length..] : "", p?["arguments"] as JsonObject ?? []),
         _ => null,
     };
 
+    static JsonArray List(string mark)
+    {
+        var all = List();
+        foreach (var t in all) t!["name"] = mark + (string?)t["name"];
+        return all;
+    }
     static JsonArray List() =>
     [
         Tool("list_files", "게임의 파일과 줄 수를 보여 준다."),
@@ -132,7 +142,7 @@ sealed class Tools : IDisposable
         }
         catch (ToolError e)
         {
-            Screen.Line("    " + Screen.Dim(e.Message.Split('\n')[0]));
+            Screen.Under(Screen.Dim(e.Message.Split('\n')[0]));
             return Result(Words(e.Message), true);
         }
         catch (OperationCanceledException) { return Result(Words("사용자가 멈췄어요"), true); }
@@ -143,7 +153,7 @@ sealed class Tools : IDisposable
     static JsonObject Result(JsonNode content, bool bad) => new() { ["content"] = new JsonArray(content), ["isError"] = bad };
     static void Note(string what, string about = "")
     {
-        Screen.Line($"{Screen.Accent("■")} {what}  {Screen.Dim(about)}");
+        Screen.Line($"{Screen.Accent("●")} {what}  {Screen.Dim(about)}");
         Screen.Status(what);
     }
 
@@ -155,6 +165,7 @@ sealed class Tools : IDisposable
     async Task<string> Do(string name, JsonObject args)
     {
         string path = name is "read_file" or "write_file" or "edit_file" or "delete_file" ? Text(args, "path") : "";
+        if (ReadOnly && name is ("write_file" or "edit_file" or "delete_file")) throw new ToolError("계획 모드라 파일을 고칠 수 없어요. 무엇을 어떻게 고칠지 말로만 정리하세요");
         switch (name)
         {
             case "list_files":
@@ -180,7 +191,7 @@ sealed class Tools : IDisposable
             case "check":
                 Note("검사");
                 var bad = await engine.Check(Work, Stop);
-                foreach (string b in bad.Take(5)) Screen.Line("    " + Screen.Red(b));
+                foreach (string b in bad.Take(5)) Screen.Under(Screen.Red(b));
                 return bad.Count == 0 ? "문제 없음" : "문제가 있습니다:\n" + string.Join("\n", bad.Take(40));
             case "simulate":
                 int seconds = (int)Math.Clamp(Number(args, "seconds"), 1, 30);

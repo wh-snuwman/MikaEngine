@@ -28,7 +28,7 @@ sealed class Engine
         throw new InvalidOperationException("엔진 폴더를 찾을 수 없어요. SNUWFIELD 폴더 안에 두고 실행해 주세요.");
     }
 
-    static async Task<(int Code, string Text)> Run(string file, string folder, int seconds, CancellationToken stop, Dictionary<string, string>? env, params string[] args)
+    public static async Task<(int Code, string Text)> Run(string file, string folder, int seconds, CancellationToken stop, Dictionary<string, string>? env, params string[] args)
     {
         var info = new ProcessStartInfo(file) { WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
         foreach (string a in args) info.ArgumentList.Add(a);
@@ -166,7 +166,18 @@ sealed class Engine
         File.WriteAllText(playLog, "");
         var info = new ProcessStartInfo(game) { WorkingDirectory = Root, UseShellExecute = false };
         foreach (string a in new[] { "--folder", w.Folder, "--log", playLog }) info.ArgumentList.Add(a);
-        Process.Start(info)?.Dispose();
+        Stop();
+        playing = Process.Start(info);
+    }
+    Process? playing;
+    /// 켜 둔 게임을 끈다. 켜 둔 것이 없으면 false
+    public bool Stop()
+    {
+        bool on = playing is { HasExited: false };
+        if (on) { playing!.Kill(true); playing.WaitForExit(3000); }
+        playing?.Dispose();
+        playing = null;
+        return on;
     }
     /// 사람이 게임을 해 보는 동안 난 문제. 한 번 읽으면 비운다
     public List<string> PlayProblems()
