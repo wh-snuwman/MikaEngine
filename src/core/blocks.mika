@@ -4,7 +4,7 @@
 class Param {
     function init(string kind, string def) {
         // num cond any text near self target key var list prop ease name args color sound scene msg shape image source physics flip word code comment
-        // dict test(참이 될 때를 보는 조건) mulop setop onoff mika(Mika 코드 그대로)
+        // dict test(참이 될 때를 보는 조건) mulop setop onoff mika(Mika 코드 그대로) type(형) ret(결과의 형) sig(매개변수나 넣을 값)
         string this.kind = kind
         string this.def = def
     }
@@ -20,6 +20,7 @@ class Spec {
         int this.bodies = bodies           // 0 없음, 1 안쪽 블록, 2 안쪽 + 아니면
         string this.help = help            // AI와 사람에게 보여 줄 설명
         bool this.hat = op.startsWith("on_") || op in ["def", "member", "m_init", "m_setup", "m_member", "m_func", "m_class", "m_module"]
+        bool this.cap = this.hat && op != "m_class"     // 둥근 머리로 그린다
         bool this.top = this.hat || op in ["m_import", "m_extern"]     // 맨 바깥에만 놓는다
     }
 }
@@ -242,21 +243,22 @@ class Catalog {
         this.add("m_let", c, "", "{0} {1} = {2}", [p("mika", "int"), p("mika", "n"), p("mika", "0")], 0, "아무 형의 변수나 만든다. int, list<int>, dict<string:any>, task<int>, channel<string>, 클래스")
         this.add("m_set", c, "", "{0} {1} {2}", [p("mika", "n"), p("setop", "="), p("mika", "1")], 0, "대입. = += -= *= /=")
         this.add("m_do", c, "", "{0}", [p("mika", "print(\"hello\")")], 0, "함수나 메서드 부르기, await, 식 하나")
-        this.add("m_try", c, "", "시도하기", [], 2, "안에서 던진 오류를 아래의 오류 블록이 받는다. try")
-        this.add("m_catch", c, "", "{0} 오류일 때", [p("mika", "ValueError e")], 1, "시도하기의 아래 칸에 넣는다. error (이름 변수)")
-        this.add("m_default", c, "", "마지막에 항상", [], 1, "시도하기의 아래 칸 맨 끝에 넣는다. 오류가 나든 안 나든 실행한다. default")
-        this.add("m_throw", c, "", "오류 던지기 {0}", [p("mika", "NotFound(\"없어요\")")], 0, "throw")
+        this.add("m_try", "제어", "", "시도하기", [], 1, "안에서 오류가 나면 아래 칸을 실행한다. 아래의 + 로 오류 칸을 늘리고 - 로 없앤다. try, error, default")
+        this.add("m_catch", "제어", "", "{0} 오류가 나면", [p("mika", "DivisionByZeroError e")], 1, "오류 이름과 변수. 내용은 변수.message로 읽는다. error (이름 변수)")
+        this.add("m_default", "제어", "", "그 밖의 오류가 나면", [], 1, "위에서 잡지 못한 오류가 나면 실행한다. default")
+        this.add("m_throw", "제어", "", "오류 던지기 {0}", [p("mika", "NotFound(\"없어요\")")], 0, "throw")
         this.add("m_async", c, "", "따로 실행 {0}", [p("mika", "work()")], 0, "기다리지 않고 함께 돌린다. async")
         this.add("m_parallel", c, "", "다른 코어에서 실행 {0}", [p("mika", "work()")], 0, "무거운 계산을 나눈다. parallel")
         this.add("m_import", c, "", "가져오기 {0}", [p("mika", "import json")], 0, "import 모듈, import a.b as c, from 모듈 import 이름")
         this.add("m_extern", c, "", "외부 함수 {0}", [p("mika", "Beep(int, int) -> int")], 0, "C 함수를 그대로 부른다. extern function")
         this.add("m_init", c, "", "만들어질 때 (init)", [], 1, "아무 형의 필드나 여기서 만든다. 이벤트보다 먼저 실행된다")
         this.add("m_setup", c, "", "이벤트를 등록하기 전 (scripts)", [], 1, "이벤트를 코드로 직접 등록할 때 쓴다")
-        this.add("m_member", c, "", "메서드 {0}", [p("mika", "best(list<int> xs) -> int")], 1, "아무 매개변수와 반환 형이나 쓰는 이 오브젝트의 함수")
-        this.add("m_func", c, "", "모듈 함수 {0}", [p("mika", "first<T>(list<T> xs) -> T")], 1, "클래스 밖의 함수")
-        this.add("m_class", c, "", "클래스 {0}", [p("mika", "Item")], 1, "안에 메서드 정의를 넣는다. 상속은 Sword : Item")
-        this.add("m_field", c, "", "필드 {0}", [p("mika", "int count")], 0, "클래스 안에서 형과 이름만 선언한다. 값은 init에서 넣는다")
-        this.add("m_method", c, "", "메서드 정의 {0}", [p("mika", "init(string name)")], 1, "클래스 안의 함수. init은 만들어질 때 불린다")
+        this.add("m_member", c, "", "메서드 {0} 받는 값 {1} 결과 {2}", [p("mika", "best"), p("sig", "list<int> xs"), p("ret", "int")], 1, "아무 매개변수와 반환 형이나 쓰는 이 오브젝트의 함수")
+        this.add("m_func", c, "", "모듈 함수 {0} 받는 값 {1} 결과 {2}", [p("mika", "first<T>"), p("sig", "list<T> xs"), p("ret", "T")], 1, "클래스 밖의 함수")
+        this.add("m_class", "함수", "", "클래스 {0} 부모 {1}", [p("mika", "Item"), p("type", "")], 1, "값과 기능을 묶은 틀. 아래의 + 로 필드, 생성자, 메서드를 늘린다. 만들고 나면 함수 분류에 새로 만드는 블록이 생긴다")
+        this.add("m_field", c, "", "필드 {0} {1}", [p("type", "int"), p("mika", "count")], 0, "클래스 안에서 형과 이름만 선언한다. 값은 init에서 넣는다")
+        this.add("m_method", c, "", "메서드 {0} 받는 값 {1} 결과 {2}", [p("mika", "show"), p("sig", ""), p("ret", "void")], 1, "클래스 안의 함수. 이름이 init이면 만들어질 때 불린다")
+        this.add("m_new", "함수", "", "새 {0} 을 {1} 로 만들기  넣을 값 {2}", [p("type", "Item"), p("mika", "item"), p("sig", "")], 0, "클래스로 하나를 만들어 변수에 담는다")
         this.add("m_module", c, "", "모듈이 처음 불릴 때", [], 1, "클래스와 함수 밖에 쓴 문장. 오브젝트 파일은 가져와서 쓰기 때문에 실행되지 않는다")
         this.add("code", c, "", "{0}", [p("code", "print(\"hello\")")], 0, "Mika 코드를 그대로 쓴다. 이 블록이 있으면 컴파일해서 실행한다")
         this.add("member", c, "", "{0}", [p("code", "function area() -> float {\n    return this.w * this.h\n}")], 0, "클래스에 넣을 Mika 함수. 값을 돌려주는 함수를 만들 때 쓴다")
@@ -271,7 +273,7 @@ class Catalog {
 }
 
 // 팔레트와 설명서에 내놓지 않는 블록. 예전 파일을 읽을 때만 쓴다
-function retired(string op) -> bool { return op in ["member", "m_module"] }
+function retired(string op) -> bool { return op in ["member", "m_module", "m_catch", "m_default", "m_field", "m_method", "m_new"] }
 
 function propNames() -> list<string> { return ["x", "y", "w", "h", "angle", "dir", "vx", "vy"] }
 function tweenProps() -> list<string> { return ["x", "y", "w", "h", "angle", "alpha", "scale", "dir", "vx", "vy"] }

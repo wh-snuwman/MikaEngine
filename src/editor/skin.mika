@@ -19,8 +19,12 @@ class Form {
         bool this.hat = false
         bool this.joins = true          // 위아래로 이어지는 블록
         int this.bodies = 0
-        float this.midY = 0.0           // "아니면" 줄
+        list<float> this.midY = []      // 가운데 줄("아니면", 오류 칸)들의 자리와 높이
+        list<float> this.midH = []
+        list<bool> this.midOpen = []    // 그 줄 아래에 블록을 담는가
+        bool this.closed = false        // 첫 줄 아래에 블록을 담지 않는다
         float this.footY = 0.0          // 아래 팔
+        float this.footH = FOOT()
     }
 }
 
@@ -41,7 +45,7 @@ void main() {
     gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
 }
 `
-        // u_a = (첫 줄 폭, 첫 줄 높이, 머리, 이어짐)  u_b = (아니면 y, 아니면 높이, 안쪽 수, 아래 팔 y)  u_c = (아래 팔 높이, 배율, 테두리 두께)
+        // u_a = (첫 줄 폭, 첫 줄 높이, 머리, 이어짐)  u_b = (가운데 줄 수, 홈 없음(1 첫 줄 아래, 2 아래 팔), 안쪽 수, 아래 팔 y)  u_mid = 가운데 줄의 (y, 높이, 위의 홈, 아래의 돌기)  u_c = (아래 팔 높이, 배율, 테두리 두께, 아래 팔이 앞줄로 뻗는 길이)
         string fs = `#version 330 core
 in vec2 v_p;
 uniform vec4 u_fill;
@@ -49,6 +53,7 @@ uniform vec4 u_line;
 uniform vec4 u_a;
 uniform vec4 u_b;
 uniform vec4 u_c;
+uniform vec4 u_mid[128];
 out vec4 o;
 float k;
 float box(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
@@ -80,12 +85,16 @@ void main() {
     if (u_b.z > 0.5) {
         bottom = u_b.w + u_c.x;
         d = min(d, box(p - vec2(7.0 * k, bottom * 0.5), vec2(7.0 * k, bottom * 0.5), 4.0 * k));
-        d = min(d, vee(p, in1, u_a.y));
-        if (u_b.z > 1.5) {
-            d = min(d, max(arm(p, 0.0, u_b.x, u_a.x, u_b.y), -vee(p, in1, u_b.x)));
-            d = min(d, vee(p, in1, u_b.x + u_b.y));
+        if (mod(u_b.y, 2.0) < 0.5) { d = min(d, vee(p, in1, u_a.y)); }
+        for (int i = 0; i < int(u_b.x + 0.5); i++) {
+            float bar = arm(p, 0.0, u_mid[i].x, u_a.x, u_mid[i].y);
+            if (u_mid[i].z > 0.5) { bar = max(bar, -vee(p, in1, u_mid[i].x)); }
+            d = min(d, bar);
+            if (u_mid[i].w > 0.5) { d = min(d, vee(p, in1, u_mid[i].x + u_mid[i].y)); }
         }
-        d = min(d, max(arm(p, 0.0, u_b.w, u_a.x, u_c.x), -vee(p, in1, u_b.w)));
+        float foot = arm(p, 0.0, u_b.w - u_c.w, u_a.x, u_c.x + u_c.w);
+        if (u_b.y < 1.5) { foot = max(foot, -vee(p, in1, u_b.w)); }
+        d = min(d, foot);
     }
     if (u_a.w > 0.5) {
         if (u_a.z < 0.5) { d = max(d, -vee(p, nx, 0.0)); }
@@ -113,12 +122,21 @@ void main() {
     }
     function draw(Form f, float x, float y, Color fill, Color line, float width, float alpha) -> void {
         float s = this.g.scale
-        float h = (f.bodies > 0 ? f.footY + FOOT() : (f.hat ? 36.0 : f.h)) + TIP()
+        float h = (f.bodies > 0 ? f.footY + f.footH : (f.hat ? 36.0 : f.h)) + TIP()
         int id = this.shader
         graphics.setUniform4f(id, "u_box", (x + f.w / 2.0) * s, (y + h / 2.0) * s, f.w * s / 2.0, h * s / 2.0)
         graphics.setUniform4f(id, "u_a", f.w * s, f.h * s, f.hat ? 1.0 : 0.0, f.joins ? 1.0 : 0.0)
-        graphics.setUniform4f(id, "u_b", f.midY * s, ELSE() * s, float(f.bodies), f.footY * s)
-        graphics.setUniform4f(id, "u_c", FOOT() * s, s, width * s, 0.0)
+        int mids = minInt(f.midY.len(), 128)
+        bool holding = !f.closed
+        // 담는 자리가 없는 줄은 앞줄과 한 덩어리로 그린다
+        float from_ = 0.0
+        for i in (0..mids - 1) {
+            if (holding) { from_ = f.midY[i] }
+            graphics.setUniform4f(id, "u_mid[${i}]", from_ * s, (f.midY[i] + f.midH[i] - from_) * s, holding ? 1.0 : 0.0, f.midOpen[i] ? 1.0 : 0.0)
+            holding = f.midOpen[i]
+        }
+        graphics.setUniform4f(id, "u_b", float(mids), (f.closed ? 1.0 : 0.0) + (holding ? 0.0 : 2.0), float(f.bodies), f.footY * s)
+        graphics.setUniform4f(id, "u_c", f.footH * s, s, width * s, holding ? 0.0 : (f.footY - from_) * s)
         graphics.setUniform4f(id, "u_fill", fill.r, fill.g, fill.b, fill.a * alpha)
         graphics.setUniform4f(id, "u_line", line.r, line.g, line.b, line.a * alpha)
         graphics.drawRectWithShader(id, 0.0, 0.0, 1.0, 1.0)

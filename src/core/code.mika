@@ -187,12 +187,25 @@ class Writer {
         if (op == "m_let") {
             this.line(tab, "${a[0]} ${a[1]} = ${a[2]}")
             if (expr.isIdent(a[1])) { this.scope.push(a[1], model.typeKind(a[0])) }
+        } else if (op == "m_new") {
+            this.line(tab, "${a[0]} ${a[1]} = ${a[0]}(${a[2]})")
+            if (expr.isIdent(a[1])) { this.scope.push(a[1], "?") }
+        } else if (op == "m_field") {
+            this.line(tab, "${a[0]} ${a[1]}")
         } else if (op == "m_set") {
             this.line(tab, "${a[0]} ${a[1]} ${a[2]}")
         } else if (op == "m_try") {
             this.line(tab, "try {")
             this.body(b.body, tab + 1, ticks)
+            // default는 하나뿐이고 맨 뒤에 온다
+            list<Block> arms = b.other.filter(function(Block c) -> bool { return c.op == "m_catch" })
             for c in b.other {
+                if (c.op == "m_default") {
+                    arms.push(c)
+                    break
+                }
+            }
+            for c in arms {
                 if (c.op == "m_catch" || c.op == "m_default") {
                     this.line(tab, c.op == "m_catch" ? "} error (${c.args[0]}) {" : "} default {")
                     this.body(c.body, tab + 1, ticks)
@@ -208,8 +221,8 @@ class Writer {
     }
     // 아무 매개변수나 받는 함수. 반복은 적힌 대로 돈다
     function routine(Block b, int tab) -> void {
-        this.line(tab, "function ${b.args[0]} {")
-        this.ret = b.op == "m_member" ? retOf(b.args[0]) : "-"
+        this.line(tab, "function ${b.args[0]}(${b.args[1]})${b.args[2] == "" ? "" : " -> " + b.args[2]} {")
+        this.ret = b.op == "m_member" ? (b.args[2] == "void" ? "" : b.args[2]) : "-"
         this.body(b.body, tab + 1, false)
         this.ret = ""
         this.line(tab, "}")
@@ -220,7 +233,7 @@ class Writer {
         if (b.op == "m_func") {
             this.routine(b, 0)
         } else if (b.op == "m_class") {
-            this.line(0, "class ${b.args[0]} {")
+            this.line(0, "class ${b.args[0]}${b.args[1] == "" ? "" : " : " + b.args[1]} {")
             for m in b.body {
                 if (m.op == "m_method") { this.routine(m, 1) } else { this.stmt(m, 1, false) }
             }
@@ -377,16 +390,6 @@ class Writer {
     }
 }
 
-// "이름(매개변수) -> 형" 에서 형. void이거나 적지 않았으면 ""
-function retOf(string sig) -> string {
-    int open = sig.indexOf("(")
-    int end = open < 0 ? -1 : expr.pairEnd(sig, open)
-    if (end < 0) { return "" }
-    string rest = sig[end:].trim()
-    if (!rest.startsWith("->")) { return "" }
-    string ret = rest[2:].trim()
-    return ret == "void" ? "" : ret
-}
 // 파일에 적는 자리마다 나눈다: 가져오기, init, 이벤트, 함수, 클래스 밖. 설명은 바로 뒤의 블록을 따라간다
 function zones(Obj o) -> list<list<Block>> {
     list<list<Block>> out = []
@@ -1032,6 +1035,12 @@ class Parser {
         if (typed) {
             b.args = [this.source(p, name), this.source(name, i), value]
             if (expr.isIdent(b.args[1])) { this.scope.push(b.args[1], this.foreign > 0 ? "?" : model.typeKind(b.args[0])) }
+            // Item it = Item(...) 는 클래스로 새로 만드는 문장이다
+            string made = b.args[0]
+            if (made[0] >= "A" && made[0] <= "Z" && value.startsWith(made + "(") && expr.pairEnd(value, made.len()) == value.len()) {
+                b.op = "m_new"
+                b.args[2] = value[made.len() + 1:value.len() - 1]
+            }
         } else {
             b.args = [this.source(p, i), this.toks[i].text, value]
         }
@@ -1446,13 +1455,14 @@ class Parser {
         while (!this.is_(k, "(") && this.toks[k].kind in ["name", "op"]) { k += 1 }
         int open = this.is_(k, "(") ? this.close(k) : -1
         if (open < 0) { return error("함수가 아니에요") }
+        int shut = open
         while (!this.is_(open, "{") && this.toks[open].kind != "nl") { open += 1 }
         if (!this.is_(open, "{")) { return error("함수가 아니에요") }
         Block b = Block(op)
-        b.args = [this.source(start + 1, open)]
+        b.args = [this.source(start + 1, k), this.source(k + 1, shut), this.is_(shut + 1, "->") ? this.source(shut + 2, open) : ""]
         this.pos = open + 1
         this.enter(op == "m_member" ? 1 : 2)
-        if (op == "m_member") { this.ret = retOf(b.args[0]) }
+        if (op == "m_member") { this.ret = b.args[2] == "void" ? "" : b.args[2] }
         var got = this.blockList()
         this.leave()
         b.body = got else return
@@ -1482,7 +1492,9 @@ class Parser {
         while (!this.is_(open, "{") && open < end) { open += 1 }
         if (word == "class" && open < end) {
             Block b = Block("m_class")
-            b.args = [this.source(start + 1, open)]
+            int colon = start
+            while (colon < open && !this.is_(colon, ":")) { colon += 1 }
+            b.args = [this.source(start + 1, colon), this.source(colon + 1, open)]
             this.pos = open + 1
             while (true) {
                 this.skipLines()
@@ -1493,7 +1505,11 @@ class Parser {
                 }
                 if (!this.is_(this.pos, "function")) {
                     int stop = this.stmtEnd(this.pos)
-                    Block f = this.verbatim("m_field", this.pos, stop) else return
+                    if (stop < this.pos + 2 || this.toks[stop - 1].kind != "name") {
+                        this.fail("클래스 안에는 '형 이름' 필드와 메서드만 쓸 수 있어요") else return
+                    }
+                    Block f = Block("m_field")
+                    f.args = [this.source(this.pos, stop - 1), this.source(stop - 1, stop)]
                     this.mark(f, this.pos)
                     this.pos = stop
                     b.body.push(f)

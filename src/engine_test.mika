@@ -214,6 +214,18 @@ run(w, 5)
 string waity = "\n    function slow() -> float {\n        this.wait(1)\n        return 1\n    }\n"
 r = code.readObj(objText("            this.hide()", waity), types, cat)
 t.same("기다리는 값 함수는 메서드 블록", r.problem == "" ? ops(r.o.scripts) : r.problem, "on_start(hide) m_member(wait give)")
+// 클래스: 이름, 부모, 필드, 생성자, 메서드가 칸으로 나뉘고 새로 만들기는 제 블록이 된다
+string classy = "\n\nclass Box<T> {\n    T value\n    dict<string:int> marks\n    function init(T v) {\n        this.value = v\n    }\n    function get() -> T {\n        return this.value\n    }\n}\n\nclass Sword : Item {\n}\n"
+r = code.readObj(objText("            Box<int> b = Box<int>(4 + 1)\n            var c = Box<int>(2)\n            Item it = Sword()", "") + classy, types, cat)
+t.same("클래스 블록", r.problem == "" ? ops(r.o.scripts) : r.problem, "on_start(m_new m_let m_let) m_class(m_field m_field m_method(m_set) m_method(give)) m_class")
+function argsOf(model.Block b) -> string { return "|".join(b.args) }
+if (r.problem == "") {
+    model.Block box = r.o.scripts[1]
+    t.same("클래스 칸", argsOf(box) + " " + argsOf(box.body[0]) + " " + argsOf(box.body[1]) + " " + argsOf(box.body[2]) + " " + argsOf(box.body[3]) + " " + argsOf(r.o.scripts[2]) + " " + argsOf(r.o.scripts[0].body[0]), "Box<T>| T|value dict<string:int>|marks init|T v| get||T Sword|Item Box<int>|b|4 + 1")
+    r.o.source = ""
+    string back = code.objCode(empty, r.o, cat)
+    t.ok("클래스 다시 쓰기 ${back}", "class Box<T> {\n    T value\n    dict<string:int> marks\n    function init(T v) {" in back && "    function get() -> T {" in back && "class Sword : Item {" in back && "Box<int> b = Box<int>(4 + 1)" in back)
+}
 // 이름과 매개변수를 바꾸면 식 안의 호출도 따라간다
 function called(string kind, string v) -> string {
     model.Block b = model.Block(kind == "text" ? "set_text" : "set_var")

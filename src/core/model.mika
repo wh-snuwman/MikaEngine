@@ -651,7 +651,7 @@ function renameIn(list<Block> bs, Catalog cat, string from_, string to) -> void 
     Names names = Names()
     eachArg(bs, cat, function(string kind, string v) -> string {
         if (kind in ["near", "self", "target"]) { return v == from_ ? to : v }
-        if (kind == "mika" || kind == "code") { return expr.renameRaw(v, from_, to, false) }
+        if (kind in ["mika", "sig", "code"]) { return expr.renameRaw(v, from_, to, false) }
         if ((isExprKind(kind) || kind == "text" || kind == "args") && from_ in v) { return renameText(kind, v, from_, to, false, names) }
         return v
     })
@@ -660,7 +660,7 @@ function renameVarIn(Obj o, Catalog cat, string from_, string to) -> void {
     Names names = Names()
     eachArg(o.scripts, cat, function(string kind, string v) -> string {
         if (kind == "var") { return v == from_ ? to : v }
-        if (kind == "mika" || kind == "code") { return expr.renameRaw(v, from_, to, true) }
+        if (kind in ["mika", "sig", "code"]) { return expr.renameRaw(v, from_, to, true) }
         if ((isExprKind(kind) || kind == "text" || kind == "args") && from_ in v) { return renameText(kind, v, from_, to, true, names) }
         return v
     })
@@ -671,7 +671,7 @@ function renameLocal(list<Block> bs, Catalog cat, string from_, string to) -> vo
     Names names = Names()
     eachArg(bs, cat, function(string kind, string v) -> string {
         if (kind == "var") { return v == from_ ? to : v }
-        if (kind in ["mika", "code"] || "mika(" in v) { return expr.renameWord(v, from_, to) }
+        if (kind in ["mika", "sig", "code"] || "mika(" in v) { return expr.renameWord(v, from_, to) }
         if ((isExprKind(kind) || kind == "text" || kind == "args") && from_ in v) { return renameText(kind, v, from_, to, true, names) }
         return v
     })
@@ -996,6 +996,8 @@ class Checker {
             if (!(v in ["=", "+=", "-=", "*=", "/="])) { this.bad("대입 기호가 아니에요: ${v}") }
         } else if (kind == "onoff") {
             if (!(v in ["true", "false"])) { this.bad("true 나 false를 골라 주세요: ${v}") }
+        } else if (kind in ["type", "ret", "sig"]) {
+            if (!expr.balanced(v)) { this.bad("괄호나 따옴표의 짝이 맞지 않아요: ${v}") }
         } else if (kind == "mika") {
             if (v.trim() == "") { this.bad("Mika 코드 칸이 비어 있어요") }
             if (!expr.balanced(v)) { this.bad("괄호나 따옴표의 짝이 맞지 않아요: ${v}") }
@@ -1095,6 +1097,7 @@ class Checker {
                 string kind = s.params[i].kind
                 // 반복은 사전의 이름도 하나씩 꺼낼 수 있다
                 if (b.op == "for_each" && kind == "list" && this.typed(b.args[i], "any") in ["dict", "dicts"]) { continue }
+                if (kind == "type" && b.args[i] == "" && b.op != "m_class") { this.bad("형을 골라 주세요") }
                 this.checkArg(kind, b.args[i])
             }
             this.free = false
