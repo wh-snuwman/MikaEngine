@@ -1,0 +1,24 @@
+// 윈도우 제목 표시줄을 편집기 색으로 칠한다. 색 바꾸기는 윈도우 11부터 되고, 그 전에는 어두운 표시줄까지만 된다.
+// dwmapi를 써서 build.ps1이 링크 옵션을 더한다.
+extern function DwmSetWindowAttribute(int, int, string, int) -> int
+
+import editor.ime
+from core.gfx import hexValue
+
+// "#rrggbb"를 윈도우가 쓰는 순서(파랑 초록 빨강)의 수로
+function colorRef(string hex) -> int {
+    int r = hexValue(hex[1]) * 16 + hexValue(hex[2])
+    int g = hexValue(hex[3]) * 16 + hexValue(hex[4])
+    int b = hexValue(hex[5]) * 16 + hexValue(hex[6])
+    return b * 65536 + g * 256 + r
+}
+function attribute(int window, int kind, int value) -> void {
+    DwmSetWindowAttribute(window, kind, ime.intBox(value), 4)
+}
+function paint(int window, string back, string ink, string border) -> void {
+    if (window == 0) { return }
+    attribute(window, 20, 1)                    // 어두운 모드: 최소화·닫기 단추가 밝은 색이 된다
+    attribute(window, 35, colorRef(back))
+    attribute(window, 36, colorRef(ink))
+    attribute(window, 34, colorRef(border))
+}

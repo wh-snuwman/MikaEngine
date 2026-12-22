@@ -1,0 +1,57 @@
+import MikaEngine
+from project import Vars
+
+class Enemy : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("적", "circle")
+        Vars this.vars = vars
+        this.place(100, 50, 40, 40)
+        this.setColor("#fa5252")
+        this.tag = "bad"
+        float this.kind = 0
+    }
+
+    function label() -> string {
+        return "${this.text(this.kind)}"
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            for n1 in (1..3) {
+                this.clone("self")
+                this.wait(0.3)
+                this.kind += 1
+                this.tick()
+            }
+            this.dir = 30
+            while (true) {
+                this.move(4)
+                this.angle += 5
+                this.bounceOff("edge")
+                this.bounceOff("벽")
+                this.tick()
+            }
+        })
+
+        this.onClone(function() -> void {
+            this.x = this.random(-200, 200)
+            this.y = this.random(0, 100)
+            this.setScale(60)
+            this.tween("alpha", 30, 1, "inout")
+            for n1 in (1..80) {
+                this.follow("주인공", 1.5)
+                this.lookAt("주인공")
+                if (this.touching("주인공")) {
+                    this.vars.score += 1
+                }
+                this.tick()
+            }
+            this.destroy()
+        })
+
+        this.onMessage("맞음", function() -> void {
+            this.addScale(-5)
+            this.setAlpha(50)
+        })
+    }
+}

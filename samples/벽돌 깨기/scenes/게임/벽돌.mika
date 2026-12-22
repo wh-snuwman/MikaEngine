@@ -1,0 +1,81 @@
+import MikaEngine
+from project import Vars
+
+class Brick : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("벽돌", "rect")
+        Vars this.vars = vars
+        this.place(-400, 210, 88, 26)
+        this.setColor("#f03e3e")
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.hide()
+            this.vars.nameunBrick = 45
+            for n1 in (1..1) {
+                this.setColor("#f03e3e")
+                this.goTo(-384, 200)
+                for n2 in (1..9) {
+                    this.clone("self")
+                    this.moveX(96)
+                    this.tick()
+                }
+                this.tick()
+            }
+            for n1 in (1..1) {
+                this.setColor("#f76707")
+                this.goTo(-384, 166)
+                for n2 in (1..9) {
+                    this.clone("self")
+                    this.moveX(96)
+                    this.tick()
+                }
+                this.tick()
+            }
+            for n1 in (1..1) {
+                this.setColor("#fab005")
+                this.goTo(-384, 132)
+                for n2 in (1..9) {
+                    this.clone("self")
+                    this.moveX(96)
+                    this.tick()
+                }
+                this.tick()
+            }
+            for n1 in (1..1) {
+                this.setColor("#37b24d")
+                this.goTo(-384, 98)
+                for n2 in (1..9) {
+                    this.clone("self")
+                    this.moveX(96)
+                    this.tick()
+                }
+                this.tick()
+            }
+            for n1 in (1..1) {
+                this.setColor("#1c7ed6")
+                this.goTo(-384, 64)
+                for n2 in (1..9) {
+                    this.clone("self")
+                    this.moveX(96)
+                    this.tick()
+                }
+                this.tick()
+            }
+        })
+
+        this.onTouch("공", function() -> void {
+            this.hide()
+            this.vars.nameunBrick -= 1
+            this.playSound("coin")
+            this.particles("#ffe066", 10)
+            if (this.vars.nameunBrick <= 0) {
+                this.playSound("win")
+                this.endGame("모두 깼어요!")
+            }
+            this.wait(0.1)
+            this.destroy()
+        })
+    }
+}

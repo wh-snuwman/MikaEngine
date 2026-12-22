@@ -1,0 +1,49 @@
+import MikaEngine
+from project import Vars
+
+class Star : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("별", "star")
+        Vars this.vars = vars
+        this.place(0, 330, 44, 44)
+        this.setColor("#ffd43b")
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.hide()
+            this.vars.score = 0
+            this.vars.lives = 3
+            while (true) {
+                this.clone("self")
+                this.wait(this.max(0.25, 1 - this.vars.score * 0.02))
+                this.tick()
+            }
+        })
+
+        this.onClone(function() -> void {
+            this.goTo(this.random(-440, 440), 300)
+            this.vy = 0 - 3 - this.vars.score * 0.08
+            while (true) {
+                this.angle += 3
+                if (this.y < -300) {
+                    this.vars.lives -= 1
+                    this.playSound("hit")
+                    this.cameraShake(8)
+                    if (this.vars.lives <= 0) {
+                        this.endGame("끝! 점수 ${this.text(this.vars.score)}")
+                    }
+                    this.destroy()
+                }
+                this.tick()
+            }
+        })
+
+        this.onTouch("바구니", function() -> void {
+            this.vars.score += 1
+            this.playSound("coin")
+            this.particles("#ffd43b", 12)
+            this.destroy()
+        })
+    }
+}

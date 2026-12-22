@@ -1,0 +1,76 @@
+# 블록 칸 고치기, 바깥에서 고친 파일, 고급 블록, exe 빌드. 예제 "점프 게임"에서 시작한다
+wait 10
+pick 몬스터
+wait 3
+# 칸에 식 쓰기
+tap arg:move_x:0
+expect popup arg
+wait 2
+tap chip:score
+wait 2
+shot 9_expr
+tap chip:+
+type 3
+key 257
+wait 2
+expect popup
+expect synced yes
+expect args score + 3
+# 오른쪽 단추 메뉴
+rtap block:on_start
+expect popup block
+tap menu:삭제
+wait 2
+expect scripts 1
+# 고르기 메뉴
+pick 별
+wait 3
+tap arg:on_touch:0
+expect popup arg
+wait 2
+shot 10_choice
+key 256
+expect popup
+# 블록 찾기
+tap field:find
+type 목록
+wait 3
+shot 11_find
+key 256
+# Ctrl을 누르고 끌면 하나만 떼어진다. 목록에 버리면 지워진다
+cmove block:particles cat:이벤트
+wait 3
+expect ops on_touch,add_var,sound,delete
+wait 90
+expect saved yes
+# 바깥에서 고친 파일이 들어온다
+edit "coin" "jump"
+wait 90
+expect blocks on_touch(add_var[score,1]sound[jump]delete[])
+ctrl 90
+wait 90
+expect blocks on_touch(add_var[score,1]sound[coin]delete[])
+expect saved yes
+# 문제 탭
+tap dock:문제
+wait 2
+expect problems 0
+# exe 만들기
+export
+until building no
+wait 3
+expect exported yes
+# 크게 보기
+tap 크게 보기
+wait 20
+shot 12_big
+key 256
+key 256
+expect playing no
+tap 코드
+wait 3
+shot 13_code
+tap 블록
+wait 3
+shot 14_blocks
+expect problems 0

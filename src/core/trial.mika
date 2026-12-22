@@ -1,0 +1,32 @@
+// 시험용: 창 없이 게임을 돌리고 상태를 찍는다. 키와 마우스도 정해진 대로 넣는다.
+// 즉시 실행기와 컴파일된 게임이 같은 결과를 내는지 이것으로 비교한다.
+import core.world
+from core.world import World
+
+function stateOf(World w, int i) -> string {
+    string s = "${i} ${w.sceneName} ${w.ended} ${w.background} ${world.numText(w.camX)} ${world.numText(w.zoom)}"
+    for a in w.actors {
+        s += "|${a.id} ${a.name} ${world.numText(a.x)} ${world.numText(a.y)} ${world.numText(a.w)} ${world.numText(a.angle)} ${world.numText(a.vx)} ${world.numText(a.alpha)} ${a.visible} ${a.shape} ${w.captionOf(a)} ${a.bubble}"
+    }
+    return s
+}
+function play(World w, int ticks) -> void {
+    w.seed = 7
+    w.start("")
+    for i in (1..ticks) {
+        w.input.held["right"] = i % 200 > 20 && i % 200 < 120
+        w.input.held["left"] = i % 200 > 140
+        w.input.mouseX = float(i % 300) - 150.0
+        w.input.mouseY = 0.0
+        w.input.down = i % 60 < 5
+        if (i % 60 == 0) { w.input.clicked = true }
+        if (i % 45 == 10) { w.input.pressed.push("space") }
+        if (i % 45 == 14) { w.input.released.push("space") }
+        w.tick()
+        for line in w.printed { print(line) }
+        w.printed.clear()
+        print(stateOf(w, i))
+    }
+    w.stopAll()
+    for line in w.log { print(line) }
+}

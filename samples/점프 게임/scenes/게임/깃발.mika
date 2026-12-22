@@ -1,0 +1,22 @@
+import MikaEngine
+from project import Vars
+
+class Flag : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("깃발", "flag")
+        Vars this.vars = vars
+        this.place(800, 190, 60, 72)
+        this.setColor("#e03131")
+    }
+
+    function scripts() -> void {
+        this.onTouch("플레이어", function() -> void {
+            if (this.vars.score >= 5) {
+                this.playSound("win")
+                this.endGame("성공! 별을 모두 모았어요")
+            } else {
+                this.say("별이 ${this.text(5 - this.vars.score)}개 남았어요", 2)
+            }
+        })
+    }
+}

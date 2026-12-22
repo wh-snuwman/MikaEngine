@@ -1,0 +1,363 @@
+// 편집기를 사람처럼 눌러 보는 자동 시험. 한 줄에 명령 하나.
+//   tap 이름 | rtap 이름 | move 이름 이름 (화면 요소의 이름으로 누르고 끈다. 이름의 공백은 _ 로 쓴다)
+//   code 줄 글 (그 줄을 바꿔 쓴다) | click x y | right x y | drag x1 y1 x2 y2 | type 글 | key 코드 | ctrl 코드 | hold 키이름 | release
+//   bring 파일 (불러오기) | exportto 파일 (내보내기)
+//   wait 프레임 | wheel x y 양 | shot 이름 | pick 오브젝트 | play | stop | expect 항목 값
+import core.model
+from editor.editor import Editor
+import core.store
+import core.blocks
+import core.code
+import core.gfx
+import editor.settings
+
+class Script {
+    function init(string path) {
+        list<string> this.lines = []
+        if (path != "") {
+            this.lines = file.lines(path) else []
+        }
+        int this.at = 0
+        int this.wait = 10
+        int this.phase = 0
+        bool this.carry = false
+        bool this.failed = false
+        float this.since = 0.0
+        string trace = os.env("MIKA_TRACE") else ""
+        bool this.trace = trace == "1"
+    }
+    function check(string what, string got, string want) -> void {
+        if (got == want) {
+            print("확인:", what, got)
+        } else {
+            this.failed = true
+            print("실패:", what, "나온 값 [${got}]", "바란 값 [${want}]")
+        }
+    }
+    function opsOf(list<model.Block> bs) -> list<string> {
+        list<string> out = []
+        list<model.Block> all = []
+        code.flat(bs, all)
+        for b in all { out.push(b.op) }
+        return out
+    }
+    function value(Editor e, string what) -> string {
+        if (what == "picked") { return e.picked }
+        if (what == "group") { return e.obj().group }
+        if (what == "groups") { return ",".join(model.groupNames(e.scene())) }
+        if (what == "chosen") { return ",".join(e.chosen()) }
+        if (what == "seat") { return "${e.obj().active ? "활성" : "비활성"},${e.obj().hidden ? "숨김" : "보임"},${e.obj().locked ? "잠금" : "풀림"}" }
+        if (what == "front") {
+            list<string> out = []
+            for i in (1..5) { out.push(e.scene().objects[0 - i].name) }
+            return ",".join(out)
+        }
+        if (what == "drawn") {
+            int n = 0
+            for a in e.preview.actors {
+                if (a.visible) { n += 1 }
+            }
+            return string(n)
+        }
+        if (what == "actors") { return string(e.world.actors.len()) }
+        if (what == "spots") { return model.spotsOf(e.obj()) }
+        if (what == "placed") { return string(model.spotsOf(e.obj()).split(",").len() - 1) }
+        if (what == "inside") {
+            for b in e.obj().scripts {
+                if (b.placed && (b.px < 4.0 || b.py < 4.0)) { return "no" }
+            }
+            return "yes"
+        }
+        if (what == "side") { return e.canvas.side > 0.0 ? "yes" : "no" }
+        if (what == "carried") { return string(e.canvas.drag.len()) }
+        if (what == "objects") { return string(e.scene().objects.len()) }
+        if (what == "scripts") { return e.obj() == null ? "0" : string(e.obj().scripts.len()) }
+        if (what == "blocks") {
+            string s = ""
+            for h in e.obj().scripts {
+                s += h.op + "("
+                if (h.args.len() > 0 && h.op == "comment") { s += h.args[0] }
+                for b in h.body { s += b.op + "[" + ",".join(b.args) + "]" }
+                s += ")"
+            }
+            return s
+        }
+        if (what == "pos") { return "${model.numValue(e.obj().x)},${model.numValue(e.obj().y)}" }
+        if (what == "size") { return "${model.numValue(e.obj().w)},${model.numValue(e.obj().h)}" }
+        if (what == "playing") { return e.running() ? "yes" : "no" }
+        if (what == "child") { return e.childWindow() != 0 ? "yes" : "no" }
+        if (what == "args") {
+            var at = e.canvas.locate(e.canvas.selected)
+            return at == null ? "" : ",".join(at.parent[at.index].args)
+        }
+        if (what == "native") { return e.runDone != "" ? "yes" : "no" }
+        if (what == "building") { return e.buildDone != "" ? "yes" : "no" }
+        if (what == "broken") { return string(e.obj().brokenLine) }
+        if (what == "problems") { return string(e.problems.len()) }
+        if (what == "console") { return e.console.len() == 0 ? "" : e.console[-1].text }
+        if (what == "file") { return ("/scenes/" + e.scene().name + "/" + e.obj().name + ".mika") in "/" + "/".join(e.disk.keys()) ? "yes" : "no" }
+        if (what == "synced") { return e.code.text() == code.objCode(e.p, e.obj(), e.cat) ? "yes" : "no" }
+        if (what == "marked") { return e.code.markFrom > 0 ? e.code.lines[e.code.markFrom - 1].trim() : "" }
+        if (what == "ghost") { return e.code.ghostText }
+        if (what == "buffer") { return e.ui.buffer }
+        if (what == "text") { return e.obj().text }
+        if (what == "line") { return e.code.lines[e.code.row].trim() }
+        if (what == "fields") { return ",".join(e.obj().fieldNames) }
+        if (what == "inner") { return ",".join(this.opsOf(e.obj().scripts)[2:]) }
+        if (what == "count") { return string(this.opsOf(e.obj().scripts).len() - ",".join(this.opsOf(e.obj().scripts)).split("loose").len() + 1) }
+        if (what == "ops") { return ",".join(this.opsOf(e.obj().scripts)) }
+        if (what == "selected") {
+            var at = e.canvas.locate(e.canvas.selected)
+            return at == null ? "" : at.parent[at.index].op
+        }
+        if (what == "moved") {
+            for a in e.world.group(e.picked) { return fabs(a.x - e.obj().x) > 20.0 ? "yes" : "no" }
+            return "none"
+        }
+        if (what.startsWith("set:")) { return e.set.text(what[4:]) }
+        if (what.startsWith("kept:")) { return settings.Settings("settings.json").text(what[5:]) }
+        if (what == "bg") { return e.t.bg }
+        if (what == "zoom") { return string(int(e.g.zoom * 100.0 + 0.5)) }
+        if (what == "unsaved") { return e.unsaved ? "yes" : "no" }
+        if (what == "undos") { return string(e.undos.len()) }
+        if (what == "screen") { return "${e.p.width}x${e.p.height}" }
+        if (what == "status") { return e.status }
+        if (what == "image") { return e.obj().image }
+        if (what == "pictures") { return string((file.list(e.folder + "/images") else []).len()) }
+        if (what == "folder") { return e.folder }
+        if (what == "scene") { return e.scene().name }
+        if (what == "vars") { return ",".join(e.p.varNames) }
+        if (what == "popup") { return e.popup }
+        if (what == "log") { return string(e.problems.len()) }
+        if (what == "name") { return e.p.name }
+        if (what == "exported") { return file.exists("export/${e.p.name}/${e.p.name}.exe") ? "yes" : "no" }
+        if (what == "job") { return e.job == null ? "none" : "busy" }
+        if (what == "last") { return e.history.len() == 0 ? "" : e.history[-1].who }
+        if (what == "saved") {
+            var p = store.loadFolder(e.folder, e.cat)
+            if (p is error) { return p.message }
+store.Files want = store.filesOf(e.p, e.cat)
+            for path in want.paths {
+                string text = file.read(e.folder + "/" + path) else ""
+                if (text.replace("\r", "") != want.text[path]) { return "파일이 달라요: " + path }
+            }
+            return store.filesOf(p, e.cat).paths.len() == want.paths.len() ? "yes" : "파일 수가 달라요"
+        }
+        return "?"
+    }
+    // 화면 요소 가운데. 없으면 null
+    function spot(Editor e, string name) -> gfx.Rect {
+        name = name.replace("_", " ")
+        for key in e.ui.spots {
+            if (key.replace("_", " ") == name) { return e.ui.spots[key] }
+        }
+        return null
+    }
+    function step(Editor e) -> void {
+        var u = e.ui
+        u.fake = true
+        if (this.wait > 0) {
+            this.wait -= 1
+            return
+        }
+        if (this.at >= this.lines.len()) {
+            e.quit = true
+            return
+        }
+        string line = this.lines[this.at].trim()
+        list<string> w = line.split()
+        if (w.len() == 0 || line.startsWith("#")) {
+            this.at += 1
+            return
+        }
+        string op = w[0]
+        this.wait = 1
+        // MIKA_TRACE=1이면 지금 하는 명령을 남긴다. 멈추거나 죽은 곳을 찾을 때 쓴다
+        if (this.trace && this.phase == 0) { file.write(".mika/at.txt", "${this.at + 1} ${line}") else false }
+        // ctap, cmove는 Ctrl을 누른 채, carry는 끌기만 하고 놓지 않는다(drop으로 놓는다)
+        if (op == "ctap" || op == "cmove") {
+            u.fakeCtrl = true
+            this.lines[this.at] = line[1:]
+            this.wait = 0
+            return
+        }
+        if (op == "carry") {
+            this.carry = true
+            this.lines[this.at] = "move" + line[5:]
+            this.wait = 0
+            return
+        }
+        // moveto 이름 x y: 블록 화면 안의 자리로 끈다
+        if (op == "moveto") {
+            gfx.Rect r = this.spot(e, w[1])
+            gfx.Rect to = this.spot(e, "scripts")
+            if (r == null || to == null) {
+                this.check("자리", "없음: " + w[1], "있음")
+                this.at += 1
+                return
+            }
+            this.lines[this.at] = "drag ${r.x + r.w / 2.0} ${r.y + r.h / 2.0} ${to.x + (float(w[2]) else 0.0)} ${to.y + (float(w[3]) else 0.0)}"
+            this.wait = 0
+            return
+        }
+        // toss n x y: 보이는 블록 가운데 n번째를 아무 데나 끌어다 놓는다
+        if (op == "toss") {
+            list<string> names = []
+            for key in e.ui.spots {
+                if (key.startsWith("block:")) { names.push(key) }
+            }
+            names.sort()
+            if (names.len() > 0) { this.lines[this.at] = "moveto ${names[(int(w[1]) else 0) % names.len()].replace(" ", "_")} ${w[2]} ${w[3]}" } else { this.check("블록", "없음", "있음") }
+            this.wait = 0
+            return
+        }
+        if ((op == "tap" || op == "rtap" || op == "move") && this.phase == 0) {
+            // 이름을 좌표로 바꾼 뒤 click, right, drag로 처리한다
+            string name = op == "move" ? w[1] : line[op.len() + 1:].trim()
+            gfx.Rect r = this.spot(e, name)
+            gfx.Rect r2 = op == "move" ? this.spot(e, w[2]) : r
+            if (r == null || r2 == null) {
+                this.check("자리", r == null ? "없음: " + name : "없음: " + w[2], "있음")
+                this.at += 1
+                return
+            }
+            // move 뒤의 두 수는 놓을 자리를 더 옮긴 만큼
+            float ox = op == "move" && w.len() > 4 ? (float(w[3]) else 0.0) : 0.0
+            float oy = op == "move" && w.len() > 4 ? (float(w[4]) else 0.0) : 0.0
+            string to = " ${r2.x + minFloat(r2.w / 2.0, 30.0) + ox} ${r2.y + r2.h / 2.0 + oy}"
+            string from_ = " ${r.x + minFloat(r.w / 2.0, 30.0)} ${r.y + r.h / 2.0}"
+            this.lines[this.at] = op == "move" ? "drag" + from_ + to : (op == "tap" ? "click" : "right") + from_
+            this.wait = 0
+            return
+        }
+        if (op == "click" || op == "right" || op == "drag") {
+            float x = float(w[1]) else 0.0
+            float y = float(w[2]) else 0.0
+            this.phase += 1
+            if (this.phase == 1) {
+                u.fakeX = x
+                u.fakeY = y
+                return
+            }
+            if (this.phase == 2) {
+                u.fakeDown = op != "right"
+                u.fakeRight = op == "right"
+                return
+            }
+            if (op == "drag" && this.phase < 14) {
+                float tx = float(w[3]) else x
+                float ty = float(w[4]) else y
+                float k = minFloat(float(this.phase - 2) / 10.0, 1.0)
+                u.fakeX = x + (tx - x) * k
+                u.fakeY = y + (ty - y) * k
+                return
+            }
+            u.fakeDown = this.carry
+            u.fakeRight = false
+            u.fakeCtrl = false
+            this.phase = 0
+            this.wait = 3
+        } else if (op == "drop") {
+            this.carry = false
+            u.fakeDown = false
+            this.wait = 3
+        } else if (op == "type") {
+            u.fakeText = line[5:]
+        } else if (op == "key" || op == "ctrl") {
+            this.phase += 1
+            if (this.phase == 1) {
+                u.fakeCtrl = op == "ctrl"
+                u.fakeKeys.push(int(w[1]) else 0)
+                return
+            }
+            u.fakeCtrl = false
+            this.phase = 0
+        } else if (op == "wheel") {
+            u.fakeX = float(w[1]) else 0.0
+            u.fakeY = float(w[2]) else 0.0
+            u.fakeWheel = float(w[3]) else 0.0
+        } else if (op == "code") {
+            // code 줄 글: 그 줄 전체를 고른 뒤 글자를 친다
+            e.code.goLine(int(w[1]) else 1)
+            e.code.fromCol = e.code.indent(e.code.row).len()
+            u.fakeText = line[line.indexOf(w[1]) + w[1].len() + 1:]
+        } else if (op == "compose") {
+            // 한글 조합 중인 글자. 뒤에 아무것도 없으면 조합 끝
+            u.fakeCompose = line[7:].trim()
+        } else if (op == "commit") {
+            // 조합이 끝난 글자와 그 뒤에 누른 키가 한 프레임에 온다: commit 글 키코드
+            u.fakeCompose = ""
+            u.fakeText = w[1]
+            u.fakeKeys.push(int(w[2]) else 0)
+        } else if (op == "caret") {
+            e.code.goLine(int(w[1]) else 1)
+            e.code.moved = true
+        } else if (op == "hold") {
+            e.held.push(w[1])
+        } else if (op == "release") {
+            e.held = []
+        } else if (op == "wait") {
+            this.wait = int(w[1]) else 1
+        } else if (op == "until") {
+            // until 항목 값: 그 값이 될 때까지 기다린다
+            if (this.phase == 0) { this.since = time.now() }
+            this.phase = 1
+            if (this.value(e, w[1]) != w[2] && time.now() - this.since < 45.0) { return }
+            this.phase = 0
+            if (this.value(e, w[1]) != w[2]) { this.check(w[1], "끝내 안 바뀜", w[2]) }
+        } else if (op == "pick") {
+            e.picked = line[5:]
+        } else if (op == "play") {
+            e.play(false)
+        } else if (op == "minimize") {
+            e.minimize(w[1] == "on")
+        } else if (op == "resize") {
+            e.resize(int(w[1]) else 1000, int(w[2]) else 800)
+        } else if (op == "childkey") {
+            e.childKey(int(w[1]) else 0, int(w[2]) else 0)
+        } else if (op == "activate") {
+            e.activate()
+        } else if (op == "embed") {
+            e.embed = true
+        } else if (op == "stop") {
+            e.stop()
+        } else if (op == "ask") {
+            e.sendAsk(line[4:])
+        } else if (op == "edit") {
+            // 다른 프로그램이 파일을 고친 것처럼: edit 찾을글 바꿀글
+            string path = "${e.folder}/scenes/${e.scene().name}/${e.obj().name}.mika"
+            string old = file.read(path) else ""
+            file.write(path, old.replace(w[1], w[2])) else false
+        } else if (op == "bring") {
+            // 파일 고르기 창에서 고른 것처럼
+            e.bring(line[6:])
+        } else if (op == "exportto") {
+            e.exportTo(line[9:])
+        } else if (op == "export") {
+            e.export()
+        } else if (op == "say") {
+            for t in e.history { print("[${t.who}]", t.text) }
+            for l in e.problems { print("[문제]", l.text) }
+            for l in e.console { print("[콘솔]", l.text) }
+        } else if (op == "shot") {
+            // 바깥의 캡처 스크립트가 파일을 만들 때까지 멈춰 있는다
+            string flag = ".mika/shot.txt"
+            if (this.phase == 0) {
+                file.write(flag, w[1]) else false
+                this.phase = 1
+                return
+            }
+            if (file.exists(flag)) {
+                return
+            }
+            this.phase = 0
+        } else if (op == "expect") {
+            string want = w.len() > 2 ? line[line.indexOf(w[2]):] : ""
+            if (w.len() > 2 && w[2] in w[1]) { want = " ".join(w[2:]) }
+            this.check(w[1], this.value(e, w[1]), want)
+        } else {
+            this.check("명령", op, "아는 명령")
+        }
+        this.at += 1
+    }
+}

@@ -1,0 +1,101 @@
+# 블록과 코드를 오가며 고치기. 예제 "점프 게임"의 몬스터
+wait 10
+pick 몬스터
+wait 5
+expect synced yes
+# 블록을 고르면 코드의 그 줄이 밝아진다
+tap block:particles
+wait 3
+expect marked this.particles("#e8590c", 24)
+shot 5_link
+# 코드에 커서를 두면 그 블록이 골라진다
+caret 15
+wait 3
+expect selected repeat
+# 코드의 숫자를 고치면 블록이 바뀐다
+code 28 this.particles("#e8590c", 99)
+wait 25
+expect ops on_start,forever,repeat,move_x,repeat,move_x,on_message,particles,delete
+expect blocks on_start(forever[])on_message(particles[#e8590c,99]delete[])
+# 쓰던 중이라 문장이 끝나지 않으면 블록은 그대로 두고 그 줄을 알려 준다
+code 28 this.particles("#e8590c", 
+wait 25
+expect broken 28
+expect problems 1
+shot 6_broken
+play
+wait 3
+expect playing no
+wait 90
+expect saved yes
+code 28 this.cameraShake(4)
+wait 25
+expect broken 0
+expect problems 0
+expect blocks on_start(forever[])on_message(camera_shake[4]delete[])
+# 블록 칸을 고치면 코드가 바뀐다
+tap arg:camera_shake:0
+wait 3
+type 12
+key 257
+wait 5
+caret 28
+expect line this.cameraShake(12)
+expect synced yes
+# 되돌리기는 블록과 코드가 함께 쓴다
+ctrl 90
+wait 5
+expect blocks on_start(forever[])on_message(camera_shake[4]delete[])
+expect synced yes
+ctrl 89
+wait 5
+expect blocks on_start(forever[])on_message(camera_shake[12]delete[])
+# 이름을 코드에서 바꾼다
+code 6 super.init("괴물", "monster")
+wait 25
+expect picked 괴물
+expect synced yes
+ctrl 90
+wait 5
+expect picked 몬스터
+# 제안: 앞 글자를 치고 TAB
+code 28 this.cam
+wait 5
+shot 7_ghost
+key 258
+wait 3
+shot 8_accept
+key 256
+ctrl 90
+wait 40
+# 블록으로 나타낼 수 없는 코드는 코드 블록으로 남고, 컴파일해서 실행한다
+code 28 dict<string:int> m = {"a": 3}
+wait 25
+expect blocks on_start(forever[])on_message(code[dict<string:int> m = {"a": 3}]delete[])
+expect synced yes
+pick 플레이어
+wait 5
+code 15 print("mika")
+wait 25
+play
+expect playing yes
+until native yes
+until native no
+expect playing no
+say
+wait 60
+expect saved yes
+expect problems 0
+# 컴파일러만 아는 오류도 그 오브젝트의 그 줄로 안내한다
+pick 별
+wait 5
+code 15 list<int> q = [1, , 2]
+wait 25
+play
+until building no
+wait 3
+expect playing no
+expect picked 별
+expect line list<int> q = [1, , 2]
+expect problems 1
+say

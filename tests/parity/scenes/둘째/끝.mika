@@ -1,0 +1,23 @@
+import MikaEngine
+from project import Vars
+
+class End : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("끝", "text")
+        Vars this.vars = vars
+        this.place(0, 0, 60, 30)
+        this.setColor("#ffffff")
+    }
+
+    function label() -> string {
+        return "끝 ${this.text(this.vars.score)} ${this.vars.title}"
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.tween("scale", 150, 0.5, "back")
+            this.wait(1)
+            this.restartGame()
+        })
+    }
+}

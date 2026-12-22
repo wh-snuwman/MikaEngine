@@ -1,0 +1,99 @@
+# 블록을 아무렇게나 끌어도 잃어버리는 블록이 없고 코드와 저장이 맞는다
+wait 10
+tap 블록
+wait 5
+expect count 23
+toss 331 174 222
+toss 666 69 57
+toss 840 116 207
+toss 596 79 279
+toss 219 58 64
+toss 444 448 55
+toss 246 112 302
+toss 434 80 309
+toss 126 248 342
+toss 642 83 315
+wait 25
+expect count 23
+expect synced yes
+expect inside yes
+toss 599 426 45
+toss 999 246 43
+toss 570 156 168
+toss 429 167 296
+toss 120 335 306
+toss 835 205 72
+toss 595 212 210
+toss 99 84 308
+toss 61 230 274
+toss 696 457 417
+wait 25
+expect count 23
+expect synced yes
+expect inside yes
+toss 321 496 319
+toss 945 484 205
+toss 306 274 112
+toss 715 269 61
+toss 588 327 288
+toss 506 371 393
+toss 459 314 331
+toss 74 140 282
+toss 428 188 407
+toss 350 175 270
+wait 25
+expect count 23
+expect synced yes
+expect inside yes
+toss 431 60 362
+toss 79 341 194
+toss 711 378 324
+toss 508 487 55
+toss 860 115 158
+toss 485 86 51
+toss 748 337 351
+toss 591 476 165
+toss 733 415 362
+toss 355 43 256
+wait 25
+expect count 23
+expect synced yes
+expect inside yes
+toss 363 192 332
+toss 119 525 50
+toss 223 314 86
+toss 756 273 223
+toss 400 528 61
+toss 170 479 225
+toss 562 304 90
+toss 838 460 301
+toss 285 445 203
+toss 699 409 138
+wait 25
+expect count 23
+expect synced yes
+expect inside yes
+toss 154 104 110
+toss 154 257 357
+toss 238 32 268
+toss 851 206 154
+toss 288 24 94
+toss 429 398 332
+toss 579 346 84
+toss 707 547 336
+toss 670 75 253
+toss 921 421 223
+wait 25
+expect count 23
+expect synced yes
+expect inside yes
+wait 60
+expect saved yes
+expect problems 0
+shot t1_toss
+rtap blank
+tap menu:블록 정리
+wait 40
+shot t2_tidy
+expect count 23
+expect saved yes

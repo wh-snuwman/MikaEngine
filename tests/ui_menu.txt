@@ -1,0 +1,111 @@
+# 상단 메뉴와 설정. 예제 "점프 게임"에서 시작한다
+wait 10
+tap top:파일
+expect popup file
+shot m1_file
+key 256
+expect popup
+tap top:편집
+expect popup edit
+shot m2_edit
+key 256
+tap top:DOCS
+expect status 문서는 준비 중이에요
+# 편집 메뉴로 되돌리기
+rtap object:몬스터
+tap menu:삭제
+expect objects 16
+wait 40
+tap top:편집
+tap menu:되돌리기
+expect objects 17
+tap top:편집
+tap menu:다시 하기
+expect objects 16
+tap top:편집
+tap menu:되돌리기
+expect objects 17
+# 화면 설정은 곧바로 바뀌고 파일에 남는다
+tap top:설정
+expect popup settings
+shot m3_general
+tap tab:화면
+tap set:theme:gray
+expect bg #1b1b1d
+tap set:accent:#2a9d63
+expect kept:accent #2a9d63
+tap set:zoom:next
+expect zoom 110
+wait 5
+shot m4_look
+tap set:zoom:prev
+expect zoom 100
+tap tab:블록
+shot m5_blocks
+tap set:chain
+expect kept:chain off
+tap tab:코드
+tap set:size:next
+expect set:size 14
+shot m6_code
+tap tab:무대
+tap set:showGrid:40
+tap set:snap:10
+shot m7_stage
+tap tab:실행
+tap set:sound
+expect set:sound off
+tap tab:AI
+shot m8_ai
+tap set:aiModel:next
+expect set:aiModel claude-fable-5-2
+# 프로젝트 이름과 화면 크기
+tap tab:프로젝트
+shot m9_project
+tap field:set.name
+ctrl 65
+type 새 이름
+wait 5
+expect name 새 이름
+tap field:set.w
+ctrl 65
+type 1280
+key 257
+wait 5
+expect screen 1280x540
+# 단축키: 새 키를 정하고, 이미 쓰는 키는 거절한다
+tap tab:단축키
+shot m10_keys
+tap key:save
+ctrl 82
+expect set:key.save C+82
+tap key:build
+ctrl 68
+expect set:key.build C+66
+key 256
+expect popup settings
+tap tab:일반
+tap set:autosave
+expect set:autosave off
+key 256
+expect popup
+shot m11_grid
+# 자동 저장을 끄면 저장할 때까지 파일은 그대로다
+wait 60
+pick 플레이어
+ctrl 82
+expect unsaved no
+rtap object:몬스터
+tap menu:삭제
+wait 90
+expect unsaved yes
+ctrl 82
+expect unsaved no
+expect saved yes
+# 모두 기본값으로
+tap top:설정
+tap 모두 기본값으로
+expect bg #12161c
+expect kept:key.save C+83
+expect set:autosave on
+key 256

@@ -1,0 +1,20 @@
+import MikaEngine
+from project import Vars
+
+class Star4 : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("별4", "star")
+        Vars this.vars = vars
+        this.place(560, -180, 40, 40)
+        this.setColor("#ffd43b")
+    }
+
+    function scripts() -> void {
+        this.onTouch("플레이어", function() -> void {
+            this.vars.score += 1
+            this.playSound("coin")
+            this.particles("#ffd43b", 16)
+            this.destroy()
+        })
+    }
+}

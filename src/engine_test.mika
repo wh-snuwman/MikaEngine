@@ -1,0 +1,275 @@
+// 창 없이 실행기, 변환기, 저장을 시험한다.
+//   engine_test.exe                      (엔진 폴더에서)
+//   engine_test.exe --dump 폴더 틱수      상태를 찍는다. 컴파일된 게임과 비교할 때 쓴다 (tests/parity.ps1)
+import core.model
+import core.blocks
+import core.runtime
+import core.sound
+import core.store
+import core.code
+import core.expr
+import core.trial
+from core.model import Project, Obj
+from core.runtime import Runner
+
+class T {
+    function init() {
+        int this.pass = 0
+        int this.fail = 0
+    }
+    function ok(string name, bool cond) -> void {
+        if (cond) {
+            this.pass += 1
+        } else {
+            this.fail += 1
+            print("실패:", name)
+        }
+    }
+    function same(string name, string got, string want) -> void {
+        this.ok("${name}\n  결과 ${got}\n  기대 ${want}", got == want)
+    }
+}
+T t = T()
+var cat = blocks.Catalog()
+
+function runner(Project p) -> Runner {
+    return Runner(p, ".", blocks.Catalog(), sound.Sound(false))
+}
+list<string> args = os.args()
+if (args.len() >= 3 && args[0] == "--dump") {
+    var p = store.loadFolder(args[1], cat)
+    if (p is error) {
+        print(p.message)
+        os.exit(1)
+    }
+    for line in model.check(p, cat) { print(line) }
+    if (model.needsBuild(p)) { print("바로 실행할 수 없는 프로젝트") }
+    trial.play(runner(p), int(args[2]) else 60)
+    os.exit(0)
+}
+
+function open(string objects) -> Runner {
+    Project p = model.parseProject(`{"name":"t","variables":{"a":0,"b":"'글'"},"scenes":[{"name":"s","objects":${objects}},{"name":"s2","objects":[]}]}`) else null
+    Runner w = runner(p)
+    w.start("")
+    return w
+}
+function run(Runner w, int ticks) -> void {
+    for i in (1..ticks) { w.tick() }
+}
+
+// 예제: 문제 없이 검사되고, 저장하고 읽어도 같고, 5초 동안 오류 없이 돈다
+for name in ["samples/점프 게임", "samples/별 받기", "samples/벽돌 깨기", "tests/parity"] {
+    var got = store.loadFolder(name, cat)
+    if (got is error) {
+        t.ok("${name} ${got.message}", false)
+        continue
+    }
+    Project p = got
+    t.same("${name} 검사", "\n".join(model.check(p, cat)), "")
+    t.ok("${name} 바로 실행", !model.needsBuild(p))
+    // 원문을 버리고 블록에서 다시 만든 코드가 파일과 같다
+    for s in p.scenes {
+        for o in s.objects { o.source = "" }
+    }
+    store.Files f = store.filesOf(p, cat)
+    for path in f.paths {
+        if (path != "main.mika" && !path.endsWith("_scene.mika") && path != "project.mika") { t.same("${name} ${path}", f.text[path], (file.read(name + "/" + path) else "").replace("\r", "")) }
+    }
+    Runner w = runner(p)
+    w.start("")
+    for s in p.scenes {
+        w.load(s.name, true)
+        run(w, 300)
+    }
+    t.same("${name} 실행", "\n".join(w.log), "")
+}
+
+// 식
+Runner w = open(`[{"name":"o","x":3,"scripts":[]}]`)
+var names = expr.Names()
+function calc(Runner w, string s) -> string {
+    return w.eval(expr.parse(s, expr.Names()), w.actors[0]).text()
+}
+t.same("우선순위", calc(w, "1 + 2 * 3 - 4 / 2"), "5")
+t.same("왼쪽부터", calc(w, "10 - 3 - 2"), "5")
+t.same("나머지", calc(w, "-7 % 3"), "-1")
+t.same("글자 잇기", calc(w, "\"가\" + b"), "가글")
+t.same("비교", calc(w, "1 < 2 && !(3 <= 2)"), "true")
+t.same("속성", calc(w, "x * 2"), "6")
+t.same("함수", calc(w, "max(3, abs(-8))"), "8")
+for bad in ["1 +", "(1", "nothing(1)", "random(1)", "a = 1", "\"열린", "1 2", ""] {
+    var e = expr.parse(bad, names)
+    t.ok("오류 " + bad, e is error)
+}
+
+// 코드 -> 블록 -> 코드: 사람이 아무렇게나 쓴 코드도 뜻이 남는다
+function objText(string scripts, string more) -> string {
+    return "import MikaEngine\nfrom project import Vars\n\nclass Player : MikaEngine.GameObject {\n    function init(Vars vars) {\n        super.init(\"플레이어\", \"rect\")\n        Vars this.vars = vars\n        this.place(0, 0, 60, 60)\n        this.setColor(\"#ffffff\")\n        float this.hp = 3\n    }\n\n    function scripts() -> void {\n        this.onStart(function() -> void {\n${scripts}\n        })\n    }\n${more}}\n"
+}
+dict<string:string> types = {"score": "num", "title": "str"}
+function ops(list<model.Block> bs) -> string {
+    list<string> out = []
+    for b in bs { out.push(b.op + (b.body.len() + b.other.len() > 0 ? "(" + ops(b.body) + (b.other.len() > 0 ? "|" + ops(b.other) : "") + ")" : "")) }
+    return " ".join(out)
+}
+dict<string:string> cases = {
+    "            while (true) { this.moveX(3); this.tick() }": "on_start(forever(move_x))",
+    "            while (true) { this.moveX(3) }": "on_start(while_now(move_x))",
+    "            for i in (1..3) { this.moveX(i) }": "on_start(for_range(move_x))",
+    "            if (this.x > 3) {\n                this.x = 0\n            }\n            else if (this.key(\"space\")) { this.hide() }\n            else { this.show() }": "on_start(if_else(set_prop|if_else(hide|show)))",
+    "            int n = 3\n            print(n)\n            this.hp -= 1": "on_start(code add_var)",
+    "            var q = this.other(\"적\")\n            this.vars.score += q.x": "on_start(code)",
+    "            this.say(\"체력 \${this.hp} \${this.vars.title}\", 2) // 말하기": "on_start(say comment)",
+    "            this.foo(1)\n            this.y *= 2": "on_start(code)",
+    "            while (this.x < 10) {\n                if (this.y > 0) { this.tick(); continue }\n                this.x += 1\n                this.tick()\n            }": "on_start(while(if(continue) add_prop))",
+    "            while (this.x < 10) {\n                if (this.y > 0) { continue }\n                this.x += 1\n                this.tick()\n            }": "on_start(while(if(code) add_prop))",
+    "            try {\n                this.x = 1 / 0\n            } error (DivisionByZeroError e) {\n                print(e.message)\n            } default {\n                print(\"?\")\n            }": "on_start(code)",
+    "            list<float> xs = [1, 2]\n            xs.push(3)\n            xs[int(this.hp)] = 4\n            xs.pop(0)\n            xs.clear()": "on_start(local list_push list_set list_remove list_clear)",
+    "            this.setText(\"a\" + this.text(this.hp))": "on_start(set_text)",
+    "            this.setText(\"\\\${x}\")": "on_start(code)"
+}
+var empty = Project("t")
+empty.setVar("score", "0")
+empty.setVar("title", "\"가\"")
+for text in cases {
+    code.Read r = code.readObj(objText(text, ""), types, cat)
+    if (r.problem != "") {
+        t.ok("${text}\n  ${r.line}: ${r.problem}", false)
+        continue
+    }
+    t.same("블록으로: ${text}", ops(r.o.scripts), cases[text])
+    // 고치지 않았으면 원문 그대로
+    t.ok("원문 유지: ${text}", code.objCode(empty, r.o, cat) == objText(text, ""))
+    // 원문을 버리고 다시 만들어도 같은 블록이 된다
+    string key = model.objKey(r.o)
+    r.o.source = ""
+    string made = code.objCode(empty, r.o, cat)
+    code.Read again = code.readObj(made, types, cat)
+    t.same("다시 읽기: ${text}", again.problem == "" ? model.objKey(again.o) : again.problem, key)
+}
+string extra = "\n    // 넓이\n    function area() -> float {\n        return this.w * this.h\n    }\n\n    function hit(float power, string kind) -> void {\n        this.hp -= power\n    }\n"
+code.Read r = code.readObj(objText("            this.hit(this.area() / 100, \"불\")", extra), types, cat)
+t.same("함수와 메서드", r.problem == "" ? ops(r.o.scripts) : r.problem, "on_start(code) comment member def(add_var)")
+r = code.readObj(objText("            this.hit(2, \"불\")", extra), types, cat)
+t.same("함수 부르기", ops(r.o.scripts), "on_start(call) comment member def(add_var)")
+r = code.readObj(objText("            if (this.x > 1) {", ""), types, cat)
+t.ok("중괄호 오류", r.problem != "" && r.line > 0)
+r = code.readObj(objText("            this.say(\"열린, 1)", ""), types, cat)
+t.ok("따옴표 오류 ${r.line} ${r.problem}", r.problem != "" && r.line == 15)
+r = code.readObj("", types, cat)
+t.ok("빈 파일", r.problem != "")
+string whole = objText("            this.hide()", "")
+for i in (1..60) { r = code.readObj(whole[0:whole.len() * i / 61], types, cat) }     // 잘린 파일에도 멈추지 않는다
+t.ok("잘린 파일", r.problem != "")
+
+// 흐름
+w = open(`[{"name":"o","scripts":[{"op":"on_start","body":[{"op":"repeat","args":[5],"body":[{"op":"add_var","args":["a",1]}]},{"op":"wait","args":[0.5]},{"op":"set_var","args":["a",100]}]}]}]`)
+run(w, 10)
+t.ok("반복 5번", w.vars["a"].n == 5.0)
+run(w, 40)
+t.ok("기다리기", w.vars["a"].n == 100.0)
+w = open(`[{"name":"o","scripts":[{"op":"on_start","body":[{"op":"forever","body":[{"op":"add_var","args":["a",1]},{"op":"if","args":["a >= 7"],"body":[{"op":"break"}]}]},{"op":"send","args":["m"]}]},{"op":"on_message","args":["m"],"body":[{"op":"goto_scene","args":["s2"]}]}]}]`)
+run(w, 30)
+t.ok("반복 멈추기와 신호, 장면", w.vars["a"].n == 7.0 && w.sceneName == "s2")
+
+// 복제와 삭제, 닿기: 같은 이름의 별 둘을 차례로 닿으면 두 번 센다
+w = open(`[{"name":"p","scripts":[{"op":"on_start","body":[{"op":"forever","body":[{"op":"move_x","args":[4]}]}]},{"op":"on_touch","args":["s"],"body":[{"op":"add_var","args":["a",1]}]}]},{"name":"s","x":200,"scripts":[{"op":"on_start","body":[{"op":"clone","args":[""]}]},{"op":"on_clone","body":[{"op":"move_x","args":[30]}]}]}]`)
+run(w, 120)
+t.ok("복제본 닿기", w.vars["a"].n == 2.0)
+w = open(`[{"name":"p","scripts":[{"op":"on_start","body":[{"op":"repeat","args":[3],"body":[{"op":"clone","args":[""]}]}]},{"op":"on_clone","body":[{"op":"wait","args":[0.2]},{"op":"delete"}]}]}]`)
+run(w, 5)
+t.ok("복제 개수", w.actors.len() == 4)
+run(w, 30)
+t.ok("복제본 삭제", w.actors.len() == 1 && w.scripts.len() == 0)
+
+// 물리: 떨어져 바닥에 서고, 벽에 막히고, 점프한다
+w = open(`[{"name":"바닥","shape":"rect","y":-100,"w":800,"h":40,"physics":"solid"},{"name":"벽","x":200,"w":40,"h":400,"physics":"solid"},{"name":"p","w":40,"h":40,"physics":"body","scripts":[{"op":"on_start","body":[{"op":"platformer","args":[5,15]}]}]}]`)
+run(w, 60)
+var p = w.actors[2]
+t.ok("바닥에 선다", p.onGround && fabs(p.y - (-60.0)) < 0.1)
+w.input.held["right"] = true
+run(w, 100)
+t.ok("벽에 막힌다", fabs(p.x - 160.0) < 0.1)
+w.input.held["right"] = false
+w.input.pressed.push("space")
+float top = p.y
+for i in (1..80) {
+    w.tick()
+    top = maxFloat(top, p.y)
+}
+t.ok("점프 높이", top - -60.0 > 125.0 && top - -60.0 < 145.0)
+t.ok("다시 착지", p.onGround)
+
+// 튕기기
+w = open(`[{"name":"b","w":20,"h":20,"scripts":[{"op":"on_start","body":[{"op":"set_dir","args":[30]},{"op":"forever","body":[{"op":"move","args":[9]},{"op":"bounce","args":["edge"]}]}]}]}]`)
+bool inside = true
+for i in (1..600) {
+    w.tick()
+    if (fabs(w.actors[0].x) > 480.0 || fabs(w.actors[0].y) > 270.0) { inside = false }
+}
+t.ok("화면 안에서 튕긴다", inside)
+
+// 비활성 오브젝트는 처음에 없고, 생성 블록으로는 만들어진다
+w = open(`[{"name":"총알","active":false,"group":"탄"},{"name":"b","scripts":[{"op":"on_start","body":[{"op":"wait","args":["0.5"]},{"op":"spawn","args":["총알","10","20"]}]}]}]`)
+int before = w.actors.len()
+run(w, 40)
+t.ok("비활성", before == 1 && w.actors.len() == 2 && w.group("총알").len() == 1)
+
+// 끝내기와 다시 시작
+w = open(`[{"name":"b","scripts":[{"op":"on_start","body":[{"op":"add_var","args":["a",5]},{"op":"end_game","args":["끝 ${"$"}{a}"]}]}]}]`)
+run(w, 40)
+t.ok("게임 끝", w.ended == "끝 5")
+w.input.clicked = true
+w.tick()
+t.ok("다시 시작", w.ended == "" && w.vars["a"].n == 0.0)
+
+// 끝없는 즉시 반복도 편집기를 멈추지 않는다
+w = open(`[{"name":"b","scripts":[{"op":"on_start","body":[{"op":"while_now","args":["true"],"body":[{"op":"add_var","args":["a",1]}]}]}]}]`)
+run(w, 2)
+t.ok("즉시 반복 막기", w.log.len() == 1)
+
+// 그룹과 상태는 장면 파일에 남고, 오브젝트 파일에는 들어가지 않는다
+Project g = model.parseProject(`{"scenes":[{"name":"s","objects":[{"name":"a","group":"적"},{"name":"b"},{"name":"c","group":"적","hidden":true,"locked":true,"active":false}]}]}`) else null
+model.tidyGroups(g.scenes[0])
+store.Files saved = store.filesOf(g, cat)
+var again = store.load(function(string path) -> string { return saved.text.get(path, "") }, cat)
+Project back = again as Project else null
+string seats = ""
+for o in back.scenes[0].objects { seats += "${o.name}:${o.group}:${o.active}${o.hidden}${o.locked} " }
+t.same("그룹 저장", seats.trim(), "b::truefalsefalse a:적:truefalsefalse c:적:falsetruetrue")
+
+// 검사기가 잘못을 찾는다
+// 떼어 둔 블록과 블록 자리: 코드와 저장 파일을 거쳐도 그대로이고, 실행되지 않는다
+Project lp = model.parseProject(`{"variables":{"n":"0"},"scenes":[{"name":"s","objects":[{"name":"o","spots":"16,16 300,40 20,400","scripts":[{"op":"on_start","body":[{"op":"set_var","args":["n","1"]}]},{"op":"loose","body":[{"op":"for_range","args":["i","1","3"],"body":[{"op":"set_var","args":["n","i"]}]},{"op":"hide"}]},{"op":"loose","body":[{"op":"set_var","args":["n","9"]}]}]}]}]}`) else null
+string lcode = code.objCode(lp, lp.scenes[0].objects[0], cat)
+t.ok("떼어 둔 블록은 주석", lcode.split("// [떼어 둔 블록]").len() == 3)
+store.Files lsaved = store.filesOf(lp, cat)
+var lagain = store.load(function(string path) -> string { return lsaved.text.get(path, "") }, cat)
+Project lback = lagain as Project else null
+t.same("떼어 둔 블록 왕복", ops(lback.scenes[0].objects[0].scripts), ops(lp.scenes[0].objects[0].scripts))
+t.same("떼어 둔 블록 코드", code.objCode(lback, lback.scenes[0].objects[0], cat), lcode)
+t.same("블록 자리", model.spotsOf(lback.scenes[0].objects[0]), "16,16 300,40 20,400")
+Runner lrun = runner(lback)
+lrun.start("")
+run(lrun, 5)
+t.same("떼어 둔 블록은 실행 안 함", calc(lrun, "n"), "1")
+
+Project q = model.parseProject(`{"variables":{"n":"0"},"scenes":[{"name":"s","objects":[{"name":"o","shape":"zzz","scripts":[{"op":"wait","args":[1]},{"op":"on_start","body":[{"op":"nope"},{"op":"set_var","args":["none","1"]},{"op":"set_var","args":["n","\\"글\\""]},{"op":"if","args":["touching(\\"유령\\")"]},{"op":"move_x"},{"op":"break"},{"op":"call","args":["foo",""]},{"op":"move_x","args":["n + \\"a\\""]}]}]}]}]}`) else null
+list<string> found = model.check(q, cat)
+t.same("검사기 " + "\n".join(found), "${found.len()}", "10")
+
+// 영문 이름
+t.same("이름", model.ident("점수판") + model.className("플레이어") + model.ident("별2") + model.className("3단 공격"), "scoreBoardPlayerstar2N3dan_gonggyeok")
+
+// 복제본이 가득해도 한 틱이 충분히 빠르다
+w = open(`[{"name":"b","scripts":[{"op":"on_start","body":[{"op":"repeat","args":[300],"body":[{"op":"clone","args":[""]}]}]},{"op":"on_clone","body":[{"op":"set_dir","args":["random(0, 360)"]},{"op":"forever","body":[{"op":"move","args":["3 + a"]},{"op":"bounce","args":["edge"]},{"op":"if","args":["touching(\\"mouse\\") && x > 0"],"body":[{"op":"turn","args":[1]}]}]}]}]}]`)
+run(w, 310)
+float t0 = time.now()
+run(w, 100)
+float ms = (time.now() - t0) * 10.0
+print("오브젝트 ${w.actors.len()}개 한 틱: ${ms}ms")
+t.ok("속도", ms < 8.0)
+
+print("통과 ${t.pass}, 실패 ${t.fail}")
+os.exit(t.fail == 0 ? 0 : 1)

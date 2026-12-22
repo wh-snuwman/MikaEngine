@@ -1,0 +1,82 @@
+// 한글 입력기(IME)와 이야기하기. 조합 중인 글자는 확정되기 전에는 글자 입력으로 오지 않아서 따로 물어봐야 한다.
+// imm32를 써서 build.ps1이 링크 옵션을 더한다.
+extern function ImmGetContext(int) -> int
+extern function ImmReleaseContext(int, int) -> int
+extern function ImmGetCompositionStringW(int, int, string, int) -> int
+extern function ImmAssociateContextEx(int, int, int) -> int
+extern function ImmSetCompositionWindow(int, string) -> int
+extern function ImmSetCandidateWindow(int, string) -> int
+extern function ImmNotifyIME(int, int, int, int) -> int
+extern function WideCharToMultiByte(int, int, string, int, string, int, int, int) -> int
+extern function lstrcatA(string, string) -> string
+extern function SendMessageA(int, int, int, int) -> int
+extern function SetRect(string, int, int, int, int) -> int
+
+import core.input
+
+// C 함수가 채워 넣을 256바이트
+function buffer() -> string { return "................................".replace(".", "        ") }
+// C 함수에 포인터로 넘길 정수 하나
+function intBox(int value) -> string {
+    string box = buffer()
+    SetRect(box, value, 0, 0, 0)
+    return box
+}
+
+class Ime {
+    function init(int window) {
+        int this.window = window        // 0이면 아무것도 하지 않는다
+        bool this.on = true
+        bool this.focused = false
+        string this.wide = buffer()
+        string this.out = buffer()
+        string this.form = buffer()
+    }
+    // 글을 쓰는 칸이 있을 때만 켠다. 꺼 두면 한글 상태에서도 단축키와 게임 키가 그대로 들어온다
+    function enable(bool on) -> void {
+        if (this.window == 0 || on == this.on) { return }
+        this.on = on
+        ImmAssociateContextEx(this.window, 0, on ? 16 : 0)
+        if (on) { this.hideWindow() }
+    }
+    // 편집기가 커서 자리에 직접 그리므로, 윈도우가 따로 띄우는 조합 창은 끈다(한자 후보 창은 남긴다)
+    function hideWindow() -> void { SendMessageA(this.window, 641, 1, 1073741839) }
+    // 창이 다시 앞으로 오면 윈도우가 조합 창을 다시 켜므로 그때마다 끈다
+    function watch() -> bool {
+        bool now = input.hasFocus(this.window)
+        if (now && !this.focused && this.on) { this.hideWindow() }
+        this.focused = now
+        return now
+    }
+    // 지금 조합 중인 글자
+    function read() -> string {
+        if (this.window == 0) { return "" }
+        int c = ImmGetContext(this.window)
+        if (c == 0) { return "" }
+        int size = ImmGetCompositionStringW(c, 8, this.wide, 120)
+        ImmReleaseContext(this.window, c)
+        if (size <= 0) { return "" }
+        int n = WideCharToMultiByte(65001, 0, this.wide, size / 2, this.out, 250, 0, 0)
+        // 끝에 0이 없으므로 앞에 적힌 글자 수만큼만 쓴다
+        return n <= 0 ? "" : lstrcatA(this.out, "")[0:size / 2]
+    }
+    // 조합을 버린다. 조합 중이던 글자는 편집기가 직접 넣는다
+    function cancel() -> void {
+        if (this.window == 0) { return }
+        int c = ImmGetContext(this.window)
+        if (c == 0) { return }
+        ImmNotifyIME(c, 21, 4, 0)
+        ImmReleaseContext(this.window, c)
+    }
+    // 한자 후보 창을 커서 아래에 둔다
+    function place(int x, int y) -> void {
+        if (this.window == 0) { return }
+        int c = ImmGetContext(this.window)
+        if (c == 0) { return }
+        SetRect(this.form, 32, x, y, 0)
+        ImmSetCompositionWindow(c, this.form)
+        SetRect(this.form, 0, 64, x, y)
+        ImmSetCandidateWindow(c, this.form)
+        ImmReleaseContext(this.window, c)
+    }
+}

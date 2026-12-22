@@ -1,0 +1,15 @@
+import MikaEngine
+from project import Vars
+
+class Jemok : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("제목", "text")
+        Vars this.vars = vars
+        this.place(0, 90, 300, 64)
+        this.setColor("#ffd43b")
+    }
+
+    function label() -> string {
+        return "별 받기"
+    }
+}

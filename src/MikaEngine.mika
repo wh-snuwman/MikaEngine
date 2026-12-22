@@ -1,0 +1,324 @@
+// SNUWFIELD: 게임 코드가 import 하는 모듈.  import MikaEngine
+//   class Player : MikaEngine.GameObject { ... }
+// 움직임, 물리, 화면 함수는 core/world.mika의 Actor에 있고, 여기에는 이벤트와 기다리기가 있다.
+import graphics
+import core.gfx
+import core.world
+import core.trial
+import core.sound
+from core.sound import Sound
+from core.world import Actor, World, Hook, Script
+
+extern function FindWindowA(string, string) -> int
+extern function SetParent(int, int) -> int
+extern function fflush(int) -> int
+extern function SetFocus(int) -> int
+extern function GetForegroundWindow() -> int
+extern function SetWindowLongA(int, int, int) -> int
+extern function MoveWindow(int, int, int, int, int, int) -> int
+extern function ShowWindow(int, int) -> int
+extern function IsWindow(int) -> int
+extern function PeekMessageW(string, int, int, int, int) -> int
+extern function TranslateMessage(string) -> int
+extern function DispatchMessageW(string) -> int
+
+class Settings {
+    function init(string name, int width, int height) {
+        string this.name = name
+        int this.width = width
+        int this.height = height
+    }
+}
+
+class CodeHook : Hook {
+    function init(int id, string event, string arg, function() -> void run) {
+        super.init(id, event, arg)
+        function() -> void this.run = run
+    }
+}
+// 스크립트마다 가벼운 파이버 하나. go로 깨우고 back으로 이번 틱이 끝났음을 알린다
+class CodeScript : Script {
+    function init(Actor a, Hook hook) {
+        super.init(a, hook)
+        channel<int> this.go = channel()
+        channel<int> this.back = channel()
+        bool this.started = false
+        bool this.kill = false
+    }
+}
+
+class GameObject : Actor {
+    function init(string name, string shape) {
+        super.init(name, shape)
+    }
+    // 게임이 고쳐 쓰는 함수
+    function label() -> string { return "" }        // 보이는 글
+    function scripts() -> void {}                   // 이벤트 등록
+
+    function game() -> Game { return this.world as Game }
+    function hook(string event, string arg, function() -> void run) -> void {
+        this.hooks.push(CodeHook(this.hooks.len() + 1, event, arg, run))
+    }
+
+    // ---- 이벤트 ----
+
+    function onStart(function() -> void run) -> void { this.hook("on_start", "", run) }
+    function onUpdate(function() -> void run) -> void {
+        this.hook("on_update", "", function() -> void {
+            while (true) {
+                run()
+                this.tick()
+            }
+        })
+    }
+    function onTimer(float seconds, function() -> void run) -> void {
+        this.hook("on_timer", "", function() -> void {
+            while (true) {
+                this.wait(seconds)
+                run()
+                this.tick()
+            }
+        })
+    }
+    function onKey(string key, function() -> void run) -> void { this.hook("on_key", key, run) }
+    function onKeyUp(string key, function() -> void run) -> void { this.hook("on_key_up", key, run) }
+    function onClick(function() -> void run) -> void { this.hook("on_click", "", run) }
+    function onTouch(string name, function() -> void run) -> void { this.hook("on_touch", name, run) }
+    function onMessage(string message, function() -> void run) -> void { this.hook("on_message", message, run) }
+    function onClone(function() -> void run) -> void { this.hook("on_clone", "", run) }
+
+    // ---- 기다리기와 흐름 (이벤트 코드 안에서만 쓴다) ----
+
+    // 다음 프레임까지 쉰다
+    function tick() -> void {
+        CodeScript s = this.game().current
+        s.back.send(1)
+        int woke = await s.go
+        if (s.kill) { throw ScriptStop("stop") }
+    }
+    function wait(float seconds) -> void {
+        this.game().current.until = this.world.now + maxFloat(seconds, 0.0)
+        this.tick()
+    }
+    function glide(float seconds, float x, float y) -> void {
+        float t0 = this.world.now
+        float x0 = this.x
+        float y0 = this.y
+        while (true) {
+            float k = seconds <= 0.0 ? 1.0 : minFloat((this.world.now - t0) / seconds, 1.0)
+            this.x = x0 + (x - x0) * k
+            this.y = y0 + (y - y0) * k
+            if (k >= 1.0) { return }
+            this.tick()
+        }
+    }
+    function clone(string name) -> void { this.world.cloneOf(this.world.nearest(this, name)) }
+    function spawn(string name, float x, float y) -> void { this.world.spawnAt(name, x, y) }
+    function destroy() -> void {
+        this.dead = true
+        this.tick()
+    }
+    function goToScene(string name) -> void {
+        this.world.next = name
+        this.tick()
+    }
+    function restartGame() -> void {
+        this.world.again = true
+        this.tick()
+    }
+    function endGame(string text) -> void {
+        this.world.endWith(text)
+        this.tick()
+    }
+}
+
+function runScript(Game game, CodeScript s) -> void {
+    CodeHook h = s.hook as CodeHook
+    string problem = ""
+    try {
+        h.run()
+    } error (ScriptStop e) {
+    } error (DivisionByZeroError e) {
+        problem = "0으로 나누었어요"
+    } error (IndexOutOfBoundsError e) {
+        problem = "목록에 없는 번호예요. " + e.message
+    } error (KeyNotFoundError e) {
+        problem = e.message
+    } error (ValueError e) {
+        problem = e.message
+    } error (NullError e) {
+        problem = "null 값을 썼어요. " + e.message
+    } default {
+        problem = "코드가 오류로 멈췄어요"
+    }
+    if (problem != "") { game.note("${s.a.name} ${h.event}: ${problem}") }
+    s.done = true
+    s.back.send(1)
+}
+
+class Game : World {
+    function init(Settings settings) {
+        super.init(settings.width, settings.height, ".", Sound(false))
+        string this.title = settings.name
+        CodeScript this.current = null
+        dict<string:function() -> GameObject> this.makers = {}
+        string this.logPath = ""
+    }
+    // main.mika가 고쳐 쓴다
+    function first() -> string { return "" }
+    function firstScene() -> string { return this.first() }
+
+    // 장면에 오브젝트를 놓는다. 나중에 같은 것을 또 만들 수 있게 만드는 법을 간직한다
+    function add(function() -> GameObject maker) -> void {
+        GameObject o = maker()
+        this.makers[o.name] = maker
+        o.scripts()
+        this.prepare(o)
+        this.addActor(o)
+    }
+    // 처음에는 나오지 않고, spawn으로만 만들 수 있는 오브젝트
+    function addInactive(function() -> GameObject maker) -> void {
+        GameObject o = maker()
+        this.makers[o.name] = maker
+    }
+    function make(string name) -> Actor {
+        if (!(name in this.makers)) { return null }
+        function() -> GameObject maker = this.makers[name]
+        GameObject o = maker()
+        o.scripts()
+        return o
+    }
+    function load(string name, bool withCode) -> void {
+        this.makers = {}
+        super.load(name, withCode)
+    }
+    function open(Actor a, Hook h) -> Script { return CodeScript(a, h) }
+    function resume(Script script) -> void {
+        CodeScript s = script as CodeScript
+        this.current = s
+        if (s.started) {
+            s.go.send(1)
+        } else {
+            s.started = true
+            async runScript(this, s)
+        }
+        int ended = await s.back
+    }
+    function cut(Script script) -> void {
+        CodeScript s = script as CodeScript
+        if (s.started && !s.done) {
+            s.kill = true
+            this.resume(s)
+        }
+        s.done = true
+    }
+    function captionOf(Actor a) -> string {
+        if (a.captioned) { return a.caption }
+        GameObject o = a as GameObject
+        return o.label()
+    }
+    function tell(string line) -> void {
+        if (this.logPath != "") { file.append(this.logPath, line + "\n") else false } else { print(line) }
+    }
+    function note(string text) -> void {
+        int n = this.log.len()
+        super.note(text)
+        if (this.log.len() > n) { this.tell("[문제] " + text) }
+    }
+    function print_(string text) -> void { this.tell(text) }
+}
+
+// 무대에 끼운 게임의 창 메시지를 처리한다. 창을 끼우면 편집기와 입력이 이어지는데,
+// glfwPollEvents는 활성 창(편집기)의 GLFW 자료를 자기 것으로 알고 읽다가 죽으므로 쓰지 않는다
+function pump(string box) -> void {
+    while (PeekMessageW(box, 0, 0, 0, 1) != 0) {
+        TranslateMessage(box)
+        DispatchMessageW(box)
+    }
+}
+// 게임을 시작한다. 인자: --scene 장면  --folder 폴더  --log 파일  --embed 창번호 x y 너비 높이  --dump 틱수
+function run(Game game) -> void {
+    list<string> args = os.args()
+    string scene = ""
+    list<int> embed = []
+    int i = 0
+    while (i < args.len()) {
+        string value = i + 1 < args.len() ? args[i + 1] : ""
+        if (args[i] == "--scene") { scene = value }
+        if (args[i] == "--folder") {
+            game.folder = value
+            game.savePath = value + "/save.txt"
+        }
+        if (args[i] == "--log") { game.logPath = value }
+        if (args[i] == "--dump") {
+            trial.play(game, int(value) else 60)
+            return
+        }
+        if (args[i] == "--embed") {
+            for k in (1..5) { embed.push(i + k < args.len() ? int(args[i + k]) else 0 : 0) }
+            i += 4
+        }
+        i += args[i].startsWith("--") ? 2 : 1
+    }
+    bool inside = embed.len() == 5
+    string title = inside ? "MikaPlay${embed[0]}" : game.title
+    var g = gfx.Gfx(game.width, game.height, title, inside)
+    if (!g.ok) {
+        game.note("창을 열 수 없어요. 그래픽 드라이버(OpenGL 3.3)를 확인해 주세요.")
+        os.exit(1)
+    }
+    int parent = 0
+    game.input.window = -1
+    if (inside) {
+        parent = embed[0]
+        int me = FindWindowA("GLFW30", title)
+        game.input.window = me
+        game.input.raw = true
+        SetWindowLongA(me, -16, 1342177280)
+        SetParent(me, parent)
+        MoveWindow(me, embed[1], embed[2], embed[3], embed[4], 1)
+        ShowWindow(me, 5)
+        // 편집기를 보고 있을 때만 키 입력을 가져온다
+        if (GetForegroundWindow() == parent) { SetFocus(me) }
+    }
+    game.sound = Sound(true)
+    game.start(scene)
+    float last = time.now()
+    float look = last
+    bool wasDown = false
+    string box = "................................".replace(".", "        ")   // 메시지 하나가 들어갈 자리
+    while (!graphics.shouldClose()) {
+        if (inside) { pump(box) } else { graphics.pollEvents() }
+        float now = time.now()
+        if (inside && (graphics.keyJustPressed(294) || graphics.keyJustPressed(256))) { break }
+        if (inside && now - look > 0.5) {
+            look = now
+            fflush(0)   // print로 쓴 글이 편집기 콘솔에 바로 보이게 한다
+            if (IsWindow(parent) == 0) { break }
+        }
+        float w = g.width()
+        float h = g.height()
+        float s = minFloat(w / float(game.width), h / float(game.height))
+        if (s <= 0.0) {
+            time.sleep(0.05)
+            last = time.now()
+            continue
+        }
+        float sw = float(game.width) * s
+        float sh = float(game.height) * s
+        game.input.read(true)
+        game.input.mouseX = (graphics.mouseX() / g.scale - w / 2.0) / s
+        game.input.mouseY = (h / 2.0 - graphics.mouseY() / g.scale) / s
+        game.input.down = graphics.mouseDown(0)
+        if (game.input.down && !wasDown) { game.input.clicked = true }
+        wasDown = game.input.down
+        game.advance(now - last)
+        last = now
+        g.begin("#10151c")
+        game.draw(g, (w - sw) / 2.0, (h - sh) / 2.0, sw, sh)
+        graphics.swapBuffers()
+    }
+    // 파이버가 남아 있어도 바로 끝낸다
+    fflush(0)
+    os.exit(0)
+}

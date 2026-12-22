@@ -1,0 +1,86 @@
+// 오브젝트 목록의 줄과 순서 바꾸기. 화면은 앞에 그려지는 것부터 보이므로 s.objects의 거꾸로다.
+import core.model
+from core.model import Obj, Scene
+
+class Row {
+    function init(string group, Obj o, string next) {
+        string this.group = group       // 줄이 속한 그룹
+        Obj this.o = o                  // null이면 그룹 이름 줄
+        string this.next = next         // 이 줄 바로 다음 오브젝트 ("" 이면 맨 끝)
+    }
+}
+class Drop {
+    function init(string before, string group, float y, bool into) {
+        string this.before = before     // 이 오브젝트 앞에 넣는다. "" 이면 맨 끝
+        string this.group = group
+        float this.y = y                // 안내선 자리
+        bool this.into = into           // 그룹 이름 줄 위
+    }
+}
+
+function front(Scene s) -> list<Obj> {
+    list<Obj> out = []
+    int i = s.objects.len() - 1
+    while (i >= 0) {
+        out.push(s.objects[i])
+        i -= 1
+    }
+    return out
+}
+function members(Scene s, string group) -> list<string> {
+    list<string> out = []
+    for o in front(s) {
+        if (o.group == group) { out.push(o.name) }
+    }
+    return out
+}
+function rows(Scene s, list<string> folded) -> list<Row> {
+    list<Row> out = []
+    list<Obj> all = front(s)
+    string last = ""
+    for i in (0..all.len() - 1) {
+        Obj o = all[i]
+        if (o.group != "" && o.group != last) { out.push(Row(o.group, null, o.name)) }
+        last = o.group
+        if (o.group == "" || !(o.group in folded)) { out.push(Row(o.group, o, i + 1 < all.len() ? all[i + 1].name : "")) }
+    }
+    return out
+}
+// names를 before 앞으로 옮긴다. keep이면 그룹은 그대로 둔다
+function move(Scene s, list<string> names, string before, string group, bool keep) -> void {
+    list<Obj> rest = []
+    list<Obj> moved = []
+    int at = -1
+    for o in front(s) {
+        if (o.name == before) { at = rest.len() }
+        if (o.name in names) {
+            if (!keep) { o.group = group }
+            moved.push(o)
+        } else {
+            rest.push(o)
+        }
+    }
+    if (at < 0) { at = rest.len() }
+    for i in (0..moved.len() - 1) { rest.insert(at + i, moved[i]) }
+    s.objects = []
+    int i = rest.len() - 1
+    while (i >= 0) {
+        s.objects.push(rest[i])
+        i -= 1
+    }
+    model.tidyGroups(s)
+}
+// 그룹이 끝나는 자리: 그룹 다음에 오는 오브젝트
+function after(Scene s, string group) -> string {
+    bool in_ = false
+    for o in front(s) {
+        if (o.group == group) { in_ = true } else if (in_) { return o.name }
+    }
+    return ""
+}
+function freeGroup(Scene s) -> string {
+    list<string> used = model.groupNames(s)
+    int n = 1
+    while ("그룹${n}" in used) { n += 1 }
+    return "그룹${n}"
+}

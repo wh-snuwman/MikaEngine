@@ -1,0 +1,60 @@
+// 키보드와 마우스. 화면 프레임마다 read()로 모으고, 게임은 틱마다 꺼내 쓴다.
+import graphics
+import core.blocks
+
+extern function GetFocus() -> int
+extern function GetAsyncKeyState(int) -> int
+
+function hasFocus(int window) -> bool { return window != 0 && GetFocus() == window }
+// 지난번에 물어본 뒤로 왼쪽 단추를 누른 적이 있나. 한 프레임보다 짧은 클릭도 잡는다
+function tapped() -> bool {
+    int state = GetAsyncKeyState(1)
+    return state % 2 != 0
+}
+
+class Input {
+    function init() {
+        dict<string:bool> this.held = {}
+        list<string> this.pressed = []      // 지난 틱 이후 새로 눌린 키
+        list<string> this.released = []     // 새로 뗀 키
+        float this.mouseX = 0.0             // 게임 화면 좌표 (가운데 0,0 / 위쪽 +)
+        float this.mouseY = 0.0
+        bool this.down = false
+        int this.window = 0                 // 내 창. -1이면 창이 하나뿐인 게임, 0이면 직접 읽지 않는다
+        bool this.clicked = false
+        bool this.raw = false               // 창 메시지를 직접 처리하는 중이라 keyJustPressed가 지워지지 않는다
+        list<string> this.names = blocks.keyNames()
+        for k in this.names {
+            this.held[k] = false
+        }
+    }
+    function read(bool active) -> void {
+        int focus = this.window == 0 ? 0 : GetFocus()
+        bool focused = focus != 0 && (this.window == -1 || focus == this.window)
+        for k in this.names {
+            int code = blocks.keyCode(k)
+            bool now = active && graphics.keyPressed(code)
+            bool fresh = this.raw ? now && !this.held[k] : active && graphics.keyJustPressed(code)
+            // 한글 상태에서는 글자 키가 입력기로 가서 보이지 않으므로 키보드를 직접 본다
+            if (active && !now && focused && (code >= 65 && code <= 90 || code == 32)) {
+                int state = GetAsyncKeyState(code) % 65536
+                now = (state < 0 ? state + 65536 : state) >= 32768
+                fresh = now && !this.held[k]
+            }
+            if (this.held[k] && !now) { this.released.push(k) }
+            this.held[k] = now
+            if (fresh) {
+                this.pressed.push(k)
+            }
+        }
+    }
+    function isHeld(string key) -> bool {
+        string id = blocks.keyId(key)
+        return id in this.held ? this.held[id] : false
+    }
+    function endTick() -> void {
+        this.pressed.clear()
+        this.released.clear()
+        this.clicked = false
+    }
+}

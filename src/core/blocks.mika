@@ -1,0 +1,202 @@
+// 블록 목록. 편집기(팔레트), 실행기, 검사기, 코드 변환기, AI 설명서가 모두 이 표 하나를 쓴다.
+// method: 블록이 바뀌는 Mika 코드 this.method(...). 비어 있으면 code.mika가 따로 쓴다 (if, while, 대입 ...)
+
+class Param {
+    function init(string kind, string def) {
+        // num cond any text near self target key var list prop ease name args color sound scene msg shape image physics flip word code comment
+        string this.kind = kind
+        string this.def = def
+    }
+}
+
+class Spec {
+    function init(string op, string cat, string method, string label, list<Param> params, int bodies, string help) {
+        string this.op = op
+        string this.cat = cat
+        string this.method = method
+        string this.label = label          // {0}, {1} 자리에 칸이 들어간다
+        list<Param> this.params = params
+        int this.bodies = bodies           // 0 없음, 1 안쪽 블록, 2 안쪽 + 아니면
+        string this.help = help            // AI와 사람에게 보여 줄 설명
+        bool this.hat = op.startsWith("on_") || op == "def" || op == "member"
+    }
+}
+
+function p(string kind, string def) -> Param { return Param(kind, def) }
+
+class Catalog {
+    function init() {
+        list<Spec> this.all = []
+        dict<string:Spec> this.byOp = {}
+        dict<string:Spec> this.byMethod = {}
+        list<string> this.cats = ["이벤트", "제어", "동작", "물리", "표시", "카메라", "데이터", "함수"]
+        dict<string:string> this.colors = {
+            "이벤트": "#1f9d57", "제어": "#2a82e4", "동작": "#8a5cf0", "물리": "#0c919c", "표시": "#e0486c",
+            "카메라": "#a8703a", "데이터": "#c149b0", "함수": "#64758d"
+        }
+        this.fill()
+    }
+    function add(string op, string cat, string method, string label, list<Param> params, int bodies, string help) -> void {
+        Spec s = Spec(op, cat, method, label, params, bodies, help)
+        this.all.push(s)
+        this.byOp[op] = s
+        if (method != "") { this.byMethod[method] = s }
+    }
+    function fill() -> void {
+        string c = "이벤트"
+        this.add("on_start", c, "onStart", "시작할 때", [], 1, "장면이 시작되면 한 번 실행")
+        this.add("on_update", c, "onUpdate", "매 프레임", [], 1, "1/60초마다 실행")
+        this.add("on_timer", c, "onTimer", "{0}초마다", [p("num", "1")], 1, "정한 시간마다 되풀이해서 실행")
+        this.add("on_key", c, "onKey", "{0} 키를 누를 때", [p("key", "space")], 1, "키를 누르는 순간 실행")
+        this.add("on_key_up", c, "onKeyUp", "{0} 키를 뗄 때", [p("key", "space")], 1, "키를 떼는 순간 실행")
+        this.add("on_click", c, "onClick", "클릭할 때", [], 1, "마우스로 이 오브젝트를 누르는 순간 실행")
+        this.add("on_touch", c, "onTouch", "{0}에 닿을 때", [p("near", "")], 1, "닿는 순간 한 번 실행. 떨어졌다 다시 닿으면 또 실행. #태그도 된다")
+        this.add("on_message", c, "onMessage", "{0} 신호를 받을 때", [p("msg", "hit")], 1, "send, sendTo로 보낸 신호를 받으면 실행")
+        this.add("on_clone", c, "onClone", "생성될 때", [], 1, "clone, spawn으로 만들어진 오브젝트에서 실행")
+        this.add("send", c, "send", "신호 {0} 보내기", [p("msg", "hit")], 0, "모든 오브젝트에게 보낸다")
+        this.add("send_to", c, "sendTo", "{0}에게 신호 {1} 보내기", [p("near", ""), p("msg", "hit")], 0, "그 이름 또는 #태그인 오브젝트에게만 보낸다")
+
+        c = "제어"
+        this.add("if", c, "", "만약 {0}", [p("cond", "x > 0")], 1, "조건이 참이면 실행")
+        this.add("if_else", c, "", "만약 {0}", [p("cond", "x > 0")], 2, "참이면 body, 아니면 else 실행")
+        this.add("forever", c, "", "계속 반복", [], 1, "한 번 돌 때마다 1프레임을 쉰다")
+        this.add("repeat", c, "", "{0}번 반복", [p("num", "10")], 1, "한 번 돌 때마다 1프레임을 쉰다")
+        this.add("while", c, "", "{0} 동안 반복", [p("cond", "x < 100")], 1, "한 번 돌 때마다 1프레임을 쉰다")
+        this.add("for_range", c, "", "{0} = {1} 부터 {2} 까지", [p("name", "i"), p("num", "1"), p("num", "5")], 1, "쉬지 않고 한 프레임 안에 모두 돈다")
+        this.add("for_each", c, "", "{0} : 목록 {1} 하나씩", [p("name", "item"), p("list", "")], 1, "목록의 값을 하나씩 꺼내며 돈다. 쉬지 않는다")
+        this.add("while_now", c, "", "{0} 동안 즉시 반복", [p("cond", "x < 100")], 1, "프레임을 쉬지 않는다. 끝나지 않으면 게임이 멈춘다")
+        this.add("break", c, "", "반복 나가기", [], 0, "가장 가까운 반복에서 나간다")
+        this.add("continue", c, "", "다음 반복으로", [], 0, "남은 블록을 건너뛰고 다음 바퀴로 간다")
+        this.add("wait", c, "wait", "{0}초 기다리기", [p("num", "1")], 0, "초 단위로 기다린다")
+        this.add("wait_until", c, "", "{0} 될 때까지 기다리기", [p("cond", "onGround")], 0, "조건이 참이 될 때까지 기다린다")
+        this.add("tick", c, "tick", "한 프레임 쉬기", [], 0, "다음 프레임까지 쉰다")
+        this.add("stop_script", c, "", "여기서 끝내기", [], 0, "이 스크립트(함수 안이면 함수)를 끝낸다. return")
+        this.add("clone", c, "clone", "{0} 복제", [p("self", "self")], 0, "지금 상태를 물려받은 복제본을 만든다. self는 자기 자신")
+        this.add("spawn", c, "spawn", "{0} 생성  x {1} y {2}", [p("target", ""), p("num", "x"), p("num", "y")], 0, "처음 상태의 오브젝트를 그 자리에 새로 만든다. 총알, 적에 쓴다")
+        this.add("delete", c, "destroy", "이 오브젝트 제거", [], 0, "게임에서 없앤다")
+        this.add("goto_scene", c, "goToScene", "장면 {0} 열기", [p("scene", "")], 0, "변수는 유지된다")
+        this.add("restart", c, "restartGame", "게임 다시 시작", [], 0, "변수까지 초기화하고 첫 장면부터 다시 시작한다")
+        this.add("end_game", c, "endGame", "게임 끝내기 {0}", [p("text", "GAME OVER")], 0, "글을 보여 주고 멈춘다. 클릭이나 스페이스로 다시 시작된다")
+
+        c = "동작"
+        this.add("set_prop", c, "", "{0} = {1}", [p("prop", "x"), p("num", "0")], 0, "속성 정하기. x y w h angle dir vx vy")
+        this.add("add_prop", c, "", "{0} += {1}", [p("prop", "angle"), p("num", "5")], 0, "속성에 더하기. 벽을 무시한다")
+        this.add("move_x", c, "moveX", "가로로 {0} 이동", [p("num", "5")], 0, "오른쪽이 +. body와 mover는 벽에 막힌다")
+        this.add("move_y", c, "moveY", "세로로 {0} 이동", [p("num", "5")], 0, "위쪽이 +. body와 mover는 벽에 막힌다")
+        this.add("move", c, "move", "이동 방향으로 {0} 전진", [p("num", "5")], 0, "dir 방향으로 움직인다. 0 오른쪽, 90 위")
+        this.add("goto_xy", c, "goTo", "x {0} y {1} 로 순간 이동", [p("num", "0"), p("num", "0")], 0, "가운데가 (0, 0)")
+        this.add("goto_obj", c, "goToObject", "{0} 위치로 순간 이동", [p("target", "")], 0, "오브젝트나 마우스 위치로")
+        this.add("glide", c, "glide", "{0}초 동안 x {1} y {2} 로 이동", [p("num", "1"), p("num", "0"), p("num", "0")], 0, "도착할 때까지 이 스크립트가 기다린다")
+        this.add("tween", c, "tween", "{0} 을 {1} 까지 {2}초 {3}", [p("tweenprop", "scale"), p("num", "120"), p("num", "0.3"), p("ease", "out")], 0, "기다리지 않고 부드럽게 바꾼다. x y w h angle alpha scale / linear in out inout back")
+        this.add("look_at", c, "lookAt", "{0} 바라보기", [p("target", "")], 0, "이동 방향 dir을 그쪽으로 돌린다")
+        this.add("follow", c, "follow", "{0} 쪽으로 {1} 접근", [p("target", ""), p("num", "2")], 0, "한 번에 그만큼 다가간다. 반복 안에서 쓴다")
+        this.add("bounce", c, "bounceOff", "{0} 에 닿으면 튕기기", [p("near", "edge")], 0, "이동 방향과 속도를 반사한다. 반복 안에서 쓴다")
+        this.add("arrow_move", c, "useArrowKeys", "방향키로 조작  속도 {0}", [p("num", "5")], 0, "한 번 실행하면 계속 적용된다. 0이면 해제")
+        this.add("keep_inside", c, "keepInside", "화면 안에 가두기", [], 0, "한 번 실행하면 계속 적용된다")
+
+        c = "물리"
+        this.add("platformer", c, "usePlatformer", "플랫포머 조작  속도 {0} 점프 {1}", [p("num", "5"), p("num", "15")], 0, "한 번 실행하면 계속 적용된다. physics가 body여야 한다. 점프 15는 약 140 높이")
+        this.add("set_velocity", c, "setVelocity", "속도 정하기  x {0} y {1}", [p("num", "0"), p("num", "12")], 0, "프레임마다 움직이는 양")
+        this.add("add_velocity", c, "addVelocity", "속도 더하기  x {0} y {1}", [p("num", "0"), p("num", "5")], 0, "밀기, 넉백")
+        this.add("set_physics", c, "setPhysics", "물리 종류 {0}", [p("physics", "body")], 0, "none, body(중력), mover(벽에 막힘), solid(벽)")
+        this.add("set_gravity", c, "setGravity", "중력 배율 {0}", [p("num", "1")], 0, "1이 보통, 0이면 뜬다")
+        this.add("set_bounce", c, "setBounciness", "탄성 {0}", [p("num", "0.6")], 0, "0 안 튀김, 1 그대로 튀김")
+        this.add("set_friction", c, "setFriction", "바닥 마찰 {0}", [p("num", "0.15")], 0, "0~1. 땅에서 가로 속도가 줄어드는 비율")
+
+        c = "표시"
+        this.add("show", c, "show", "보이기", [], 0, "보이게 한다")
+        this.add("hide", c, "hide", "숨기기", [], 0, "숨은 오브젝트는 닿지 않는다")
+        this.add("set_text", c, "setText", "글자 {0}", [p("text", "")], 0, "보이는 글을 바꾼다")
+        this.add("say", c, "say", "말풍선 {0} {1}초", [p("text", ""), p("num", "2")], 0, "기다리지 않는다")
+        this.add("set_color", c, "setColor", "색 {0}", [p("color", "#e5484d")], 0, "#rrggbb")
+        this.add("set_shape", c, "setShape", "도형 {0}", [p("shape", "circle")], 0, "도형 이름")
+        this.add("set_image", c, "setImage", "그림 {0}", [p("image", "")], 0, "images 폴더의 파일. 걷기 같은 애니메이션에 쓴다")
+        this.add("set_size", c, "setSize", "크기  w {0} h {1}", [p("num", "60"), p("num", "60")], 0, "기준 크기를 바꾼다")
+        this.add("set_scale", c, "setScale", "배율 {0}%", [p("num", "100")], 0, "기준 크기가 100")
+        this.add("add_scale", c, "addScale", "배율 {0}% 더하기", [p("num", "10")], 0, "더하거나 뺀다")
+        this.add("set_alpha", c, "setAlpha", "불투명도 {0}%", [p("num", "50")], 0, "0 투명, 100 불투명")
+        this.add("flip", c, "setFlip", "{0} 보기", [p("flip", "left")], 0, "left 또는 right")
+        this.add("particles", c, "particles", "파티클 {0} {1}개", [p("color", "#ffd43b"), p("num", "14")], 0, "조각이 터진다")
+        this.add("sound", c, "playSound", "효과음 {0}", [p("sound", "coin")], 0, "jump coin hit win lose click laser powerup")
+        this.add("note", c, "playNote", "음 {0} {1}초", [p("num", "60"), p("num", "0.2")], 0, "60은 가운데 도, 1마다 반음")
+
+        c = "카메라"
+        this.add("camera_follow", c, "cameraFollow", "카메라가 {0} 따라가기", [p("self", "self")], 0, "self는 자기 자신")
+        this.add("camera_goto", c, "cameraGoTo", "카메라 위치  x {0} y {1}", [p("num", "0"), p("num", "0")], 0, "따라가기를 끄고 옮긴다")
+        this.add("camera_zoom", c, "cameraZoom", "카메라 확대 {0}%", [p("num", "150")], 0, "100이 보통")
+        this.add("camera_shake", c, "cameraShake", "화면 흔들기 {0}", [p("num", "8")], 0, "맞았을 때 4~12")
+        this.add("background", c, "setBackground", "배경색 {0}", [p("color", "#1b2540")], 0, "#rrggbb")
+
+        c = "데이터"
+        this.add("set_var", c, "", "{0} = {1}", [p("var", "score"), p("any", "0")], 0, "게임 변수(score), 지역 변수, 이 오브젝트의 필드(this.hp)에 넣는다")
+        this.add("add_var", c, "", "{0} += {1}", [p("var", "score"), p("any", "1")], 0, "더하기. 빼려면 음수. 글자 변수에는 글자를 잇는다")
+        this.add("local", c, "", "지역 변수 {0} = {1}", [p("name", "speed"), p("any", "0")], 0, "이 묶음 안에서만 쓰는 변수를 만든다")
+        this.add("list_push", c, "", "목록 {0} 에 {1} 추가", [p("list", ""), p("any", "0")], 0, "맨 뒤에 넣는다")
+        this.add("list_set", c, "", "목록 {0} [{1}] = {2}", [p("list", ""), p("num", "0"), p("any", "0")], 0, "번호는 0부터")
+        this.add("list_remove", c, "", "목록 {0} [{1}] 제거", [p("list", ""), p("num", "0")], 0, "번호는 0부터")
+        this.add("list_clear", c, "", "목록 {0} 비우기", [p("list", "")], 0, "모두 지운다")
+        this.add("save", c, "saveData", "저장 {0} = {1}", [p("word", "best"), p("num", "score")], 0, "게임을 꺼도 남는다. 식에서 loadData(이름, 기본값)으로 읽는다")
+        this.add("log", c, "log", "콘솔 출력 {0}", [p("text", "")], 0, "편집기 콘솔에 남긴다")
+
+        c = "함수"
+        this.add("def", c, "", "함수 {0} ( {1} )", [p("name", "attack"), p("params", "")], 1, "이 오브젝트의 함수. 매개변수는 float power, string kind 처럼 쓴다")
+        this.add("call", c, "", "{0} ( {1} ) 실행", [p("func", "attack"), p("args", "")], 0, "함수를 부르고 끝날 때까지 기다린다")
+        this.add("comment", c, "", "// {0}", [p("comment", "")], 0, "설명")
+        this.add("code", c, "", "{0}", [p("code", "print(\"hello\")")], 0, "Mika 코드를 그대로 쓴다. 이 블록이 있으면 컴파일해서 실행한다")
+        this.add("member", c, "", "{0}", [p("code", "function area() -> float {\n    return this.w * this.h\n}")], 0, "클래스에 넣을 Mika 함수. 값을 돌려주는 함수를 만들 때 쓴다")
+    }
+    function find(string op) -> Spec {
+        return op in this.byOp ? this.byOp[op] : null
+    }
+    function color(string op) -> string {
+        Spec s = this.find(op)
+        return s == null ? "#868e96" : this.colors[s.cat]
+    }
+}
+
+function propNames() -> list<string> { return ["x", "y", "w", "h", "angle", "dir", "vx", "vy"] }
+function tweenProps() -> list<string> { return ["x", "y", "w", "h", "angle", "alpha", "scale"] }
+function easeNames() -> list<string> { return ["linear", "in", "out", "inout", "back"] }
+
+function keyNames() -> list<string> {
+    list<string> out = ["left", "right", "up", "down", "space", "enter"]
+    for c in "a b c d e f g h i j k l m n o p q r s t u v w x y z 0 1 2 3 4 5 6 7 8 9".split(" ") {
+        out.push(c)
+    }
+    return out
+}
+function keyLabel(string key) -> string {
+    dict<string:string> names = {"left": "왼쪽", "right": "오른쪽", "up": "위쪽", "down": "아래쪽", "space": "스페이스", "enter": "엔터"}
+    return key in names ? names[key] : key.upper()
+}
+// "왼쪽"처럼 쓴 이름도 받는다
+function keyId(string name) -> string {
+    dict<string:string> ids = {
+        "왼쪽": "left", "오른쪽": "right", "위": "up", "위쪽": "up", "아래": "down", "아래쪽": "down",
+        "스페이스": "space", "엔터": "enter"
+    }
+    return name in ids ? ids[name] : name.lower()
+}
+function keyCode(string key) -> int {
+    dict<string:int> codes = {"left": 263, "right": 262, "up": 265, "down": 264, "space": 32, "enter": 257}
+    if (key in codes) {
+        return codes[key]
+    }
+    int i = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".indexOf(key.upper())
+    if (key.len() == 1 && i >= 0) {
+        return 65 + i
+    }
+    i = "0123456789".indexOf(key)
+    return key.len() == 1 && i >= 0 ? 48 + i : -1
+}
+
+function soundNames() -> list<string> { return ["jump", "coin", "hit", "win", "lose", "click", "laser", "powerup"] }
+function soundLabel(string s) -> string {
+    dict<string:string> names = {"jump": "점프", "coin": "동전", "hit": "부딪힘", "win": "성공", "lose": "실패", "click": "딸깍", "laser": "레이저", "powerup": "강화"}
+    return names.get(s, s)
+}
+function physicsNames() -> list<string> { return ["none", "body", "mover", "solid"] }
+function physicsLabel(string s) -> string {
+    dict<string:string> names = {"none": "없음", "body": "중력", "mover": "충돌만", "solid": "벽"}
+    return names.get(s, s)
+}

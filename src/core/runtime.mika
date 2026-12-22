@@ -1,0 +1,687 @@
+// 즉시 실행기: 블록만으로 된 게임을 컴파일하지 않고 편집기 안에서 바로 돌린다.
+// 물리와 동작은 world.mika를 쓰므로 컴파일된 게임(MikaEngine.mika)과 똑같이 움직인다.
+import core.gfx
+import core.expr
+import core.blocks
+import core.model
+import core.world
+import core.sound
+from core.expr import Expr, Piece, Names
+from core.blocks import Catalog, Spec
+from core.model import Project, Scene, Obj, Block
+from core.world import Actor, World, Hook, Script
+from core.sound import Sound
+
+// 값: k 0 숫자, 1 글자, 2 참/거짓, 3 목록
+class Val {
+    function init(int k, float n, string s) {
+        int this.k = k
+        float this.n = n
+        string this.s = s
+        list<Val> this.items = []
+    }
+    function yes() -> bool { return this.k == 1 ? this.s != "" : this.n != 0.0 }
+    function text() -> string {
+        if (this.k == 1) { return this.s }
+        if (this.k == 2) { return this.n != 0.0 ? "true" : "false" }
+        if (this.k == 3) {
+            list<string> out = []
+            for v in this.items { out.push(v.text()) }
+            return "[" + ", ".join(out) + "]"
+        }
+        return world.numText(this.n)
+    }
+}
+function vnum(float n) -> Val { return Val(0, n, "") }
+function vbool(bool b) -> Val { return Val(2, b ? 1.0 : 0.0, "") }
+function vtext(string s) -> Val { return Val(1, 0.0, s) }
+
+// 미리 해석해 둔 블록
+class Arg {
+    function init(string raw) {
+        string this.raw = raw
+        Expr this.expr = null
+        list<Piece> this.pieces = []
+        list<Expr> this.list_ = []
+    }
+}
+class Code {
+    function init(string op) {
+        string this.op = op
+        list<Arg> this.args = []
+        list<Code> this.body = []
+        list<Code> this.other = []
+        list<string> this.params = []
+    }
+}
+class BlockHook : Hook {
+    function init(int id, string event, string arg, Code code) {
+        super.init(id, event, arg)
+        Code this.code = code
+    }
+}
+class Piecewise : Actor {
+    function init(string name, string shape) {
+        super.init(name, shape)
+        list<Piece> this.pieces = []
+        dict<string:Val> this.fields = {}
+        dict<string:Code> this.defs = {}
+    }
+}
+
+class Frame {
+    function init(list<Code> code, string kind, Code owner) {
+        list<Code> this.code = code
+        int this.ip = 0
+        string this.kind = kind         // "" forever repeat while while_now range each call
+        Code this.owner = owner
+        int this.at = 0
+        int this.last = 0
+        bool this.check = false         // 바퀴를 돌기 전에 조건을 봐야 한다
+        list<Val> this.items = []
+    }
+    function loops() -> bool { return this.kind != "" && this.kind != "call" }
+}
+class BlockScript : Script {
+    function init(Actor a, Hook hook, Code code) {
+        super.init(a, hook)
+        list<Frame> this.frames = [Frame(code.body, hook.event in ["on_update", "on_timer"] ? "forever" : "", code)]
+        dict<string:Val> none = {}
+        list<dict<string:Val>> this.scopes = [none]
+        bool this.gliding = false
+        float this.t0 = 0.0
+        float this.t1 = 0.0
+        float this.sx = 0.0
+        float this.sy = 0.0
+        float this.tx = 0.0
+        float this.ty = 0.0
+    }
+}
+
+class Runner : World {
+    function init(Project p, string folder, Catalog cat, Sound sound) {
+        super.init(p.width, p.height, folder, sound)
+        Project this.p = p
+        Catalog this.cat = cat
+        Names this.names = Names()
+        dict<string:Val> this.vars = {}
+        dict<string:Val> this.locals = {}
+        dict<string:list<Hook>> this.hookCache = {}
+        dict<string:dict<string:Code>> this.defCache = {}
+        int this.lastHook = 0
+        Scene this.scene = null
+        bool this.everything = false    // 편집 화면은 비활성 오브젝트도 갖고 있어야 한다
+    }
+
+    // ---- 준비 ----
+
+    function compileBlocks(list<Block> bs, string where) -> list<Code> {
+        list<Code> out = []
+        for b in bs {
+            if (b.op == "comment" || b.op == "loose") { continue }
+            Spec s = this.cat.find(b.op)
+            if (s == null || b.op == "code" || b.op == "member") {
+                this.note("${where}: 바로 실행할 수 없는 블록 ${b.op}")
+                continue
+            }
+            Code c = Code(b.op)
+            for i in (0..s.params.len() - 1) {
+                Arg a = Arg(i < b.args.len() ? b.args[i] : s.params[i].def)
+                string kind = s.params[i].kind
+                if (model.isExprKind(kind)) {
+                    var e = expr.parse(a.raw, this.names)
+                    if (e is error) {
+                        this.note("${where}: [${a.raw}] ${e.message}")
+                        a.expr = Expr("num", "0")
+                    } else {
+                        a.expr = e
+                    }
+                } else if (kind == "text") {
+                    a.pieces = this.compileText(a.raw, where)
+                } else if (kind == "args") {
+                    list<Expr> none = []
+                    a.list_ = expr.parseList(a.raw, this.names) else none
+                } else if (kind == "params") {
+                    model.ParamList ps = model.readParams(a.raw)
+                    c.params = ps.names
+                }
+                c.args.push(a)
+            }
+            c.body = this.compileBlocks(b.body, where)
+            c.other = this.compileBlocks(b.other, where)
+            // {0}초마다: 기다렸다가 안쪽을 실행하기를 되풀이한다
+            if (b.op == "on_timer") {
+                Code w = Code("wait")
+                w.args.push(c.args[0])
+                c.body.insert(0, w)
+            }
+            out.push(c)
+        }
+        return out
+    }
+    function compileText(string text, string where) -> list<Piece> {
+        var parts = expr.parseText(text, this.names)
+        if (parts is error) {
+            this.note("${where}: [${text}] ${parts.message}")
+            return [Piece(text, null)]
+        }
+        return parts
+    }
+    function make(string name) -> Actor {
+        Obj o = this.scene == null ? null : this.scene.find(name)
+        if (o == null) { return null }
+        Piecewise a = Piecewise(o.name, o.shape)
+        a.image = o.image
+        a.tag = o.tag
+        a.pieces = this.compileText(o.text, o.name)
+        a.fill = gfx.parseColor(o.color)
+        a.place(o.x, o.y, o.w, o.h)
+        a.angle = o.angle
+        a.alpha = o.alpha / 100.0
+        a.visible = o.visible
+        a.fixed = o.fixed
+        a.physics = o.physics
+        a.world = this
+        for n in o.fieldNames { a.fields[n] = this.initial(o.fields[n], a) }
+        if (!(name in this.hookCache)) {
+            list<Hook> hooks = []
+            dict<string:Code> defs = {}
+            for c in this.compileBlocks(o.scripts, o.name) {
+                if (c.op == "def") {
+                    defs[c.args[0].raw] = c
+                    continue
+                }
+                this.lastHook += 1
+                string arg = c.op in ["on_key", "on_key_up", "on_touch", "on_message"] ? c.args[0].raw : ""
+                hooks.push(BlockHook(this.lastHook, c.op, c.op.startsWith("on_key") ? blocks.keyId(arg) : arg, c))
+            }
+            this.hookCache[name] = hooks
+            this.defCache[name] = defs
+        }
+        a.hooks = this.hookCache[name]
+        a.defs = this.defCache[name]
+        return a
+    }
+    function initial(string value, Actor a) -> Val {
+        var e = expr.parse(value, this.names)
+        if (e is error) { return vtext(value) }
+        return this.eval(e, a)
+    }
+    function resetVars() -> void {
+        this.vars = {}
+        this.locals = {}
+        for name in this.p.varNames { this.vars[name] = this.initial(this.p.vars[name], this.nobody) }
+    }
+    function firstScene() -> string { return this.p.scenes[0].name }
+    function build(string name) -> void {
+        this.scene = this.p.scene(name)
+        this.hookCache = {}
+        this.defCache = {}
+        if (this.scene == null) {
+            this.note("장면 '${name}'이(가) 없어요")
+            return
+        }
+        this.background = this.scene.background
+        for o in this.scene.objects {
+            if (!o.active && !this.everything) { continue }
+            Actor a = this.make(o.name)
+            this.prepare(a)
+            this.addActor(a)
+        }
+    }
+    function open(Actor a, Hook h) -> Script {
+        BlockHook b = h as BlockHook
+        return BlockScript(a, h, b.code)
+    }
+    function captionOf(Actor a) -> string {
+        if (a.captioned) { return a.caption }
+        Piecewise q = a as Piecewise
+        return q.pieces.len() == 0 ? "" : this.textOf(q.pieces, a)
+    }
+
+    // ---- 식 계산 ----
+
+    function eval(Expr e, Actor a) -> Val {
+        string kind = e.kind
+        if (kind == "num") { return vnum(e.num) }
+        if (kind == "str") { return vtext(e.name) }
+        if (kind == "bool") { return vbool(e.name == "true") }
+        if (kind == "var" && e.name in this.locals) { return this.locals[e.name] }
+        if (kind == "var" || kind == "global") {
+            if (e.name in this.vars) { return this.vars[e.name] }
+            this.note("${a.name}: 변수 '${e.name}'이(가) 없어요")
+            return vnum(0.0)
+        }
+        if (kind == "field") {
+            Piecewise q = a as Piecewise
+            if (e.name in q.fields) { return q.fields[e.name] }
+            this.note("${a.name}: 필드 'this.${e.name}'이(가) 없어요")
+            return vnum(0.0)
+        }
+        if (kind == "prop") { return this.prop(e.name, a) }
+        if (kind == "get") { return this.prop(e.name, a.other(this.eval(e.kids[0], a).text())) }
+        if (kind == "neg") { return vnum(0.0 - this.eval(e.kids[0], a).n) }
+        if (kind == "not") { return vbool(!this.eval(e.kids[0], a).yes()) }
+        if (kind == "call") { return this.callFn(e, a) }
+        if (kind == "list") {
+            Val out = Val(3, 0.0, "")
+            for k in e.kids { out.items.push(this.eval(k, a)) }
+            return out
+        }
+        Val l = this.eval(e.kids[0], a)
+        if (kind == "index") {
+            int i = int(this.eval(e.kids[1], a).n)
+            int n = l.k == 1 ? l.s.len() : l.items.len()
+            if (i < 0) { i += n }
+            if (i < 0 || i >= n) {
+                this.note("${a.name}: 목록에 ${i}번이 없어요 (0부터 ${n - 1}까지)")
+                return vnum(0.0)
+            }
+            return l.k == 1 ? vtext(l.s[i]) : l.items[i]
+        }
+        string op = e.name
+        if (op == "&&") { return l.yes() ? vbool(this.eval(e.kids[1], a).yes()) : vbool(false) }
+        if (op == "||") { return l.yes() ? vbool(true) : vbool(this.eval(e.kids[1], a).yes()) }
+        Val r = this.eval(e.kids[1], a)
+        if (op == "+") {
+            if (l.k == 1 || r.k == 1) { return vtext(l.text() + r.text()) }
+            return vnum(l.n + r.n)
+        }
+        if (op == "==" || op == "!=") {
+            bool same = l.k == 1 || r.k == 1 ? l.text() == r.text() : l.n == r.n
+            return vbool(op == "==" ? same : !same)
+        }
+        if (op == "in") {
+            if (r.k == 1) { return vbool(l.text() in r.s) }
+            for v in r.items {
+                if (v.text() == l.text()) { return vbool(true) }
+            }
+            return vbool(false)
+        }
+        float x = l.n
+        float y = r.n
+        if (op == "-") { return vnum(x - y) }
+        if (op == "*") { return vnum(x * y) }
+        if (op == "<") { return vbool(x < y) }
+        if (op == ">") { return vbool(x > y) }
+        if (op == "<=") { return vbool(x <= y) }
+        if (op == ">=") { return vbool(x >= y) }
+        if (y == 0.0) {
+            this.note("${a.name}: 0으로 나눌 수 없어요")
+            return vnum(0.0)
+        }
+        if (op == "/") { return vnum(x / y) }
+        return vnum(x % y)
+    }
+
+    function prop(string name, Actor a) -> Val {
+        if (name == "onGround") { return vbool(a.onGround) }
+        if (name == "visible") { return vbool(a.visible) }
+        if (name == "mouseX") { return vnum(a.mouseX()) }
+        if (name == "mouseY") { return vnum(a.mouseY()) }
+        if (name == "mouseDown") { return vbool(this.input.down) }
+        if (name == "time") { return vnum(this.now) }
+        return vnum(this.readProp(a, name))
+    }
+    function callFn(Expr e, Actor a) -> Val {
+        string f = e.name
+        Val v = this.eval(e.kids[0], a)
+        if (f == "len") { return vnum(float(v.k == 1 ? v.s.len() : v.items.len())) }
+        if (f == "touching") { return vbool(a.touching(v.text())) }
+        if (f == "key") { return vbool(a.key(v.text())) }
+        if (f == "pressed") { return vbool(a.pressed(v.text())) }
+        if (f == "distance") { return vnum(a.distance(v.text())) }
+        if (f == "angleTo") { return vnum(a.angleTo(v.text())) }
+        if (f == "count") { return vnum(a.count(v.text())) }
+        if (f == "text") { return vtext(v.text()) }
+        if (f == "number") { return vnum(a.number(v.text())) }
+        float x = v.n
+        if (f == "abs") { return vnum(a.abs(x)) }
+        if (f == "round") { return vnum(a.round(x)) }
+        if (f == "floor") { return vnum(a.floor(x)) }
+        if (f == "ceil") { return vnum(a.ceil(x)) }
+        if (f == "sqrt") { return vnum(a.sqrt(x)) }
+        if (f == "sign") { return vnum(a.sign(x)) }
+        if (f == "sin") { return vnum(a.sin(x)) }
+        if (f == "cos") { return vnum(a.cos(x)) }
+        float y = this.eval(e.kids[1], a).n
+        if (f == "loadData") { return vnum(a.loadData(v.text(), y)) }
+        if (f == "random") { return vnum(a.random(x, y)) }
+        if (f == "ray") { return vnum(a.ray(x, y)) }
+        if (f == "pow") { return vnum(a.pow(x, y)) }
+        if (f == "min") { return vnum(a.min(x, y)) }
+        if (f == "max") { return vnum(a.max(x, y)) }
+        float z = this.eval(e.kids[2], a).n
+        return vnum(f == "clamp" ? a.clamp(x, y, z) : a.lerp(x, y, z))
+    }
+    function textOf(list<Piece> pieces, Actor a) -> string {
+        string out = ""
+        for p in pieces {
+            out += p.expr == null ? p.text : this.eval(p.expr, a).text()
+        }
+        return out
+    }
+
+    // ---- 블록 실행 ----
+
+    function num(Code c, int i, Actor a) -> float { return this.eval(c.args[i].expr, a).n }
+    function str(Code c, int i, Actor a) -> string { return this.textOf(c.args[i].pieces, a) }
+
+    // 이번 틱이 끝날 때까지 실행한다
+    function resume(Script script) -> void {
+        BlockScript t = script as BlockScript
+        this.locals = t.scopes[-1]
+        this.steps(t)
+        if (t.frames.len() == 0) { t.done = true }
+        dict<string:Val> none = {}
+        this.locals = none
+    }
+    function steps(BlockScript t) -> void {
+        int budget = 100000
+        while (t.frames.len() > 0) {
+            if (t.gliding) {
+                float k = t.t1 <= t.t0 ? 1.0 : minFloat((this.now - t.t0) / (t.t1 - t.t0), 1.0)
+                t.a.x = t.sx + (t.tx - t.sx) * k
+                t.a.y = t.sy + (t.ty - t.sy) * k
+                if (k < 1.0) { return }
+                t.gliding = false
+            }
+            budget -= 1
+            if (budget < 0) {
+                this.note("${t.a.name}: 쉬지 않는 반복이 너무 길어요. '한 프레임 쉬기'를 넣어 주세요")
+                return
+            }
+            Frame f = t.frames[-1]
+            if (f.check) {
+                f.check = false
+                if (!this.eval(f.owner.args[0].expr, t.a).yes()) {
+                    t.frames.pop()
+                    continue
+                }
+            }
+            if (f.ip >= f.code.len()) {
+                if (this.wrap(t, f)) { return }
+                continue
+            }
+            Code c = f.code[f.ip]
+            f.ip += 1
+            if (this.flow(t, f, c)) { return }
+        }
+    }
+    // 묶음의 끝. true면 이번 틱은 여기까지
+    function wrap(BlockScript t, Frame f) -> bool {
+        string kind = f.kind
+        f.ip = 0
+        if (kind == "forever") { return true }
+        if (kind == "while") {
+            f.check = true
+            return true
+        }
+        if (kind == "while_now") {
+            f.check = true
+            return false
+        }
+        if (kind == "repeat") {
+            f.at += 1
+            if (f.at >= f.last) { t.frames.pop() }
+            return true
+        }
+        if (kind == "range" || kind == "each") {
+            f.at += 1
+            if (f.at > f.last) {
+                t.frames.pop()
+            } else {
+                this.locals[f.owner.args[0].raw] = kind == "range" ? vnum(float(f.at)) : f.items[f.at]
+            }
+            return false
+        }
+        t.frames.pop()
+        if (kind == "call") { this.leave(t) }
+        return false
+    }
+    function leave(BlockScript t) -> void {
+        t.scopes.pop()
+        this.locals = t.scopes[-1]
+    }
+
+    function flow(BlockScript t, Frame f, Code c) -> bool {
+        string op = c.op
+        Actor a = t.a
+        if (op == "if" || op == "if_else") {
+            if (this.eval(c.args[0].expr, a).yes()) {
+                t.frames.push(Frame(c.body, "", c))
+            } else if (op == "if_else") {
+                t.frames.push(Frame(c.other, "", c))
+            }
+            return false
+        }
+        if (op == "forever") {
+            t.frames.push(Frame(c.body, "forever", c))
+            return false
+        }
+        if (op == "while" || op == "while_now") {
+            Frame r = Frame(c.body, op, c)
+            r.check = true
+            t.frames.push(r)
+            return false
+        }
+        if (op == "repeat") {
+            int n = int(this.num(c, 0, a))
+            if (n > 0) {
+                Frame r = Frame(c.body, "repeat", c)
+                r.last = n
+                t.frames.push(r)
+            }
+            return false
+        }
+        if (op == "for_range") {
+            int lo = int(this.num(c, 1, a))
+            int hi = int(this.num(c, 2, a))
+            if (lo <= hi) {
+                Frame r = Frame(c.body, "range", c)
+                r.at = lo
+                r.last = hi
+                this.locals[c.args[0].raw] = vnum(float(lo))
+                t.frames.push(r)
+            }
+            return false
+        }
+        if (op == "for_each") {
+            Frame r = Frame(c.body, "each", c)
+            r.items = this.eval(c.args[1].expr, a).items[0:]
+            r.last = r.items.len() - 1
+            if (r.items.len() > 0) {
+                this.locals[c.args[0].raw] = r.items[0]
+                t.frames.push(r)
+            }
+            return false
+        }
+        if (op == "break") {
+            while (t.frames.len() > 0) {
+                Frame top = t.frames.pop()
+                if (top.loops()) { break }
+            }
+            return false
+        }
+        if (op == "continue") {
+            while (t.frames.len() > 1 && !t.frames[-1].loops()) { t.frames.pop() }
+            t.frames[-1].ip = t.frames[-1].code.len()
+            return false
+        }
+        if (op == "stop_script") {
+            while (t.frames.len() > 1) {
+                Frame top = t.frames.pop()
+                if (top.kind == "call") {
+                    this.leave(t)
+                    return false
+                }
+            }
+            t.frames[0].ip = t.frames[0].code.len()
+            return false
+        }
+        if (op == "call") {
+            Piecewise q = a as Piecewise
+            if (!(c.args[0].raw in q.defs)) {
+                this.note("${a.name}: 함수 '${c.args[0].raw}'이(가) 없어요")
+                return false
+            }
+            if (t.scopes.len() > 200) {
+                this.note("${a.name}: 함수가 자기 자신을 끝없이 부르고 있어요")
+                t.frames.clear()
+                return true
+            }
+            Code d = q.defs[c.args[0].raw]
+            dict<string:Val> fresh = {}
+            for i in (0..minInt(d.params.len(), c.args[1].list_.len()) - 1) { fresh[d.params[i]] = this.eval(c.args[1].list_[i], a) }
+            t.scopes.push(fresh)
+            this.locals = fresh
+            t.frames.push(Frame(d.body, "call", d))
+            return false
+        }
+        if (op == "wait") {
+            t.until = this.now + maxFloat(this.num(c, 0, a), 0.0)
+            return true
+        }
+        if (op == "tick") { return true }
+        if (op == "wait_until") {
+            if (this.eval(c.args[0].expr, a).yes()) { return false }
+            f.ip -= 1
+            return true
+        }
+        if (op == "glide") {
+            t.gliding = true
+            t.t0 = this.now
+            t.t1 = this.now + this.num(c, 0, a)
+            t.sx = a.x
+            t.sy = a.y
+            t.tx = this.num(c, 1, a)
+            t.ty = this.num(c, 2, a)
+            return false
+        }
+        if (op == "clone") {
+            this.cloneOf(this.nearest(a, c.args[0].raw))
+            return false
+        }
+        if (op == "spawn") {
+            float x = this.num(c, 1, a)
+            this.spawnAt(c.args[0].raw, x, this.num(c, 2, a))
+            return false
+        }
+        if (op == "delete") {
+            a.dead = true
+            return true
+        }
+        if (op == "goto_scene") {
+            this.next = c.args[0].raw
+            return true
+        }
+        if (op == "restart") {
+            this.again = true
+            return true
+        }
+        if (op == "end_game") {
+            this.endWith(this.str(c, 0, a))
+            return true
+        }
+        if (this.data(a, c)) { return false }
+        this.act(a, c)
+        return false
+    }
+
+    function put(Actor a, string target, Val v) -> void {
+        if (target.startsWith("this.")) {
+            Piecewise q = a as Piecewise
+            q.fields[target[5:]] = v
+        } else if (target in this.locals) {
+            this.locals[target] = v
+        } else {
+            this.vars[target.startsWith("vars.") ? target[5:] : target] = v
+        }
+    }
+    function data(Actor a, Code c) -> bool {
+        string op = c.op
+        if (op == "local") {
+            this.locals[c.args[0].raw] = this.eval(c.args[1].expr, a)
+        } else if (op == "set_var") {
+            this.put(a, c.args[0].raw, this.eval(c.args[1].expr, a))
+        } else if (op == "add_var") {
+            string target = c.args[0].raw
+            Val old = this.initial(target, a)
+            Val v = this.eval(c.args[1].expr, a)
+            this.put(a, target, old.k == 1 ? vtext(old.s + v.text()) : vnum(old.n + v.n))
+        } else if (op == "set_prop") {
+            this.writeProp(a, c.args[0].raw, this.num(c, 1, a))
+        } else if (op == "add_prop") {
+            string name = c.args[0].raw
+            this.writeProp(a, name, this.readProp(a, name) + this.num(c, 1, a))
+        } else if (op.startsWith("list_")) {
+            Val xs = this.eval(c.args[0].expr, a)
+            if (op == "list_clear") {
+                xs.items.clear()
+            } else if (op == "list_push") {
+                xs.items.push(this.eval(c.args[1].expr, a))
+            } else {
+                int i = int(this.num(c, 1, a))
+                if (i < 0) { i += xs.items.len() }
+                if (i < 0 || i >= xs.items.len()) {
+                    this.note("${a.name}: 목록에 ${i}번이 없어요")
+                } else if (op == "list_set") {
+                    xs.items[i] = this.eval(c.args[2].expr, a)
+                } else {
+                    xs.items.pop(i)
+                }
+            }
+        } else {
+            return false
+        }
+        return true
+    }
+
+    function act(Actor a, Code c) -> void {
+        string op = c.op
+        string raw = c.args.len() > 0 ? c.args[0].raw : ""
+        if (op == "move_x") { a.moveX(this.num(c, 0, a)) }
+        else if (op == "move_y") { a.moveY(this.num(c, 0, a)) }
+        else if (op == "move") { a.move(this.num(c, 0, a)) }
+        else if (op == "goto_xy") { a.goTo(this.num(c, 0, a), this.num(c, 1, a)) }
+        else if (op == "goto_obj") { a.goToObject(raw) }
+        else if (op == "look_at") { a.lookAt(raw) }
+        else if (op == "follow") { a.follow(raw, this.num(c, 1, a)) }
+        else if (op == "bounce") { a.bounceOff(raw) }
+        else if (op == "keep_inside") { a.keepInside() }
+        else if (op == "arrow_move") { a.useArrowKeys(this.num(c, 0, a)) }
+        else if (op == "platformer") { a.usePlatformer(this.num(c, 0, a), this.num(c, 1, a)) }
+        else if (op == "tween") { a.tween(raw, this.num(c, 1, a), this.num(c, 2, a), c.args[3].raw) }
+        else if (op == "set_velocity") { a.setVelocity(this.num(c, 0, a), this.num(c, 1, a)) }
+        else if (op == "add_velocity") { a.addVelocity(this.num(c, 0, a), this.num(c, 1, a)) }
+        else if (op == "set_physics") { a.setPhysics(raw) }
+        else if (op == "set_gravity") { a.setGravity(this.num(c, 0, a)) }
+        else if (op == "set_bounce") { a.setBounciness(this.num(c, 0, a)) }
+        else if (op == "set_friction") { a.setFriction(this.num(c, 0, a)) }
+        else if (op == "show") { a.show() }
+        else if (op == "hide") { a.hide() }
+        else if (op == "say") { a.say(this.str(c, 0, a), this.num(c, 1, a)) }
+        else if (op == "set_text") { a.setText(this.str(c, 0, a)) }
+        else if (op == "set_color") { a.setColor(raw) }
+        else if (op == "set_shape") { a.setShape(raw) }
+        else if (op == "set_image") { a.setImage(raw) }
+        else if (op == "set_size") { a.setSize(this.num(c, 0, a), this.num(c, 1, a)) }
+        else if (op == "set_scale") { a.setScale(this.num(c, 0, a)) }
+        else if (op == "add_scale") { a.addScale(this.num(c, 0, a)) }
+        else if (op == "set_alpha") { a.setAlpha(this.num(c, 0, a)) }
+        else if (op == "flip") { a.setFlip(raw) }
+        else if (op == "particles") { a.particles(raw, this.num(c, 1, a)) }
+        else if (op == "background") { a.setBackground(raw) }
+        else if (op == "camera_follow") { a.cameraFollow(raw) }
+        else if (op == "camera_goto") { a.cameraGoTo(this.num(c, 0, a), this.num(c, 1, a)) }
+        else if (op == "camera_zoom") { a.cameraZoom(this.num(c, 0, a)) }
+        else if (op == "camera_shake") { a.cameraShake(this.num(c, 0, a)) }
+        else if (op == "sound") { a.playSound(raw) }
+        else if (op == "note") { a.playNote(this.num(c, 0, a), this.num(c, 1, a)) }
+        else if (op == "send") { a.send(raw) }
+        else if (op == "send_to") { a.sendTo(raw, c.args[1].raw) }
+        else if (op == "save") { a.saveData(raw, this.num(c, 1, a)) }
+        else if (op == "log") { a.log(this.str(c, 0, a)) }
+        else { this.note("${a.name}: 실행할 수 없는 블록 ${op}") }
+    }
+}

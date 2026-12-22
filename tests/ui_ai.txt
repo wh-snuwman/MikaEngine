@@ -1,0 +1,29 @@
+# AI 도우미: 부탁 -> 검사 -> 고치기 -> 반영 -> 되돌리기
+wait 10
+tap dock:AI
+wait 2
+tap field:ai
+type 하늘을 노란색으로 바꾸고, 플레이어를 따라오는 빨간 몬스터 하나를 추가해 줘. 이름은 추적자
+key 257
+wait 5
+expect job busy
+until job none
+wait 5
+say
+expect last ai
+expect picked 추적자
+expect objects 17
+expect ops on_start,forever,follow
+expect synced yes
+shot 15_ai
+play
+wait 60
+expect playing yes
+stop
+expect problems 0
+wait 90
+expect saved yes
+ctrl 90
+wait 5
+expect objects 17
+expect picked 점수판

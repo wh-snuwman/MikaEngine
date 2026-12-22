@@ -1,0 +1,22 @@
+import MikaEngine
+import project
+import "scenes/놀이터/_scene.mika" as scene1
+import "scenes/둘째/_scene.mika" as scene2
+
+class Main : MikaEngine.Game {
+    function init() {
+        super.init(project.settings())
+        project.Vars this.vars = project.Vars()
+    }
+    function first() -> string { return "놀이터" }
+    function resetVars() -> void { this.vars = project.Vars() }
+    function build(string name) -> void {
+        if (name == "놀이터") {
+            scene1.build(this, this.vars)
+        } else if (name == "둘째") {
+            scene2.build(this, this.vars)
+        }
+    }
+}
+
+MikaEngine.run(Main())

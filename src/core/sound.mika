@@ -1,0 +1,53 @@
+// 소리: 파일 없이 짧은 음을 이어 내는 레트로 효과음. 별도 코어에서 울리므로 게임이 멈추지 않는다.
+extern function Beep(int, int) -> int
+
+// "주파수 길이ms 주파수 길이ms ..." 를 받아 차례로 낸다. "quit"이면 끝
+function player(channel<string> ch) {
+    for line in ch {
+        if (line == "quit") {
+            return
+        }
+        list<string> parts = line.split()
+        int i = 0
+        while (i + 1 < parts.len()) {
+            int hz = int(parts[i]) else 440
+            int ms = int(parts[i + 1]) else 50
+            Beep(minInt(maxInt(hz, 40), 12000), minInt(maxInt(ms, 1), 3000))
+            i += 2
+        }
+    }
+}
+
+class Sound {
+    function init(bool enabled) {
+        channel<string> this.ch = channel()
+        bool this.enabled = enabled
+        bool this.mute = false
+        float this.last = 0.0
+        if (enabled) {
+            parallel player(this.ch)
+        }
+    }
+    function send(string line) -> void {
+        // 한꺼번에 많이 울려 밀리지 않게 간격을 둔다
+        if (!this.enabled || this.mute || time.now() - this.last < 0.05) {
+            return
+        }
+        this.last = time.now()
+        this.ch.send(line)
+    }
+    function play(string name) -> void {
+        dict<string:string> tones = {
+            "jump": "330 35 440 35 590 45", "coin": "988 60 1319 140", "hit": "220 50 150 70 110 90",
+            "win": "523 90 659 90 784 90 1047 220", "lose": "392 130 330 130 262 130 196 260",
+            "click": "1200 18", "laser": "1500 25 1100 25 750 25 450 30", "powerup": "440 50 554 50 659 50 880 110"
+        }
+        if (name in tones) {
+            this.send(tones[name])
+        }
+    }
+    function note(float n, float seconds) -> void {
+        int hz = int(440.0 * pow(2.0, (n - 69.0) / 12.0))
+        this.send("${hz} ${int(seconds * 1000.0)}")
+    }
+}

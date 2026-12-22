@@ -1,0 +1,15 @@
+import MikaEngine
+from project import Vars
+
+class Help : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("설명", "text")
+        Vars this.vars = vars
+        this.place(0, -150, 300, 22)
+        this.setColor("#ced4da")
+    }
+
+    function label() -> string {
+        return "바구니를 마우스로 움직여 별을 받으세요"
+    }
+}

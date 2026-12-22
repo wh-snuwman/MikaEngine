@@ -1,0 +1,565 @@
+// 코드 편집기: 줄 번호, 구문 색, 선택, 자동 들여쓰기, 흐린 제안(TAB).
+// 되돌리기는 편집기 전체 기록을 함께 쓴다. 블록과 코드는 같은 것이기 때문이다.
+import core.gfx
+import core.code
+import core.expr
+import editor.ui
+from core.gfx import Gfx
+from core.code import Tok
+from editor.ui import UI
+
+class Seg {
+    function init(string text, float x, string color) {
+        string this.text = text
+        float this.x = x
+        string this.color = color
+    }
+}
+// 제안 하나. after: "this." "vars." 또는 "" 뒤에서만 나온다
+class Hint {
+    function init(string after, string name, string text, string help) {
+        string this.after = after
+        string this.name = name
+        string this.text = text
+        string this.help = help
+    }
+}
+
+class CodeEdit {
+    function init(UI ui) {
+        UI this.ui = ui
+        Gfx this.g = ui.g
+        list<string> this.lines = [""]
+        list<list<Seg>> this.segs = []
+        int this.row = 0
+        int this.col = 0
+        int this.fromRow = 0            // 선택의 다른 쪽 끝
+        int this.fromCol = 0
+        float this.x = 0.0              // 스크롤
+        float this.y = 0.0
+        bool this.follow = false        // 커서가 보이게 스크롤
+        bool this.dragging = false
+        bool this.changed = false
+        bool this.moved = false         // 사용자가 커서를 옮겼다
+        float this.typedAt = 0.0
+        int this.errorLine = 0
+        string this.errorText = ""
+        int this.markFrom = 0           // 고른 블록의 줄 (1부터, 0이면 없음)
+        int this.markTo = 0
+        string this.markColor = ""
+        list<Hint> this.hints = []
+        Hint this.ghost = null
+        string this.ghostText = ""
+        float this.size = 13.0
+        float this.high = 20.0
+        bool this.helps = true          // 자동 완성 제안
+        this.recolor()
+    }
+    function on() -> bool { return this.ui.focus == "code" }
+    function text() -> string { return "\n".join(this.lines) }
+    function setText(string text) -> void {
+        list<string> next = text.replace("\r", "").split("\n")
+        this.lines = next
+        this.row = minInt(this.row, next.len() - 1)
+        this.col = minInt(this.col, next[this.row].len())
+        this.drop()
+        this.recolor()
+    }
+    function resize(float size) -> void {
+        this.size = size
+        this.high = size + 7.0
+        this.recolor()
+    }
+    function top() -> void {
+        this.row = 0
+        this.col = 0
+        this.x = 0.0
+        this.y = 0.0
+        this.drop()
+    }
+    function goLine(int line) -> void {
+        this.row = minInt(maxInt(line - 1, 0), this.lines.len() - 1)
+        string s = this.lines[this.row]
+        this.col = s.len()
+        this.drop()
+        this.follow = true
+        this.ui.stopEdit()
+        this.ui.focus = "code"
+    }
+    function drop() -> void {
+        this.fromRow = this.row
+        this.fromCol = this.col
+    }
+    function selected() -> bool { return this.row != this.fromRow || this.col != this.fromCol }
+
+    // ---- 색칠 ----
+
+    function colorOf(Tok t, string next) -> string {
+        var c = this.ui.t
+        if (t.kind == "comment") { return c.note }
+        if (t.kind == "str") { return c.str }
+        if (t.kind == "num") { return c.num }
+        if (t.kind == "op") { return c.dim }
+        if (t.text in ["function", "class", "import", "from", "as", "return", "if", "else", "while", "for", "in", "break", "continue", "try", "error", "default", "throw", "var", "async", "await", "null", "true", "false", "is", "extern"]) { return c.word }
+        if (t.text in ["this", "super"]) { return c.warn }
+        if (t.text in ["float", "int", "string", "bool", "list", "dict", "void", "any", "channel"] || t.text != "" && t.text[0] >= "A" && t.text[0] <= "Z") { return c.kind }
+        return next == "(" ? c.call : c.ink
+    }
+    function recolor() -> void {
+        this.segs = []
+        for l in this.lines {
+            list<Seg> none = []
+            this.segs.push(none)
+        }
+        code.Lexer lx = code.Lexer(this.lines)
+        lx.run()
+        for i in (0..lx.toks.len() - 1) {
+            Tok t = lx.toks[i]
+            if (t.kind == "nl" || t.kind == "end") { continue }
+            string color = this.colorOf(t, i + 1 < lx.toks.len() ? lx.toks[i + 1].text : "")
+            for r in (t.line..t.endLine) {
+                string s = this.lines[r]
+                int a = r == t.line ? t.col : 0
+                int b = r == t.endLine ? t.endCol : s.len()
+                if (b > a) { this.segs[r].push(Seg(s[a:b], this.g.monoWidth(s[0:a], this.size), color)) }
+            }
+        }
+    }
+
+    // ---- 고치기 ----
+
+    function touch() -> void {
+        this.drop()
+        this.recolor()
+        this.changed = true
+        this.moved = true
+        this.follow = true
+        this.typedAt = time.now()
+    }
+    function backward() -> bool { return this.row < this.fromRow || this.row == this.fromRow && this.col < this.fromCol }
+    function selection() -> string {
+        if (!this.selected()) { return "" }
+        int r0 = this.backward() ? this.row : this.fromRow
+        int c0 = this.backward() ? this.col : this.fromCol
+        int r1 = this.backward() ? this.fromRow : this.row
+        int c1 = this.backward() ? this.fromCol : this.col
+        if (r0 == r1) { return this.lines[r0][c0:c1] }
+        list<string> out = [this.lines[r0][c0:]]
+        for r in (r0 + 1..r1 - 1) { out.push(this.lines[r]) }
+        out.push(this.lines[r1][0:c1])
+        return "\n".join(out)
+    }
+    function erase() -> void {
+        if (!this.selected()) { return }
+        int r0 = this.backward() ? this.row : this.fromRow
+        int c0 = this.backward() ? this.col : this.fromCol
+        int r1 = this.backward() ? this.fromRow : this.row
+        int c1 = this.backward() ? this.fromCol : this.col
+        this.lines[r0] = this.lines[r0][0:c0] + this.lines[r1][c1:]
+        for r in (r0 + 1..r1) { this.lines.pop(r0 + 1) }
+        this.row = r0
+        this.col = c0
+        this.drop()
+    }
+    function insert(string text) -> void {
+        this.erase()
+        list<string> parts = text.replace("\r", "").replace("\t", "    ").split("\n")
+        string s = this.lines[this.row]
+        string head = s[0:this.col]
+        string tail = s[this.col:]
+        if (parts.len() == 1) {
+            this.lines[this.row] = head + parts[0] + tail
+            this.col += parts[0].len()
+        } else {
+            this.lines[this.row] = head + parts[0]
+            for i in (1..parts.len() - 1) {
+                this.row += 1
+                this.lines.insert(this.row, parts[i])
+            }
+            this.col = parts[-1].len()
+            this.lines[this.row] = parts[-1] + tail
+        }
+    }
+    function indent(int row) -> string {
+        string s = this.lines[row]
+        int n = 0
+        while (n < s.len() && s[n] == " ") { n += 1 }
+        return s[0:n]
+    }
+    function enter() -> void {
+        this.erase()
+        string s = this.lines[this.row]
+        string pad = this.indent(this.row)
+        if (pad.len() > this.col) { pad = pad[0:this.col] }
+        bool opens = s[0:this.col].trim().endsWith("{")
+        bool closes = s[this.col:].trim().startsWith("}")
+        this.insert("\n" + pad + (opens ? "    " : ""))
+        if (opens && closes) {
+            int r = this.row
+            int c = this.col
+            this.insert("\n" + pad)
+            this.row = r
+            this.col = c
+        }
+    }
+    // 고른 줄마다 f를 적용한다
+    function eachLine(function(string) -> string f) -> void {
+        int a = minInt(this.row, this.fromRow)
+        int b = maxInt(this.row, this.fromRow)
+        for r in (a..b) { this.lines[r] = f(this.lines[r]) }
+        int row = this.row
+        int other = this.fromRow
+        this.touch()
+        this.fromRow = other
+        this.fromCol = other == row ? 0 : (other < row ? 0 : this.lines[other].len())
+        this.col = this.lines[row].len()
+        if (other > row) { this.col = 0 }
+    }
+    function comment() -> void {
+        bool all = true
+        for r in (minInt(this.row, this.fromRow)..maxInt(this.row, this.fromRow)) {
+            if (this.lines[r].trim() != "" && !this.lines[r].trim().startsWith("//")) { all = false }
+        }
+        this.eachLine(function(string s) -> string {
+            if (s.trim() == "") { return s }
+            int n = 0
+            while (s[n] == " ") { n += 1 }
+            if (!all) { return s[0:n] + "// " + s[n:] }
+            return s[0:n] + (s[n:].startsWith("// ") ? s[n + 3:] : s[n + 2:])
+        })
+    }
+    function wordLeft(int col) -> int {
+        string s = this.lines[this.row]
+        while (col > 0 && !expr.isNameChar(s[col - 1])) { col -= 1 }
+        while (col > 0 && expr.isNameChar(s[col - 1])) { col -= 1 }
+        return col
+    }
+    function wordRight(int col) -> int {
+        string s = this.lines[this.row]
+        while (col < s.len() && !expr.isNameChar(s[col])) { col += 1 }
+        while (col < s.len() && expr.isNameChar(s[col])) { col += 1 }
+        return col
+    }
+
+    // ---- 제안 ----
+
+    function suggest() -> void {
+        this.ghost = null
+        this.ghostText = ""
+        if (!this.helps || !this.on() || this.selected()) { return }
+        string s = this.lines[this.row]
+        if (this.col < s.len() && expr.isNameChar(s[this.col])) { return }
+        int a = this.col
+        while (a > 0 && expr.isNameChar(s[a - 1])) { a -= 1 }
+        string word = s[a:this.col]
+        if (word.len() < 2) { return }
+        string before = s[0:a]
+        if (before.trim().startsWith("//")) { return }
+        string after = before.endsWith("this.vars.") ? "vars." : (before.endsWith("this.") ? "this." : (before.endsWith(".") ? "?" : ""))
+        for h in this.hints {
+            if (h.after == after && h.name.startsWith(word) && h.text.len() > word.len()) {
+                string rest = h.text[word.len():]
+                // 뒤에 이미 괄호가 있으면 이름만 채운다
+                if (this.col < s.len() && s[this.col] == "(") { rest = h.name[word.len():] }
+                if (rest == "") { return }
+                this.ghost = h
+                this.ghostText = rest
+                return
+            }
+        }
+    }
+    function accept() -> void {
+        string pad = this.indent(this.row)
+        string text = this.ghostText.replace("\n", "\n" + pad)
+        int hole = text.indexOf("    \n")
+        if (hole < 0) {
+            this.insert(text)
+        } else {
+            // 비어 있는 안쪽 줄에 커서를 둔다
+            this.insert(text[0:hole + 4])
+            int r = this.row
+            int c = this.col
+            this.insert(text[hole + 4:])
+            this.row = r
+            this.col = c
+        }
+    }
+
+    // ---- 입력 ----
+
+    function keys() -> void {
+        UI u = this.ui
+        for k in u.keys {
+            string s = this.lines[this.row]
+            int row = this.row
+            int col = this.col
+            if (u.ctrl && k in [65, 67, 86, 88, 47, 68]) {
+                if (k == 65) {
+                    this.fromRow = 0
+                    this.fromCol = 0
+                    this.row = this.lines.len() - 1
+                    this.col = this.lines[-1].len()
+                }
+                if (k == 67 || k == 88) {
+                    string text = this.selected() ? this.selection() : s + "\n"
+                    ui.copyText(text)
+                    if (k == 88) {
+                        if (this.selected()) {
+                            this.erase()
+                        } else if (this.lines.len() > 1) {
+                            this.lines.pop(this.row)
+                            this.row = minInt(this.row, this.lines.len() - 1)
+                            this.col = 0
+                        }
+                        this.touch()
+                    }
+                }
+                if (k == 86) {
+                    this.insert(ui.pasteText())
+                    this.touch()
+                }
+                if (k == 47) { this.comment() }
+                if (k == 68) {
+                    this.lines.insert(this.row + 1, s)
+                    this.row += 1
+                    this.touch()
+                }
+                continue
+            }
+            if (k == 257) {
+                this.enter()
+                this.touch()
+            } else if (k == 258) {
+                if (this.ghost != null && !u.shift) {
+                    this.accept()
+                    this.touch()
+                } else if (this.row != this.fromRow || u.shift) {
+                    bool less = u.shift
+                    this.eachLine(function(string l) -> string {
+                        if (!less) { return l == "" ? l : "    " + l }
+                        int n = 0
+                        while (n < 4 && n < l.len() && l[n] == " ") { n += 1 }
+                        return l[n:]
+                    })
+                } else {
+                    this.insert("    "[0:4 - this.col % 4])
+                    this.touch()
+                }
+                this.ghost = null
+            } else if (k == 259 || k == 261) {
+                if (!this.selected()) {
+                    if (k == 259) {
+                        if (this.col == 0 && this.row > 0) {
+                            this.row -= 1
+                            this.col = this.lines[this.row].len()
+                        } else if (u.ctrl) {
+                            this.col = this.wordLeft(this.col)
+                        } else if (this.col > 0) {
+                            // 들여쓰기는 네 칸씩 지운다
+                            this.col -= s[0:this.col].trim() == "" && this.col % 4 == 0 ? 4 : 1
+                        }
+                    } else if (this.col < s.len()) {
+                        this.col = u.ctrl ? this.wordRight(this.col) : this.col + 1
+                    } else if (this.row < this.lines.len() - 1) {
+                        this.row += 1
+                        this.col = 0
+                    }
+                }
+                this.erase()
+                this.touch()
+            } else if (k >= 262 && k <= 269) {
+                int page = 18
+                if (k == 263) {
+                    if (this.selected() && !u.shift) {
+                        if (!this.backward()) {
+                            this.row = this.fromRow
+                            this.col = this.fromCol
+                        }
+                    } else if (this.col == 0 && row > 0) {
+                        this.row -= 1
+                        this.col = this.lines[this.row].len()
+                    } else if (this.col > 0) {
+                        this.col = u.ctrl ? this.wordLeft(this.col) : this.col - 1
+                    }
+                }
+                if (k == 262) {
+                    if (this.selected() && !u.shift) {
+                        if (this.backward()) {
+                            this.row = this.fromRow
+                            this.col = this.fromCol
+                        }
+                    } else if (this.col >= s.len() && row < this.lines.len() - 1) {
+                        this.row += 1
+                        this.col = 0
+                    } else if (this.col < s.len()) {
+                        this.col = u.ctrl ? this.wordRight(this.col) : this.col + 1
+                    }
+                }
+                if (k == 265 || k == 266) { this.row = maxInt(row - (k == 265 ? 1 : page), 0) }
+                if (k == 264 || k == 267) { this.row = minInt(row + (k == 264 ? 1 : page), this.lines.len() - 1) }
+                if (k == 268) {
+                    int first = this.indent(row).len()
+                    this.col = col == first ? 0 : first
+                    if (u.ctrl) { this.row = 0 }
+                }
+                if (k == 269) {
+                    if (u.ctrl) { this.row = this.lines.len() - 1 }
+                    this.col = this.lines[this.row].len()
+                }
+                this.col = minInt(this.col, this.lines[this.row].len())
+                if (!u.shift) { this.drop() }
+                this.follow = true
+                this.moved = true
+            }
+        }
+        if (u.typed != "" && !u.ctrl) {
+            string s = this.lines[this.row]
+            if (u.typed == "}" && !this.selected() && s[0:this.col].trim() == "" && this.col >= 4) {
+                this.lines[this.row] = s[4:]
+                this.col -= 4
+                this.drop()
+            }
+            this.insert(u.typed)
+            this.touch()
+        }
+    }
+
+    function colAt(int row, float px) -> int {
+        string s = this.lines[row]
+        int guess = minInt(maxInt(int(px / this.g.cell(this.size) + 0.5), 0), s.len())
+        // 한글은 폭이 달라서 앞뒤로 맞춘다
+        while (guess > 0 && this.g.monoWidth(s[0:guess], this.size) > px + 4.0) { guess -= 1 }
+        while (guess < s.len() && this.g.monoWidth(s[0:guess + 1], this.size) < px + 4.0) { guess += 1 }
+        return guess
+    }
+
+    function draw(float x, float y, float w, float h) -> void {
+        UI u = this.ui
+        var t = u.t
+        u.spot("code", x + 60.0, y + 10.0, 20.0, 20.0)
+        this.g.rect(x, y, w, h, 0.0, t.edit)
+        float gutter = 46.0
+        float left = x + gutter + 6.0
+        bool over = u.over(x, y, w, h)
+        float content = float(this.lines.len()) * this.high + 60.0
+        if (u.grabbed != null && u.grabbed.id == "code") { this.y = u.scrolls["code"] }
+        if (u.wheel != 0.0 && over) {
+            if (u.shift) { this.x -= u.wheel * 50.0 } else { this.y -= u.wheel * 60.0 }
+        }
+        if (u.pressed && !over && this.on()) { u.stopEdit() }
+        if (over && (u.pressed || this.dragging) || this.dragging && u.down) {
+            int r = minInt(maxInt(int((u.my - y + this.y - 6.0) / this.high), 0), this.lines.len() - 1)
+            int c = this.colAt(r, u.mx - left + this.x)
+            if (u.pressed) {
+                u.stopEdit()
+                u.focus = "code"
+                this.dragging = true
+            }
+            this.row = r
+            this.col = c
+            if (u.pressed && !u.shift) { this.drop() }
+            if (u.double) {
+                this.fromCol = this.wordLeft(c)
+                this.col = this.wordRight(this.fromCol)
+                this.dragging = false
+            }
+            this.moved = true
+        }
+        if (!u.down) { this.dragging = false }
+        if (this.on() && u.live) { this.keys() }
+        string mark = this.on() ? u.compose : ""
+        if (mark != "") {
+            if (this.selected()) {
+                this.erase()
+                this.touch()
+            }
+            this.typedAt = time.now()
+        }
+        this.suggest()
+        if (mark != "") { this.ghost = null }
+        if (this.follow) {
+            this.follow = false
+            float cy = float(this.row) * this.high
+            this.y = minFloat(this.y, cy - 20.0)
+            this.y = maxFloat(this.y, cy + this.high * 2.0 + 14.0 - h)
+            float cx = this.g.monoWidth(this.lines[this.row][0:this.col], this.size)
+            if (cx < this.x || cx - this.x > w - gutter - 40.0) { this.x = cx - (w - gutter) * 0.6 }
+            if (cx < w - gutter - 60.0) { this.x = 0.0 }
+        }
+        this.y = maxFloat(minFloat(this.y, content - h), 0.0)
+        this.x = maxFloat(this.x, 0.0)
+
+        this.g.clip(x, y, w, h)
+        int first = maxInt(int((this.y - 6.0) / this.high), 0)
+        int last = minInt(first + int(h / this.high) + 1, this.lines.len() - 1)
+        float base = y + 6.0 - this.y
+        if (this.markFrom > 0) {
+            float my = base + float(this.markFrom - 1) * this.high
+            float mh = float(this.markTo - this.markFrom + 1) * this.high
+            this.g.rectAlpha(x, my, w, mh, 0.0, this.markColor, 0.2)
+            this.g.rect(x, my, 3.0, mh, 0.0, this.markColor)
+        } else if (this.on()) {
+            this.g.rectAlpha(x, base + float(this.row) * this.high, w, this.high, 0.0, "#ffffff", 0.03)
+        }
+        for r in (first..last) {
+            float ly = base + float(r) * this.high
+            bool bad = r + 1 == this.errorLine
+            if (bad) { this.g.rectAlpha(x, ly, w, this.high, 0.0, t.stop, 0.16) }
+            string n = "${r + 1}"
+            this.g.mono(n, x + gutter - 10.0 - this.g.monoWidth(n, 12.0), ly + 3.0, 12.0, bad ? t.stop : (r == this.row && this.on() ? t.ink : t.faint))
+        }
+        this.g.clip(x + gutter, y, w - gutter, h)
+        if (this.selected()) {
+            int r0 = minInt(this.row, this.fromRow)
+            int r1 = maxInt(this.row, this.fromRow)
+            for r in (maxInt(r0, first)..minInt(r1, last)) {
+                bool back = this.backward()
+                int c0 = r == r0 ? (back ? this.col : this.fromCol) : 0
+                int c1 = r == r1 ? (back ? this.fromCol : this.col) : this.lines[r].len()
+                float a = this.g.monoWidth(this.lines[r][0:c0], this.size)
+                float b = this.g.monoWidth(this.lines[r][0:c1], this.size) + (r < r1 ? 6.0 : 0.0)
+                this.g.rect(left - this.x + a, base + float(r) * this.high, b - a, this.high, 0.0, "#2b4f96")
+            }
+        }
+        float cx = left - this.x + this.g.monoWidth(this.lines[this.row][0:this.col], this.size)
+        float cy = base + float(this.row) * this.high
+        float mw = mark == "" ? 0.0 : this.g.monoWidth(mark, this.size)
+        for r in (first..last) {
+            for s in this.segs[r] {
+                if (mark != "" && r == this.row) {
+                    // 조합 중인 글자만큼 뒤쪽을 밀어서 그린다
+                    float from_ = left - this.x + s.x
+                    int n = 0
+                    while (n < s.text.len() && from_ + this.g.monoWidth(s.text[0:n], this.size) < cx - 0.5) { n += 1 }
+                    this.g.mono(s.text[0:n], from_, cy + 2.0, this.size, s.color)
+                    this.g.mono(s.text[n:], from_ + this.g.monoWidth(s.text[0:n], this.size) + mw, cy + 2.0, this.size, s.color)
+                    continue
+                }
+                if (s.x - this.x < w) { this.g.mono(s.text, left - this.x + s.x, base + float(r) * this.high + 2.0, this.size, s.color) }
+            }
+        }
+        if (mark != "") {
+            this.g.mono(mark, cx, cy + 2.0, this.size, t.ink)
+            this.g.rect(cx, cy + this.high - 2.0, mw, 1.5, 0.0, t.main)
+            u.ime.place(int(cx * this.g.scale), int((cy + this.high) * this.g.scale))
+            cx += mw
+        }
+        if (this.ghost != null) {
+            string show = this.ghostText.split("\n")[0]
+            float gw = this.g.monoWidth(show, this.size)
+            this.g.mono(show, cx, cy + 2.0, this.size, t.faint)
+            this.g.frame(cx + gw + 8.0, cy + 2.0, 32.0, 16.0, 3.0, t.soft, t.faint, 1.0)
+            this.g.mono("TAB", cx + gw + 13.0, cy + 4.0, 11.0, t.dim)
+            this.g.text(this.ghost.help, cx + gw + 48.0, cy + 3.0, 12.0, t.faint)
+        }
+        if (this.on() && int((time.now() - this.typedAt) * 2.0) % 2 == 0) { this.g.rect(cx, cy + 1.0, 2.0, this.high - 2.0, 0.0, "#ffffff") }
+        if (this.errorLine > 0 && this.errorText != "" && this.errorLine <= this.lines.len()) {
+            float ex = left - this.x + this.g.monoWidth(this.lines[this.errorLine - 1], this.size) + 18.0
+            if (!(this.ghost != null && this.row == this.errorLine - 1)) { this.g.text(this.errorText, ex, base + float(this.errorLine - 1) * this.high + 3.0, 12.0, t.stop) }
+        }
+        this.g.unclip()
+        this.g.unclip()
+        u.scrolls["code"] = this.y
+        u.scrollBar("code", x + w - 7.0, y, h, this.y, content)
+    }
+}

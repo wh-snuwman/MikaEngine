@@ -1,0 +1,11 @@
+import MikaEngine
+from project import Vars
+
+class Spike : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("가시", "spike")
+        Vars this.vars = vars
+        this.place(330, -194, 120, 32)
+        this.setColor("#868e96")
+    }
+}

@@ -1,0 +1,1065 @@
+// 블록 화면: 왼쪽 목록에서 블록을 끌어다 쌓는다. 목록, 쌓인 것, 끌려가는 것이 모두 같은 그림이다.
+import core.blocks
+import core.model
+import core.gfx
+import core.code
+import editor.skin
+from core.gfx import Gfx
+from core.blocks import Catalog, Spec, Param
+from core.model import Block, Obj, Project, Scene
+from editor.ui import UI
+from editor.skin import Skin, Form
+
+// 블록이 들어갈 수 있는 자리. owner의 part번째 묶음에서 index번째. part가 3이면 떼어 둔 묶음의 머리 위
+class Slot {
+    function init(float x, float y, int owner, int part, list<Block> target, int index) {
+        float this.x = x
+        float this.y = y
+        int this.owner = owner
+        int this.part = part
+        list<Block> this.target = target
+        int this.index = index
+    }
+}
+
+// 블록 화면에 따로 놓이는 묶음 하나. x, y는 화면이 아니라 블록 화면 안의 자리
+class Unit {
+    function init(list<Block> blocks, int index) {
+        list<Block> this.blocks = blocks
+        Block this.head = blocks[-1]
+        int this.index = index          // scripts에서 첫 블록의 번호
+        float this.x = 16.0
+        float this.y = 16.0
+        float this.h = 0.0
+        float this.shift = 0.0          // 위쪽에 벌려 둔 자리 때문에 밀린 만큼
+    }
+}
+
+class Place {
+    function init(list<Block> parent, int index) {
+        list<Block> this.parent = parent
+        int this.index = index
+    }
+}
+
+// 블록 한 줄의 조각: 글자이거나 칸
+class Bit {
+    function init(string text, int param, string look, float w) {
+        string this.text = text
+        int this.param = param          // -1이면 글자
+        string this.look = look         // word pill hex pick color note
+        float this.w = w
+    }
+}
+class Line_ {
+    function init() {
+        list<Bit> this.bits = []
+        float this.w = 0.0
+    }
+}
+
+class Canvas {
+    function init(UI ui, Catalog cat) {
+        UI this.ui = ui
+        Gfx this.g = ui.g
+        Skin this.skin = Skin(ui.g)
+        Catalog this.cat = cat
+        Project this.p = null
+        Scene this.scene = null
+        Obj this.obj = null
+        string this.find = ""
+        float this.side = 0.0           // 옆으로 옮긴 만큼
+        float this.widest = 0.0
+        float this.origin = 0.0
+        bool this.changed = false
+        int this.selected = 0           // 고른 블록 id
+        bool this.follow = false        // 고른 블록이 보이게 스크롤
+        list<Slot> this.slots = []
+        dict<string:Block> this.samples = {}    // 목록에 보이는 블록
+        // 폭보다 긴 목록 블록은 마우스를 올리면 끝까지 보인다
+        Block this.peek = null
+        float this.peekX = 0.0
+        float this.peekY = 0.0
+        // 누르고 있는 블록 (조금 움직이면 끌기가 시작된다)
+        Block this.held = null
+        bool this.heldNew = false
+        float this.pressX = 0.0
+        float this.pressY = 0.0
+        float this.grabX = 0.0
+        float this.grabY = 0.0
+        list<Block> this.drag = []      // 끌고 있는 블록과 그 아래에 붙은 블록들
+        // 끌기를 그만두면 되돌릴 것
+        list<Block> this.fromList = null
+        list<Block> this.fromWas = []
+        list<Block> this.keep = []
+        int this.home = -1              // 끌기 전에 있던 묶음의 번호
+        bool this.top = false           // 이벤트처럼 혼자 서는 묶음을 끄는 중
+        list<Unit> this.units = []
+        list<Unit> this.was = []        // 끌기를 시작할 때의 자리
+        bool this.hover = true          // 겹친 묶음 가운데 맨 위의 것만 마우스에 반응한다
+        float this.viewX = 0.0
+        float this.viewY = 0.0
+        bool this.pan = false           // 빈 곳을 끌어 화면을 옮기는 중
+        bool this.slide = false         // 가로 스크롤 막대를 끄는 중
+        float this.lastX = 0.0
+        float this.lastY = 0.0
+        string this.shown = ""
+        bool this.menuBlank = false     // 빈 곳에서 오른쪽 단추
+        Slot this.target = null
+        float this.room = 0.0           // 놓을 자리에 벌려 둘 높이
+        float this.shift = 0.0          // 그 자리 때문에 아래로 밀린 만큼
+        bool this.ghost = false         // 그림자만 그리는 중
+        // 편집기에게 알리는 것
+        Block this.askBlock = null      // 이 블록의 이 칸을 고치고 싶다
+        int this.askParam = -1
+        float this.askX = 0.0
+        float this.askY = 0.0
+        Block this.menuBlock = null     // 오른쪽 단추
+        Block this.codeBlock = null     // 코드 블록을 고치고 싶다
+        float this.size = 13.0
+        // 설정에서 정하는 것
+        bool this.chain = true          // 끌 때 아래 블록도 함께
+        float this.near = 26.0          // 이만큼 가까우면 붙는다
+        float this.grid = 0.0
+    }
+
+    // ---- 크기 ----
+
+    function isCode(Block b) -> bool { return b.op == "code" || b.op == "member" }
+    function aimed(int owner, int part) -> bool { return this.drag.len() > 0 && this.target != null && this.target.owner == owner && this.target.part == part }
+    function stackHeight(list<Block> bs, int owner, int part) -> float {
+        float h = 0.0
+        for b in bs { h += this.heightOf(b) + 1.0 }
+        if (this.aimed(owner, part)) { h += this.room }
+        return maxFloat(h, 20.0)
+    }
+    function heightOf(Block b) -> float {
+        if (b.op == "loose") { return this.stackHeight(b.body, b.id, 0) }
+        Spec s = this.cat.find(b.op)
+        if (this.isCode(b)) { return maxFloat(float(minInt(b.args[0].split("\n").len(), 12)) * 17.0 + 13.0, skin.ROW()) }
+        if (s == null || s.bodies == 0) { return skin.ROW() }
+        if (s.hat) { return skin.HAT() + this.stackHeight(b.body, b.id, 0) }
+        float h = skin.ROW() + this.stackHeight(b.body, b.id, 0) + skin.FOOT()
+        if (s.bodies == 2) { h += skin.ELSE() + this.stackHeight(b.other, b.id, 1) }
+        return h
+    }
+
+    function argLabel(Param p, string v) -> string {
+        string k = p.kind
+        if (k == "key") { return blocks.keyLabel(blocks.keyId(v)) }
+        if (k == "near" || k == "target" || k == "self") {
+            if (v == "") { return "고르기" }
+            if (v == "self") { return "자신" }
+            if (v == "edge") { return "화면 끝" }
+            return v == "mouse" ? "마우스" : v
+        }
+        if (k == "sound") { return blocks.soundLabel(v) }
+        if (k == "shape") { return gfx.shapeLabel(v) }
+        if (k == "physics") { return blocks.physicsLabel(v) }
+        if (k == "flip") { return v == "left" ? "왼쪽" : "오른쪽" }
+        return v == "" ? " " : v.replace("\n", " ")
+    }
+    // 칸의 모양: 값은 알약, 조건은 육각형, 고르는 것은 네모에 화살표
+    function lookOf(string kind) -> string {
+        if (kind == "color" || kind == "cond") { return kind }
+        if (kind == "comment") { return "note" }
+        return kind in ["num", "any", "text", "word", "args", "name", "params", "list"] ? "pill" : "pick"
+    }
+    function measure(Block b, Spec s) -> Line_ {
+        Line_ out = Line_()
+        string rest = s.label
+        while (rest != "") {
+            int open = rest.indexOf("{")
+            string word = (open < 0 ? rest : rest[0:open]).trim()
+            if (word != "") { out.bits.push(Bit(word, -1, "word", this.g.textWidth(word, this.size, false))) }
+            if (open < 0) { break }
+            int n = int(rest[open + 1:open + 2]) else 0
+            rest = rest[open + 3:]
+            string look = this.lookOf(s.params[n].kind)
+            if (look == "color") {
+                out.bits.push(Bit("", n, look, 26.0))
+                continue
+            }
+            string shown = this.g.monoFit(n < b.args.len() ? this.argLabel(s.params[n], b.args[n]) : "", this.size, 260.0)
+            float pad = look == "pill" ? 16.0 : (look == "cond" ? 26.0 : (look == "pick" ? 27.0 : 4.0))
+            out.bits.push(Bit(shown, n, look, maxFloat(this.g.monoWidth(shown, this.size) + pad, 30.0)))
+        }
+        float w = s.hat ? 41.0 : 11.0
+        for bit in out.bits { w += bit.w + 6.0 }
+        out.w = maxFloat(w + 7.0, s.hat ? 110.0 : 78.0)
+        return out
+    }
+    function formOf(Block b, Spec s, float w) -> Form {
+        Form f = Form(w, skin.ROW())
+        f.hat = s.hat
+        f.bodies = s.hat ? 0 : s.bodies
+        if (f.bodies > 0) {
+            f.footY = skin.ROW() + this.stackHeight(b.body, b.id, 0)
+            f.midY = f.footY
+            if (f.bodies == 2) { f.footY += skin.ELSE() + this.stackHeight(b.other, b.id, 1) }
+        }
+        return f
+    }
+    function widthOf(Block b) -> float {
+        Spec s = this.cat.find(b.op)
+        return s == null || this.isCode(b) ? 200.0 : this.measure(b, s).w
+    }
+
+    // ---- 블록 그리기 ----
+
+    function paint(Form f, float x, float y, string color, bool on, bool hot) -> void {
+        if (this.ghost) {
+            this.skin.draw(f, x, y, this.g.color("#000000"), this.g.color("#000000"), 0.0, 0.34)
+            return
+        }
+        this.skin.draw(f, x, y, this.skin.shade(color, hot ? 0.1 : 0.0), on ? this.g.color("#ffffff") : this.skin.shade(color, -0.28), on ? 2.0 : 1.0, 1.0)
+    }
+    // 머리 블록의 표시: 무엇이 시작시키는지
+    function badge(string op, float x, float y) -> void {
+        gfx.Color w = this.g.color("#ffffff")
+        gfx.Color none = this.skin.shade(this.cat.color(op), 0.0)
+        if (op == "on_start") {
+            this.g.shapeAt(2, x + 19.0, y + 18.0, 12.0, 11.0, -90.0, w, 1.0, 0.0, w, 0.0)
+        } else if (op.startsWith("on_key")) {
+            this.g.shapeAt(0, x + 18.0, y + 18.0, 15.0, 13.0, 0.0, none, 1.0, 3.0 * this.g.scale, w, 1.6)
+            this.g.shapeAt(0, x + 18.0, y + 20.5, 7.0, 1.6, 0.0, w, 1.0, 0.0, w, 0.0)
+        } else if (op == "on_timer" || op == "on_update") {
+            this.g.shapeAt(1, x + 18.0, y + 18.0, 15.0, 15.0, 0.0, none, 1.0, 0.0, w, 1.6)
+            this.g.shapeAt(0, x + 18.0, y + 15.8, 1.6, 5.4, 0.0, w, 1.0, 0.0, w, 0.0)
+            this.g.shapeAt(0, x + 20.0, y + 18.0, 4.8, 1.6, 0.0, w, 1.0, 0.0, w, 0.0)
+        } else if (op == "on_message") {
+            this.g.shapeAt(0, x + 18.0, y + 18.0, 16.0, 11.0, 0.0, none, 1.0, 2.0 * this.g.scale, w, 1.6)
+            this.g.shapeAt(0, x + 15.0, y + 16.5, 8.0, 1.5, -35.0, w, 1.0, 0.0, w, 0.0)
+            this.g.shapeAt(0, x + 21.0, y + 16.5, 8.0, 1.5, 35.0, w, 1.0, 0.0, w, 0.0)
+        } else if (op == "def") {
+            this.g.textCenter("f", x + 8.0, y + 7.0, 20.0, 20.0, 15.0, true, "#ffffff")
+        } else {
+            this.g.shapeAt(1, x + 18.0, y + 18.0, 15.0, 15.0, 0.0, none, 1.0, 0.0, w, 1.6)
+            this.g.shapeAt(1, x + 18.0, y + 18.0, 6.0, 6.0, 0.0, w, 1.0, 0.0, w, 0.0)
+        }
+    }
+    // 첫 줄의 글자와 칸. 칸 위에 마우스가 있으면 true
+    function row(Block b, Spec s, Line_ line, float x, float y, bool live) -> bool {
+        float cx = x + (s.hat ? 41.0 : 11.0)
+        float top = y + (s.hat ? 3.0 : 0.0)
+        float ty = top + 8.0
+        bool onArg = false
+        for bit in line.bits {
+            if (bit.param < 0) {
+                this.g.text(bit.text, cx, ty - 0.5, this.size, "#ffffff")
+                cx += bit.w + 6.0
+                continue
+            }
+            float fy = top + 5.0
+            bool over = live && this.hover && this.drag.len() == 0 && this.ui.over(cx, fy - 1.0, bit.w, 22.0)
+            if (live) { this.ui.spot("arg:${b.op}:${bit.param}", cx, fy, bit.w, 20.0) }
+            string back = over ? "#d6e6ff" : "#ffffff"
+            gfx.Color c = this.g.color(back)
+            if (bit.look == "pill") {
+                this.g.rect(cx, fy, bit.w, 20.0, 10.0, back)
+                this.g.mono(bit.text, cx + (bit.w - this.g.monoWidth(bit.text, this.size)) / 2.0, ty - 0.5, this.size, "#1b2430")
+            } else if (bit.look == "cond") {
+                this.g.shapeAt(12, cx + bit.w / 2.0, fy + 10.0, bit.w, 20.0, 0.0, c, 1.0, 0.0, c, 0.0)
+                this.g.mono(bit.text, cx + (bit.w - this.g.monoWidth(bit.text, this.size)) / 2.0, ty - 0.5, this.size, "#1b2430")
+            } else if (bit.look == "color") {
+                this.g.frame(cx, fy, bit.w, 20.0, 10.0, bit.param < b.args.len() ? b.args[bit.param] : "#888888", "#ffffff", over ? 3.0 : 2.0)
+            } else if (bit.look == "pick") {
+                this.g.rectAlpha(cx, fy, bit.w, 20.0, 4.0, "#000000", over ? 0.42 : 0.26)
+                this.g.mono(bit.text, cx + 8.0, ty - 0.5, this.size, "#ffffff")
+                gfx.Color w = this.g.color("#ffffff")
+                this.g.shapeAt(2, cx + bit.w - 10.5, fy + 10.5, 7.0, 5.0, 180.0, w, 0.85, 0.0, w, 0.0)
+            } else {
+                this.g.mono(bit.text, cx, ty - 0.5, this.size, over ? "#ffffff" : "#c3ccd8")
+            }
+            if (over) {
+                onArg = true
+                if (this.ui.pressed) {
+                    this.askBlock = b
+                    this.askParam = bit.param
+                    this.askX = cx
+                    this.askY = top + skin.ROW()
+                    this.selected = b.id
+                }
+            }
+            cx += bit.w + 6.0
+        }
+        return onArg
+    }
+    function grab(Block b, float x, float y, bool hot, bool onArg) -> void {
+        if (hot && this.ui.rightPressed) {
+            this.menuBlock = b
+            this.selected = b.id
+        }
+        if (hot && !onArg && this.ui.pressed) {
+            this.hold(b, x, y, false)
+            this.selected = b.id
+        }
+    }
+    function hold(Block b, float x, float y, bool fresh) -> void {
+        this.held = b
+        this.heldNew = fresh
+        this.pressX = this.ui.mx
+        this.pressY = this.ui.my
+        this.grabX = this.ui.mx - x
+        this.grabY = this.ui.my - y
+    }
+
+    // 놓으면 들어갈 자리를 벌리고 그 모양을 비춰 준다
+    function hole(float x, float y) -> float {
+        bool was = this.ghost
+        this.ghost = true
+        float cy = y
+        for b in this.drag { cy += this.block(b, x, cy, false) + 1.0 }
+        this.ghost = was
+        this.shift += cy - y
+        return cy - y
+    }
+    function stack(list<Block> bs, float x, float y, bool live, int owner, int part) -> float {
+        float cy = y
+        for i in (0..bs.len()) {
+            if (live) {
+                this.slots.push(Slot(x, cy - this.shift, owner, part, bs, i))
+                if (this.aimed(owner, part) && this.target.index == i) { cy += this.hole(x, cy) }
+            }
+            if (i < bs.len()) { cy += this.block(bs[i], x, cy, live) + 1.0 }
+        }
+        return maxFloat(cy - y, 20.0)
+    }
+    function codeWidth(Block b) -> float {
+        list<string> lines = b.args[0].split("\n")
+        float w = 130.0
+        for i in (0..minInt(lines.len(), 12) - 1) { w = maxFloat(w, this.g.monoWidth(lines[i], 12.0) + 34.0) }
+        return minFloat(w, 420.0)
+    }
+    // 마우스가 이 블록의 몸통 위에 있는지 (안에 든 블록은 빼고)
+    function touches(Spec s, Form f, float w, float x, float y, float h) -> bool {
+        UI u = this.ui
+        if (u.over(x, y, w, s.hat ? skin.HAT() : skin.ROW())) { return true }
+        if (f.bodies == 0) { return false }
+        return u.over(x, y, skin.INSET(), h) || u.over(x, y + f.footY, w, skin.FOOT()) || f.bodies == 2 && u.over(x, y + f.midY, w, skin.ELSE())
+    }
+    function covers(list<Block> bs, float x, float y) -> bool {
+        for b in bs {
+            Spec s = this.cat.find(b.op)
+            float h = this.heightOf(b)
+            if (b.op == "loose") {
+                if (this.covers(b.body, x, y)) { return true }
+            } else if (s == null || this.isCode(b)) {
+                if (this.ui.over(x, y, s == null ? 220.0 : this.codeWidth(b), h)) { return true }
+            } else {
+                float w = this.widthOf(b)
+                Form f = this.formOf(b, s, w)
+                if (this.touches(s, f, w, x, y, h)) { return true }
+                float ix = x + (s.hat ? skin.HATINSET() : skin.INSET())
+                if (s.bodies > 0 && this.covers(b.body, ix, y + (s.hat ? skin.HAT() : skin.ROW()))) { return true }
+                if (f.bodies == 2 && this.covers(b.other, ix, y + f.midY + skin.ELSE())) { return true }
+            }
+            y += h + 1.0
+        }
+        return false
+    }
+    // Mika 코드를 그대로 담은 블록
+    function codeRow(Block b, float x, float y, bool live) -> float {
+        list<string> lines = b.args[0].split("\n")
+        float h = this.heightOf(b)
+        float w = this.codeWidth(b)
+        int n = minInt(lines.len(), 12)
+        bool hot = live && this.hover && this.drag.len() == 0 && this.ui.over(x, y, w, h)
+        Form f = Form(w, h)
+        f.joins = b.op == "code"
+        if (this.ghost) {
+            this.paint(f, x, y, "#000000", false, false)
+            return h
+        }
+        if (live) {
+            this.ui.spot("block:" + b.op, x + 2.0, y + 10.0, 8.0, 14.0)
+            this.widest = maxFloat(this.widest, x + w - this.origin)
+        }
+        string edge = this.cat.colors["함수"]
+        bool on = live && b.id == this.selected
+        this.skin.draw(f, x, y, this.g.color(this.ui.t.bg), this.g.color(on ? "#ffffff" : edge), on ? 2.0 : 1.5, 1.0)
+        this.g.clip(x, y, w - 8.0, h)
+        for i in (0..n - 1) { this.g.mono(i == 11 && lines.len() > 12 ? "..." : lines[i], x + 14.0, y + 7.0 + float(i) * 17.0, 12.0, hot ? this.ui.t.ink : "#b4bfcd") }
+        this.g.unclip()
+        if (hot) {
+            this.ui.tip = "Mika 코드. 두 번 누르면 코드에서 고친다"
+            if (this.ui.double) { this.codeBlock = b }
+        }
+        this.grab(b, x, y, hot, false)
+        return h
+    }
+    // 블록과 안쪽을 모두 그리고 높이를 돌려준다
+    function block(Block b, float x, float y, bool live) -> float {
+        if (b.op == "loose") { return this.stack(b.body, x, y, live, b.id, 0) }
+        Spec s = this.cat.find(b.op)
+        if (s == null) {
+            this.paint(Form(220.0, skin.ROW()), x, y, this.ui.t.stop, false, false)
+            if (!this.ghost) { this.g.mono("모르는 블록: " + b.op, x + 11.0, y + 8.0, this.size, "#ffffff") }
+            this.grab(b, x, y, live && this.hover && this.ui.over(x, y, 220.0, skin.ROW()), false)
+            return skin.ROW()
+        }
+        if (this.isCode(b)) { return this.codeRow(b, x, y, live) }
+        Line_ line = this.measure(b, s)
+        Form f = this.formOf(b, s, line.w)
+        float h = this.heightOf(b)
+        float head = s.hat ? skin.HAT() : skin.ROW()
+        bool hot = live && this.hover && this.drag.len() == 0 && this.touches(s, f, line.w, x, y, h)
+        if (live) {
+            this.widest = maxFloat(this.widest, x + line.w - this.origin)
+            this.ui.spot("block:" + b.op, x + 2.0, y + 10.0, 8.0, 12.0)
+        }
+        this.paint(f, x, y, b.op == "comment" ? "#38424f" : this.cat.colors[s.cat], live && b.id == this.selected, hot)
+        if (!this.ghost) {
+            if (s.hat) { this.badge(b.op, x, y) }
+            if (f.bodies == 2) { this.g.text("아니면", x + 11.0, y + f.midY + 6.5, this.size, "#ffffff") }
+            bool onArg = this.row(b, s, line, x, y, live)
+            this.grab(b, x, y, hot, onArg)
+        }
+        if (s.bodies == 0) { return h }
+        float ix = x + (s.hat ? skin.HATINSET() : skin.INSET())
+        if (live) { this.ui.spot("in:" + b.op, ix + 4.0, y + head + 6.0, 20.0, 8.0) }
+        this.stack(b.body, ix, y + head, live, b.id, 0)
+        if (f.bodies == 2) { this.stack(b.other, ix, y + f.midY + skin.ELSE(), live, b.id, 1) }
+        return h
+    }
+
+    // ---- 편집 ----
+
+    function locateIn(list<Block> bs, int id) -> Place {
+        for i in (0..bs.len() - 1) {
+            if (bs[i].id == id) {
+                return Place(bs, i)
+            }
+            Place a = this.locateIn(bs[i].body, id)
+            if (a != null) { return a }
+            a = this.locateIn(bs[i].other, id)
+            if (a != null) { return a }
+        }
+        return null
+    }
+    function locate(int id) -> Place { return this.obj == null ? null : this.locateIn(this.obj.scripts, id) }
+
+    // 새 블록의 빈 칸을 지금 프로젝트에 맞는 값으로 채운다
+    function fresh(Spec s) -> Block {
+        Block b = model.newBlock(s)
+        string list_ = ""
+        for n in this.p.varNames {
+            if (this.p.vars[n].startsWith("[")) { list_ = n }
+        }
+        for n in this.obj.fieldNames {
+            if (this.obj.fields[n].startsWith("[")) { list_ = "this." + n }
+        }
+        for i in (0..s.params.len() - 1) {
+            string k = s.params[i].kind
+            if ((k == "near" || k == "target") && b.args[i] == "") {
+                for o in this.scene.objects {
+                    if (o.name != this.obj.name) {
+                        b.args[i] = o.name
+                        break
+                    }
+                }
+                if (b.args[i] == "") { b.args[i] = "mouse" }
+            }
+            if (k == "var" && !(b.args[i] in this.p.vars)) {
+                if (this.p.varNames.len() == 0) { this.p.setVar("score", "0") }
+                b.args[i] = this.p.varNames[0]
+            }
+            if (k == "num" && b.args[i] == "score" && !("score" in this.p.vars)) { b.args[i] = "0" }
+            if (k == "scene") { b.args[i] = this.p.scenes[-1].name }
+            if (k == "list" && b.args[i] == "") { b.args[i] = list_ == "" ? "[1, 2, 3]" : list_ }
+            if (k == "func") {
+                for d in this.obj.scripts {
+                    if (d.op == "def") { b.args[i] = d.args[0] }
+                }
+            }
+        }
+        if (s.op == "def") {
+            int n = 1
+            string name = b.args[0]
+            while (this.defined(name)) {
+                n += 1
+                name = "${b.args[0]}${n}"
+            }
+            b.args[0] = name
+        }
+        return b
+    }
+    function defined(string name) -> bool {
+        for d in this.obj.scripts {
+            if (d.op == "def" && d.args[0] == name) { return true }
+        }
+        return false
+    }
+    function remove(int id) -> void {
+        Place at = this.locate(id)
+        if (at != null) {
+            at.parent.pop(at.index)
+            this.sweep()
+            this.changed = true
+        }
+    }
+    function duplicate(int id) -> void {
+        Place at = this.locate(id)
+        if (at != null) {
+            Block c = model.copyBlock(at.parent[at.index])
+            for u in this.units {
+                if (u.head.id == id && this.placed()) { this.settle(c, u.x + 28.0, u.y + 28.0) }
+            }
+            at.parent.insert(at.index + 1, c)
+            this.selected = c.id
+            this.changed = true
+        }
+    }
+    // 비어 버린 떼어 둔 묶음은 없앤다
+    function sweep() -> void { this.obj.scripts = this.obj.scripts.filter(function(Block b) -> bool { return b.op != "loose" || b.body.len() > 0 }) }
+    // 맨 바깥에 새 묶음을 넣는다. 끝에 있는 설명이 이 묶음에 붙지 않게 그 앞에 둔다
+    function addTop(list<Block> bs, int index) -> void {
+        list<Block> all = this.obj.scripts
+        if (index < 0 || index > all.len()) {
+            index = all.len()
+            while (index > 0 && all[index - 1].op == "comment") { index -= 1 }
+        }
+        for i in (0..bs.len() - 1) { all.insert(index + i, bs[i]) }
+    }
+    function placed() -> bool {
+        for b in this.obj.scripts {
+            if (b.placed) { return true }
+        }
+        return false
+    }
+    function settle(Block b, float x, float y) -> void {
+        b.placed = true
+        b.px = floor(x + 0.5)
+        b.py = floor(y + 0.5)
+    }
+    // 하나를 자유롭게 놓으면 나머지도 지금 자리에 머문다
+    function freeze() -> void {
+        for u in this.was { this.settle(u.head, u.x, u.y) }
+    }
+    // 왼쪽이나 위로 벗어난 만큼 전체를 밀고 화면도 같이 옮긴다. 보이는 것은 그대로다
+    function inset() -> void {
+        float dx = 0.0
+        float dy = 0.0
+        for b in this.obj.scripts {
+            if (b.placed && b.px < 4.0) { dx = maxFloat(dx, 16.0 - b.px) }
+            if (b.placed && b.py < 4.0) { dy = maxFloat(dy, 16.0 - b.py) }
+        }
+        if (dx + dy == 0.0) { return }
+        for b in this.obj.scripts {
+            if (!b.placed) { continue }
+            b.px += dx
+            b.py += dy
+        }
+        this.side += dx
+        this.ui.scrolls["scripts"] = this.ui.scrolls.get("scripts", 0.0) + dy
+    }
+    // 블록 정리: 위에서부터 차례로 세운다
+    function tidy() -> void {
+        for b in this.obj.scripts { b.placed = false }
+        this.side = 0.0
+        this.ui.scrolls["scripts"] = 0.0
+        this.changed = true
+    }
+    // 끌지 않고 누르기만 하면 고른 블록 뒤(또는 안)에 붙인다
+    function append(Block b) -> void {
+        if (this.obj == null) {
+            return
+        }
+        this.changed = true
+        Spec s = this.cat.find(b.op)
+        this.follow = true
+        if (s.hat) {
+            this.addTop([b], -1)
+            this.selected = b.id
+            return
+        }
+        Place at = this.locate(this.selected)
+        // 맨 바깥의 코드나 설명 뒤에는 붙일 수 없다
+        for one in this.obj.scripts {
+            if (one.id == this.selected && (!this.isHat(one) || one.op == "member")) { at = null }
+        }
+        if (at == null) {
+            Block hat = null
+            for h in this.obj.scripts {
+                if (this.isHat(h) && h.op != "member") { hat = h }
+            }
+            if (hat == null) {
+                hat = Block("on_start")
+                this.addTop([hat], -1)
+            }
+            hat.body.push(b)
+        } else {
+            Block near = at.parent[at.index]
+            Spec ns = this.cat.find(near.op)
+            if (ns != null && ns.bodies > 0) {
+                near.body.push(b)
+            } else {
+                at.parent.insert(at.index + 1, b)
+            }
+        }
+        this.selected = b.id
+    }
+
+    // ---- 그리기 ----
+
+    // 찾기에 쓰는 이름
+    function shortLabel(Spec s) -> string {
+        if (s.op == "code") { return "Mika 코드" }
+        if (s.op == "member") { return "Mika 함수 (값 돌려주기)" }
+        string out = s.label
+        for i in (0..s.params.len() - 1) { out = out.replace("{${i}}", "…") }
+        return s.op == "if_else" ? "만약 … 아니면" : out.replace("  ", " ")
+    }
+    function sample(Spec s) -> Block {
+        if (!(s.op in this.samples)) { this.samples[s.op] = model.newBlock(s) }
+        return this.samples[s.op]
+    }
+    // 목록 전체를 위에서부터 훑으며 name 분류가 시작하는 높이를 찾는다
+    function topOf(list<Spec> shown, string name) -> float {
+        float to = 0.0
+        string last = ""
+        for s in shown {
+            if (s.cat == name) { return to }
+            if (s.cat != last) { to += 30.0 }
+            last = s.cat
+            to += this.heightOf(this.sample(s)) + 11.0
+        }
+        return to
+    }
+    function palette(float x, float y, float w, float h) -> void {
+        var t = this.ui.t
+        this.g.rect(x, y, w, h, 0.0, t.panel)
+        this.find = this.ui.field("find", x + 8.0, y + 8.0, w - 16.0, 26.0, this.find, "블록 찾기")
+        string word = this.find.trim().lower()
+        float top = y + 42.0
+        float vh = h - 42.0
+        list<Spec> shown = []
+        for s in this.cat.all {
+            if (word == "" || word in this.shortLabel(s).lower() || word in s.method.lower() || word in s.op || word in s.cat) { shown.push(s) }
+        }
+        float content = this.topOf(shown, "") + 20.0
+        float strip = 50.0
+        float at = this.ui.scroll("palette", x, top, w, vh, content)
+        // 지금 보고 있는 분류
+        string now = ""
+        float by = top - at
+        string last = ""
+        for s in shown {
+            if (s.cat != last) { by += 30.0 }
+            last = s.cat
+            by += this.heightOf(this.sample(s)) + 11.0
+            if (now == "" && by > top + 24.0) { now = s.cat }
+        }
+        this.g.rect(x, top, strip, vh, 0.0, t.bg)
+        float cell = minFloat(48.0, vh / float(this.cat.cats.len()))
+        for i in (0..this.cat.cats.len() - 1) {
+            string name = this.cat.cats[i]
+            float cy = top + float(i) * cell
+            bool hot = this.ui.over(x, cy, strip, cell)
+            if (hot || name == now) { this.g.rect(x, cy, strip, cell, 0.0, name == now ? t.panel : t.soft) }
+            if (name == now) { this.g.rect(x, cy, 3.0, cell, 0.0, this.cat.colors[name]) }
+            float dot = minFloat(15.0, cell * 0.4)
+            bool wordy = cell > 32.0
+            this.g.rect(x + (strip - dot) / 2.0, cy + (wordy ? 8.0 : (cell - dot) / 2.0), dot, dot, dot / 2.0, this.cat.colors[name])
+            if (wordy) { this.g.textCenter(name, x, cy + 25.0, strip, 16.0, 11.0, false, hot || name == now ? t.ink : t.dim) }
+            if (!wordy) { this.ui.hint(x, cy, strip, cell, name) }
+            this.ui.spot("cat:" + name, x + 12.0, cy + 4.0, 24.0, cell - 8.0)
+            if (hot && this.ui.pressed) { this.ui.scrolls["palette"] = this.topOf(shown, name) }
+        }
+        this.g.clip(x + strip, top, w - strip, vh)
+        by = top - at
+        last = ""
+        float bx = x + strip + 10.0
+        float right = x + w - 9.0
+        bool open = this.obj != null && this.obj.broken == ""
+        this.peek = null
+        for s in shown {
+            if (s.cat != last) {
+                this.g.text(s.cat, bx, by + 10.0, 12.0, t.dim)
+                by += 30.0
+                last = s.cat
+            }
+            Block b = this.sample(s)
+            float bh = this.heightOf(b)
+            if (by > top - bh - 8.0 && by < top + vh) {
+                bool hot = this.drag.len() == 0 && this.held == null && this.ui.over(x + strip, by, w - strip - 8.0, bh)
+                this.block(b, bx, by, false)
+                this.ui.spot("add:" + s.op, bx + 2.0, by + 10.0, 8.0, 12.0)
+                if (hot) {
+                    if (bx + this.widthOf(b) > right && by >= top) {
+                        this.peek = b
+                        this.peekX = bx
+                        this.peekY = by
+                    }
+                    this.ui.tip = s.method == "" ? s.help : "${s.method}  ${s.help}"
+                    if (this.ui.pressed && open) { this.hold(this.fresh(s), bx, by, true) }
+                }
+            }
+            by += bh + 11.0
+        }
+        if (shown.len() == 0) { this.g.text("맞는 블록이 없어요", bx, top + 12.0, 13.0, t.faint) }
+        if (!open) { this.g.rectAlpha(x + strip, top, w - strip, vh, 0.0, t.panel, 0.6) }
+        this.g.unclip()
+        this.ui.scrollBar("palette", x + w - 7.0, top, vh, at, content)
+        this.g.rect(x + w - 1.0, y, 1.0, h, 0.0, t.line)
+    }
+
+    function yOf(list<Block> bs, int id, float y) -> float {
+        for b in bs {
+            if (b.id == id) { return y }
+            Spec s = this.cat.find(b.op)
+            float head = b.op == "loose" ? 0.0 : (s != null && s.hat ? skin.HAT() : skin.ROW())
+            float at = this.yOf(b.body, id, y + head)
+            if (at < 0.0 && b.other.len() > 0) { at = this.yOf(b.other, id, y + head + this.stackHeight(b.body, b.id, 0) + skin.ELSE()) }
+            if (at >= 0.0) { return at }
+            y += this.heightOf(b) + 1.0
+        }
+        return -1.0
+    }
+    function tall(list<Block> bs) -> float {
+        float h = -1.0
+        for b in bs { h += this.heightOf(b) + 1.0 }
+        return h
+    }
+    // 묶음마다 놓일 자리를 정한다. 자리를 정한 적이 없으면 위에서부터 차례로 쌓는다
+    function layout() -> void {
+        this.units = []
+        int index = 0
+        bool free = this.placed()
+        float flow = 16.0
+        float solid = 16.0          // 벌려 둔 자리를 뺀 높이
+        for bs in model.units(this.obj) {
+            Unit u = Unit(bs, index)
+            index += bs.len()
+            u.h = this.tall(bs)
+            this.units.push(u)
+            if (u.head.placed) {
+                u.x = u.head.px
+                u.y = u.head.py
+                flow = maxFloat(flow, u.y + u.h + 22.0)
+            }
+        }
+        if (free) { solid = flow }
+        for u in this.units {
+            if (u.head.placed) { continue }
+            Slot aim = this.target
+            this.target = null
+            float base = this.tall(u.blocks)
+            this.target = aim
+            float still = solid
+            u.y = flow
+            // 끄는 동안 다른 묶음이 따라 올라오지 않는다
+            for old in this.was {
+                if (old.head.id == u.head.id) {
+                    still = maxFloat(still, old.y)
+                    u.y = maxFloat(u.y, old.y)
+                }
+            }
+            u.shift = u.y - still
+            flow = u.y + u.h + 22.0
+            solid = still + base + 22.0
+        }
+    }
+    function scripts(float x, float y, float w, float h) -> void {
+        var t = this.ui.t
+        this.g.rect(x, y, w, h, 0.0, t.edit)
+        this.slots = []
+        this.shift = 0.0
+        if (this.obj == null) {
+            this.g.textCenter("왼쪽에서 오브젝트를 고르거나 추가하세요", x, y, w, h, 13.0, false, t.dim)
+            return
+        }
+        list<Block> list_ = this.obj.scripts
+        if (this.shown != this.obj.name) {
+            this.shown = this.obj.name
+            this.side = 0.0
+            this.ui.scrolls["scripts"] = 0.0
+        }
+        this.ui.spot("scripts", x, y, w, h)
+        this.ui.spot("blank", x + 20.0, y + h - 40.0, 8.0, 8.0)
+        this.layout()
+        bool dragging = this.drag.len() > 0
+        bool roomy = dragging || this.pan || this.placed()
+        float content = 16.0
+        for u in this.units { content = maxFloat(content, u.y + u.h) }
+        content += roomy ? maxFloat(h * 0.6, 180.0) : 180.0
+        if (this.follow) {
+            this.follow = false
+            for u in this.units {
+                float to = this.yOf(u.blocks, this.selected, u.y)
+                if (to < 0.0) { continue }
+                float now = this.ui.scrolls.get("scripts", 0.0)
+                if (to < now + 10.0 || to > now + h - 60.0) { this.ui.scrolls["scripts"] = maxFloat(to - h * 0.35, 0.0) }
+                if (u.x < this.side || u.x > this.side + w - 90.0) { this.side = maxFloat(u.x - 16.0, 0.0) }
+            }
+        }
+        float extra = roomy ? w * 0.6 : 30.0
+        // 끌고 가장자리에 가면 그쪽으로 흘러간다
+        if (dragging && this.ui.over(x, y, w, h)) {
+            float now = this.ui.scrolls.get("scripts", 0.0)
+            if (this.ui.my < y + 28.0) { this.ui.scrolls["scripts"] = now - 9.0 }
+            if (this.ui.my > y + h - 28.0) { this.ui.scrolls["scripts"] = now + 9.0 }
+            if (this.ui.mx < x + 20.0) { this.side -= 9.0 }
+            if (this.ui.mx > x + w - 28.0) { this.side += 9.0 }
+        }
+        // 빈 곳을 끌면 화면이 움직인다
+        if (!this.ui.down) {
+            this.pan = false
+            this.slide = false
+        }
+        if (this.pan) {
+            this.side -= this.ui.mx - this.lastX
+            this.ui.scrolls["scripts"] = this.ui.scrolls.get("scripts", 0.0) - (this.ui.my - this.lastY)
+        }
+        // 가로 스크롤 막대
+        float wide = this.widest + extra
+        float bar = maxFloat(w * w / maxFloat(wide, w), 30.0)
+        if (wide > w + 1.0 && this.ui.pressed && !dragging && this.ui.over(x, y + h - 10.0, w - 10.0, 10.0)) {
+            this.slide = true
+            this.ui.pressed = false
+        } else if (this.slide) {
+            this.side += (this.ui.mx - this.lastX) * (wide - w) / maxFloat(w - bar, 1.0)
+        }
+        this.lastX = this.ui.mx
+        this.lastY = this.ui.my
+        // Shift+휠은 옆으로
+        if (this.ui.wheel != 0.0 && this.ui.shift && this.ui.over(x, y, w, h)) { this.side -= this.ui.wheel * 50.0 }
+        this.side = maxFloat(minFloat(this.side, wide - w), 0.0)
+        float at = this.ui.scroll("scripts", x, y, w, h, content)
+        this.g.clip(x, y, w, h)
+        bool live = this.obj.broken == ""
+        this.widest = 0.0
+        this.origin = x - this.side
+        this.viewX = x - this.side
+        this.viewY = y - at
+        float cx = x + 16.0 - this.side
+        // 고른 묶음을 맨 위에 그린다
+        list<Unit> order = []
+        Unit raised = null
+        for u in this.units {
+            if (u.head.placed && raised == null && this.selected != 0 && this.locateIn(u.blocks, this.selected) != null) { raised = u } else { order.push(u) }
+        }
+        if (raised != null) { order.push(raised) }
+        int front = -1
+        if (this.placed() && !dragging && this.ui.over(x, y, w, h)) {
+            for i in (0..order.len() - 1) {
+                if (this.covers(order[i].blocks, this.viewX + order[i].x, this.viewY + order[i].y)) { front = i }
+            }
+        }
+        for i in (0..order.len() - 1) {
+            Unit u = order[i]
+            this.hover = front < 0 || front == i
+            this.shift = u.shift
+            float ux = this.viewX + u.x
+            float uy = this.viewY + u.y
+            // 떼어 둔 묶음의 머리 위에도 붙일 수 있다
+            if (u.head.op == "loose" && u.blocks.len() == 1) { this.slots.push(Slot(ux, uy - u.shift, u.head.id, 3, u.head.body, 0)) }
+            for b in u.blocks { uy += this.block(b, ux, uy, live) + 1.0 }
+        }
+        this.hover = true
+        if (dragging && this.target != null && this.target.part == 3) {
+            this.ghost = true
+            float gy = this.target.y - this.reach()
+            for b in this.drag { gy += this.block(b, this.target.x - (this.hats() ? skin.HATINSET() : 0.0), gy, false) + 1.0 }
+            this.ghost = false
+        }
+        if (list_.len() == 0 && live && this.drag.len() == 0) {
+            this.g.text("이벤트 블록을 여기로 끌어 놓거나,", cx, y + 20.0, 13.0, t.dim)
+            this.g.text("코드에서 scripts() 안에 바로 써도 됩니다.", cx, y + 40.0, 13.0, t.dim)
+        }
+        if (!live) {
+            this.g.rectAlpha(x, y, w, h, 0.0, t.edit, 0.6)
+            this.g.frame(x + 12.0, y + 12.0, w - 24.0, 50.0, 4.0, "#35232a", t.stop, 1.0)
+            this.g.text(this.g.fit("${this.obj.brokenLine}번째 줄: ${this.obj.broken}", 13.0, false, w - 48.0), x + 24.0, y + 18.0, 13.0, t.ink)
+            this.g.text(this.g.fit("코드를 고치면 블록이 다시 이어집니다.", 13.0, false, w - 48.0), x + 24.0, y + 37.0, 13.0, t.dim)
+        }
+        this.g.unclip()
+        this.ui.scrollBar("scripts", x + w - 7.0, y, h, at, content)
+        if (wide > w + 1.0) { this.g.rectAlpha(x + (w - bar) * this.side / (wide - w), y + h - 7.0, bar, 5.0, 2.0, "#8d99a9", this.slide ? 0.7 : 0.35) }
+        if (this.ui.grabbed != null || !this.ui.over(x, y, w, h)) { return }
+        if (this.ui.pressed && this.held == null && this.askBlock == null) {
+            this.selected = 0
+            this.pan = true
+        }
+        if (this.ui.rightPressed && this.menuBlock == null && live) { this.menuBlank = true }
+    }
+
+    function isHat(Block b) -> bool {
+        Spec s = this.cat.find(b.op)
+        return b.op == "member" || s != null && s.hat
+    }
+    function hats() -> bool { return this.top && this.isHat(this.drag[-1]) }
+    // 떼어 둔 묶음 위에 붙일 때, 끌고 있는 것이 차지하는 높이
+    function reach() -> float {
+        float h = 0.0
+        for b in this.drag { h += this.heightOf(b) + 1.0 }
+        if (this.hats()) { h -= 1.0 + (this.drag[-1].body.len() == 0 ? 20.0 : 0.0) }
+        return h
+    }
+    // 누른 블록과 그 아래에 붙은 블록을 함께 떼어 낸다. Ctrl을 누르고 있으면 하나만
+    function lift() -> void {
+        Block b = this.held
+        this.held = null
+        this.drag = [b]
+        this.target = null
+        this.home = -1
+        this.top = this.isHat(b)
+        this.fromList = null
+        this.was = this.units
+        this.keep = []
+        for one in this.obj.scripts { this.keep.push(one) }
+        if (this.heldNew) { return }
+        // 맨 바깥의 묶음은 위에 붙은 설명까지 통째로 움직인다
+        for u in this.units {
+            float above = 0.0
+            for one in u.blocks {
+                if (one.id == b.id && !(b.op == "comment" && this.ui.ctrl)) {
+                    this.top = true
+                    this.home = u.index
+                    this.drag = u.blocks
+                    this.grabY += above
+                    for i in (1..u.blocks.len()) { this.obj.scripts.pop(u.index) }
+                    return
+                }
+                above += this.heightOf(one) + 1.0
+            }
+        }
+        Place at = this.locate(b.id)
+        if (at == null) {
+            this.drag = []
+            return
+        }
+        this.fromList = at.parent
+        this.fromWas = []
+        for one in at.parent { this.fromWas.push(one) }
+        at.parent.pop(at.index)
+        while (this.ui.ctrl != this.chain && at.index < at.parent.len() && !this.isTop(b)) { this.drag.push(at.parent.pop(at.index)) }
+        // 떼어 둔 묶음을 통째로 들었으면 그 자리로 돌아올 수 있게 번호를 적어 둔다
+        for i in (0..this.obj.scripts.len() - 1) {
+            Block one = this.obj.scripts[i]
+            if (one.op == "loose" && one.body.len() == 0) { this.home = i }
+        }
+        this.sweep()
+    }
+    function isTop(Block b) -> bool {
+        for one in this.keep {
+            if (one.id == b.id) { return true }
+        }
+        return false
+    }
+    function put(list<Block> to, int index) -> void {
+        for i in (0..this.drag.len() - 1) { to.insert(index + i, this.drag[i]) }
+    }
+    function giveUp() -> void {
+        this.obj.scripts = this.keep
+        if (this.fromList == null) { return }
+        this.fromList.clear()
+        for one in this.fromWas { this.fromList.push(one) }
+    }
+    // 빈 곳에 놓기. 이벤트가 아닌 블록은 떼어 둔 묶음이 된다
+    function dropFree(float x, float y) -> void {
+        this.freeze()
+        Block head = this.drag[-1]
+        if (this.top) {
+            this.addTop(this.drag, this.home)
+        } else {
+            head = Block("loose")
+            head.body = this.drag
+            this.addTop([head], this.home)
+        }
+        if (this.grid > 0.0) {
+            x = floor(x / this.grid + 0.5) * this.grid
+            y = floor(y / this.grid + 0.5) * this.grid
+        }
+        this.settle(head, x, y)
+        this.inset()
+    }
+    // 떼어 둔 묶음의 머리 위에 붙이기
+    function dropAbove(Slot to) -> void {
+        float x = to.x - this.viewX
+        float y = to.y - this.viewY - this.reach()
+        if (!this.hats()) {
+            this.freeze()
+            this.put(to.target, 0)
+            for b in this.obj.scripts {
+                if (b.id == to.owner) { this.settle(b, x, y) }
+            }
+            this.inset()
+            return
+        }
+        for b in to.target { this.drag[-1].body.push(b) }
+        this.dropFree(x - skin.HATINSET(), y)
+        this.obj.scripts = this.obj.scripts.filter(function(Block b) -> bool { return b.id != to.owner })
+    }
+    // 끌기 처리와 끌려가는 블록. 모든 것을 그린 뒤에 부른다
+    function dragging(float px, float pw, float x, float y, float w, float h) -> void {
+        if (this.held != null) {
+            bool moved = fabs(this.ui.mx - this.pressX) + fabs(this.ui.my - this.pressY) > 5.0
+            if (moved && this.ui.down) {
+                this.lift()
+            } else if (!this.ui.down) {
+                if (this.heldNew) { this.append(this.held) }
+                this.held = null
+            }
+            return
+        }
+        if (this.drag.len() == 0) {
+            if (this.peek != null) { this.block(this.peek, this.peekX, this.peekY, false) }
+            return
+        }
+        float bx = this.ui.mx - this.grabX
+        float by = this.ui.my - this.grabY
+        bool hats = this.hats()
+        Slot best = null
+        bool inside = this.ui.mx >= x && this.ui.mx < x + w && this.ui.my >= y && this.ui.my < y + h
+        if (inside && !(hats && this.drag[-1].op == "member")) {
+            // 가까이 가면 붙고, 아니면 놓은 자리에 그대로 남는다
+            float least = 1000000.0
+            float reach = this.reach()
+            for slot in this.slots {
+                if (hats && slot.part != 3) { continue }
+                float dx = fabs(slot.x - (hats ? skin.HATINSET() : 0.0) - bx)
+                float dy = fabs(slot.y - (slot.part == 3 ? reach : 0.0) - by)
+                if (dx > this.near * 2.3 || dy > this.near) { continue }
+                float d = dy + dx * 0.35
+                if (d < least) {
+                    least = d
+                    best = slot
+                }
+            }
+        }
+        bool trash = !inside && this.ui.mx >= px && this.ui.mx < px + pw && this.ui.my >= y
+        // 높이는 벌려 둔 자리를 빼고 재야 한다
+        this.target = null
+        float room = 0.0
+        for b in this.drag { room += this.heightOf(b) + 1.0 }
+        this.room = room
+        if (trash && !this.heldNew) {
+            this.g.rectAlpha(px, y, pw, h, 0.0, "#2a1519", 0.86)
+            this.g.textCenter("여기에 놓으면 삭제", px, y, pw, h, 14.0, true, "#ff9aa2")
+        }
+        this.ghost = true
+        float cy = by + 5.0
+        for b in this.drag { cy += this.block(b, bx + 4.0, cy, false) + 1.0 }
+        this.ghost = false
+        cy = by
+        for b in this.drag { cy += this.block(b, bx, cy, false) + 1.0 }
+        if (this.ui.down) {
+            this.target = best
+            return
+        }
+        if (best != null) {
+            if (best.part == 3) { this.dropAbove(best) } else { this.put(best.target, best.index) }
+            this.changed = true
+        } else if (inside) {
+            this.dropFree(bx - this.viewX, by - this.viewY)
+            this.changed = true
+        } else if (trash && !this.heldNew) {
+            this.changed = true
+        } else {
+            this.giveUp()
+        }
+        this.was = []
+        this.drag = []
+    }
+}

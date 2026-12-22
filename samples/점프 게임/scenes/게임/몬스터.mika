@@ -1,0 +1,32 @@
+import MikaEngine
+from project import Vars
+
+class Monster : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("몬스터", "monster")
+        Vars this.vars = vars
+        this.place(580, -185, 56, 50)
+        this.setColor("#e8590c")
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            while (true) {
+                for n1 in (1..90) {
+                    this.moveX(2)
+                    this.tick()
+                }
+                for n1 in (1..90) {
+                    this.moveX(-2)
+                    this.tick()
+                }
+                this.tick()
+            }
+        })
+
+        this.onMessage("밟힘", function() -> void {
+            this.particles("#e8590c", 24)
+            this.destroy()
+        })
+    }
+}

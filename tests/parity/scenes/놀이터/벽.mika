@@ -1,0 +1,22 @@
+import MikaEngine
+from project import Vars
+
+class Wall : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("벽", "brick")
+        Vars this.vars = vars
+        this.place(0, -200, 900, 40)
+        this.setColor("#868e96")
+        this.physics = "solid"
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            while (true) {
+                this.glide(1, 0, -180)
+                this.glide(1, 0, -200)
+                this.tick()
+            }
+        })
+    }
+}

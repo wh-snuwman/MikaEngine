@@ -1,0 +1,27 @@
+import MikaEngine
+from project import Vars
+
+class Paddle : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("받침대", "rect")
+        Vars this.vars = vars
+        this.place(0, -230, 150, 20)
+        this.setColor("#e9ecef")
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.useArrowKeys(0)
+            this.keepInside()
+            while (true) {
+                if (this.key("left")) {
+                    this.moveX(-9)
+                }
+                if (this.key("right")) {
+                    this.moveX(9)
+                }
+                this.tick()
+            }
+        })
+    }
+}

@@ -1,0 +1,18 @@
+import MikaEngine
+from project import Vars
+import "제어.mika" as o1
+import "계산.mika" as o2
+import "주인공.mika" as o3
+import "적.mika" as o4
+import "총알.mika" as o5
+import "벽.mika" as o6
+
+function build(MikaEngine.Game game, Vars vars) -> void {
+    game.background = "#101820"
+    game.add(function() -> MikaEngine.GameObject { return o1.Control(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o2.Calc(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o3.Hero(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o4.Enemy(vars) })
+    game.addInactive(function() -> MikaEngine.GameObject { return o5.Bullet(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o6.Wall(vars) })
+}

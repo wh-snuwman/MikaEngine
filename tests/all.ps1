@@ -1,0 +1,38 @@
+﻿# 모든 시험을 동시에 돌린다. 진짜 Claude는 부르지 않는다(가짜 서버 사용).  build.ps1 -Test 가 부른다.
+$root = Split-Path $PSScriptRoot -Parent
+Set-Location $root
+$log = Join-Path $env:TEMP ("mika-test-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
+New-Item -ItemType Directory $log | Out-Null
+$ps = "-NoProfile -ExecutionPolicy Bypass -File tests\ui_test.ps1 -Script"
+$list = @(@("실행기", "$root\bin\engine_test.exe", " "), @("편집기 기본", "powershell", "$ps tests\ui_basic.txt"), @("블록과 코드", "powershell", "$ps tests\ui_code.txt"),
+    @("고치기와 빌드", "powershell", "$ps tests\ui_more.txt"), @("한글 조합", "powershell", "$ps tests\ui_hangul.txt"), @("그룹과 블록 끌기", "powershell", "$ps tests\ui_tree.txt"), @("무대에 끼워 실행", "powershell", "$ps tests\ui_embed.txt"),
+    @("블록 자유 배치", "powershell", "$ps tests\ui_free.txt"), @("블록 마구 끌기", "powershell", "$ps tests\ui_toss.txt"), @("메뉴와 설정", "powershell", "$ps tests\ui_menu.txt"), @("오브젝트 가져오기", "powershell", "$ps tests\ui_import.txt"))
+$bash = "C:\Program Files\Git\bin\bash.exe"
+if (Test-Path $bash) { $list += , @("즉시 실행 = exe", $bash, "tests/parity.sh bin/engine_test.exe `"$log`"") }
+$server = $null; $old = $env:ANTHROPIC_BASE_URL, $env:ANTHROPIC_API_KEY, $env:MIKA_AI_MODEL
+if (Get-Command python -ErrorAction SilentlyContinue) {
+    $port = Get-Random -Minimum 20000 -Maximum 40000
+    $server = Start-Process python "tests\fake_ai.py $port" -PassThru -WindowStyle Hidden
+    $list += , @("AI", "powershell", "$ps tests\ui_ai.txt")
+} else { Write-Host "python이 없어서 AI 시험은 건너뛰어요" }
+$bad = 0
+try {
+    $env:ANTHROPIC_BASE_URL = "http://127.0.0.1:$port"; $env:ANTHROPIC_API_KEY = "test-key"; $env:MIKA_AI_MODEL = $null
+    $running = for ($i = 0; $i -lt $list.Count; $i++) {
+        $p = Start-Process $list[$i][1] $list[$i][2] -PassThru -NoNewWindow -RedirectStandardOutput "$log\$i.txt"
+        $null = $p.Handle
+        if ($i -eq 0) { $p.WaitForExit() }   # 실행기 시험은 속도를 재므로 혼자 돌린다
+        $p
+    }
+    $running | Wait-Process
+    for ($i = 0; $i -lt $list.Count; $i++) {
+        $ok = $running[$i].ExitCode -eq 0
+        Write-Host ("{0}: {1}" -f $list[$i][0], $(if ($ok) { "통과" } else { "실패" }))
+        if (-not $ok) { $bad++; Get-Content "$log\$i.txt" -Encoding UTF8 | Write-Host }
+    }
+} finally {
+    $env:ANTHROPIC_BASE_URL, $env:ANTHROPIC_API_KEY, $env:MIKA_AI_MODEL = $old
+    if ($server -and -not $server.HasExited) { $server.Kill() }
+    Remove-Item $log -Recurse -Force
+}
+exit $bad

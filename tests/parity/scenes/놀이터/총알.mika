@@ -1,0 +1,28 @@
+import MikaEngine
+from project import Vars
+
+class Bullet : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("총알", "star")
+        Vars this.vars = vars
+        this.place(0, -900, 12, 12)
+        this.setColor("#ffd43b")
+        this.visible = false
+    }
+
+    function scripts() -> void {
+        this.onClone(function() -> void {
+            this.show()
+            for n1 in (1..60) {
+                this.moveX(8)
+                if (this.touching("적")) {
+                    this.sendTo("적", "맞음")
+                    this.cameraShake(4)
+                    this.destroy()
+                }
+                this.tick()
+            }
+            this.destroy()
+        })
+    }
+}

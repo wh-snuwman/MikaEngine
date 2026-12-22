@@ -1,0 +1,52 @@
+import MikaEngine
+from project import Vars
+
+class Player : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("플레이어", "jelly")
+        Vars this.vars = vars
+        this.place(-400, -180, 52, 52)
+        this.setColor("#4dabf7")
+        this.physics = "body"
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.usePlatformer(5, 15)
+            this.cameraFollow("self")
+            this.say("방향키로 움직이고 스페이스로 점프!", 3)
+        })
+
+        this.onTouch("몬스터", function() -> void {
+            if (this.vy < 0 && this.y > this.other("몬스터").y + 20) {
+                this.vy = 12
+                this.send("밟힘")
+                this.playSound("hit")
+            } else {
+                this.send("다침")
+            }
+        })
+
+        this.onTouch("가시", function() -> void {
+            this.send("다침")
+        })
+
+        this.onStart(function() -> void {
+            while (true) {
+                if (this.y < -500) {
+                    this.send("다침")
+                    this.wait(0.5)
+                }
+                this.tick()
+            }
+        })
+
+        this.onMessage("다침", function() -> void {
+            this.playSound("lose")
+            this.cameraShake(12)
+            this.particles("#4dabf7", 20)
+            this.goTo(-400, -180)
+            this.vy = 0
+        })
+    }
+}

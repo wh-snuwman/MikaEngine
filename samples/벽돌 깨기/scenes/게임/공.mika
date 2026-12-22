@@ -1,0 +1,32 @@
+import MikaEngine
+from project import Vars
+
+class Ball : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("공", "circle")
+        Vars this.vars = vars
+        this.place(0, -190, 22, 22)
+        this.setColor("#ffffff")
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.dir = this.random(50, 130)
+            this.wait(0.8)
+            while (true) {
+                this.move(7)
+                this.bounceOff("edge")
+                this.bounceOff("벽돌")
+                if (this.touching("받침대")) {
+                    this.dir = 90 - (this.x - this.other("받침대").x) * 0.75
+                    this.playSound("click")
+                }
+                if (this.y < -255) {
+                    this.playSound("lose")
+                    this.endGame("아쉬워요! 남은 벽돌 ${this.text(this.vars.nameunBrick)}개")
+                }
+                this.tick()
+            }
+        })
+    }
+}

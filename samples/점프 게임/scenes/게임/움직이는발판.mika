@@ -1,0 +1,22 @@
+import MikaEngine
+from project import Vars
+
+class MovingPlatform : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("움직이는발판", "rect")
+        Vars this.vars = vars
+        this.place(440, -60, 140, 24)
+        this.setColor("#4c9f70")
+        this.physics = "solid"
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            while (true) {
+                this.glide(2, 440, 120)
+                this.glide(2, 440, -60)
+                this.tick()
+            }
+        })
+    }
+}

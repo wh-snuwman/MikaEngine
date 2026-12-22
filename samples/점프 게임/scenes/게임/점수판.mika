@@ -1,0 +1,16 @@
+import MikaEngine
+from project import Vars
+
+class ScoreBoard : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("점수판", "text")
+        Vars this.vars = vars
+        this.place(-380, 230, 60, 30)
+        this.setColor("#1f2937")
+        this.fixed = true
+    }
+
+    function label() -> string {
+        return "별 ${this.text(this.vars.score)} / 5"
+    }
+}

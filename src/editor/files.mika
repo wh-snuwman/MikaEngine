@@ -1,0 +1,130 @@
+// 파일과 프로젝트 폴더 다루기
+extern function WinExec(string, int) -> int
+
+// 창을 띄우지 않고 프로그램을 시작한다
+function launch(string command) -> bool { return WinExec(command, 0) >= 32 }
+
+function work() -> string {
+    if (!file.isDir(".mika")) {
+        file.mkdir(".mika") else false
+    }
+    return ".mika"
+}
+function safeName(string name) -> string {
+    string out = ""
+    for i in (0..name.len() - 1) {
+        if (i < name.len()) {
+            out += "\\/:*?\"<>|%.".indexOf(name[i]) >= 0 ? "_" : name[i]
+        }
+    }
+    out = out.trim()
+    return out == "" ? "새 게임" : out
+}
+function freeFolder(string base, string name) -> string {
+    string path = base + "/" + safeName(name)
+    if (!file.exists(path) && !file.isDir(path)) {
+        return path
+    }
+    int n = 2
+    while (file.exists("${path} ${n}") || file.isDir("${path} ${n}")) {
+        n += 1
+    }
+    return "${path} ${n}"
+}
+// 명령 창을 띄우지 않고 배치 명령을 실행하고 끝날 때까지 기다린다 (최대 15초)
+function shell(string commands) -> bool {
+    string dir = work()
+    string done = dir + "/shell.txt"
+    if (file.exists(done)) {
+        file.remove(done) else false
+    }
+    file.write(dir + "/shell.bat", "@echo off\r\nchcp 65001 >nul\r\n" + commands + "\r\n(echo %errorlevel%)> " + dir + "\\shell.txt\r\n") else false
+    if (!launch("cmd /c " + dir + "\\shell.bat")) {
+        return false
+    }
+    float t0 = time.now()
+    while (time.now() - t0 < 15.0) {
+        string code = ""
+        if (file.exists(done)) {
+            code = file.read(done) else ""
+        }
+        if (code.trim() != "") {
+            return code.trim() == "0"
+        }
+        time.sleep(0.02)
+    }
+    return false
+}
+function quoted(string path) -> string { return "\"" + path.replace("/", "\\").replace("%", "%%") + "\"" }
+function copy(string source, string target) -> bool { return shell("copy /y ${quoted(source)} ${quoted(target)} >nul") }
+function copyFolder(string source, string target) -> bool {
+    return shell("xcopy /e /i /y /q ${quoted(source)} ${quoted(target)} >nul")
+}
+function folders(string base) -> list<string> {
+    list<string> out = []
+    list<string> names = file.list(base) else []
+    names.sort()
+    for n in names {
+        if (file.exists("${base}/${n}/project.mika") || file.exists("${base}/${n}/project.json")) {
+            out.push(n)
+        }
+    }
+    return out
+}
+
+function isImage(string low) -> bool { return low.endsWith(".png") || low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".bmp") }
+// 확장자를 뺀 이름
+function stem(string name) -> string {
+    list<string> parts = name.split(".")
+    if (parts.len() < 2) { return name }
+    return name[0:name.len() - parts[-1].len() - 1]
+}
+// 두 파일의 내용이 같은가
+function same(string a, string b) -> bool { return shell("fc /b ${quoted(a)} ${quoted(b)} >nul 2>nul") }
+// files.ps1을 부르는 명령. 넣을 것은 .mika/<name>.txt, 나온 것은 .mika/<name>.out
+function tool(string mode, string name) -> string {
+    return "powershell -NoProfile -STA -ExecutionPolicy Bypass -File src\\editor\\files.ps1 ${mode} .mika\\${name}.txt .mika\\${name}.out >nul 2>nul"
+}
+// 묶기와 풀기. 끝날 때까지 기다려 종료 코드를 준다
+function runTool(string mode, string input) -> string {
+    file.write(work() + "/tool.txt", input.replace("\\", "/")) else false
+    string done = start("tool", tool(mode, "tool"))
+    float t0 = time.now()
+    while (finished(done) == "") {
+        time.sleep(0.03)
+        if (done == "" || time.now() - t0 > 60.0) { return "late" }
+    }
+    return finished(done)
+}
+// 배치 명령을 시작만 한다. 끝나면 done 파일에 종료 코드가 적힌다
+function start(string name, string commands) -> string {
+    string dir = work()
+    string done = "${dir}/${name}.done"
+    if (file.exists(done)) { file.remove(done) else false }
+    file.write("${dir}/${name}.bat", "@echo off\r\nchcp 65001 >nul\r\n" + commands + "\r\n(echo %errorlevel%)> \"%~dp0" + name + ".done\"\r\n") else false
+    return launch("cmd /c ${dir}\\${name}.bat") ? done : ""
+}
+// 아직이면 "", 끝났으면 종료 코드
+function finished(string done) -> string {
+    if (done == "" || !file.exists(done)) { return "" }
+    string code = file.read(done) else ""
+    return code.trim()
+}
+// 게임 폴더를 exe로 만드는 명령. 경로는 모두 엔진 폴더 기준이다
+function buildCommands(string folder, string exe, string log) -> string {
+    string w = "%~dp0..\\"
+    string f = folder.replace("/", "\\").replace("%", "%%")
+    return "set CCC_OVERRIDE_OPTIONS=\r\nset \"MIKA_PATH=${w}src\"\r\ncd /d \"${w}${f}\"\r\nmika build main.mika -o \"${w}${exe.replace("/", "\\").replace("%", "%%")}\" > \"${w}${log.replace("/", "\\")}\" 2>&1\r\nset R=%errorlevel%\r\nif exist main.o del main.o\r\ncmd /c exit %R%"
+}
+// 컴파일이 되는지만 본다. 문제가 없으면 ""
+function tryBuild(string folder, string name) -> string {
+    string done = start(name, buildCommands(folder, ".mika/${name}.exe", ".mika/${name}.log"))
+    float t0 = time.now()
+    while (finished(done) == "") {
+        time.sleep(0.05)
+        if (done == "" || time.now() - t0 > 180.0) { return "컴파일을 끝내지 못했어요" }
+    }
+    if (finished(done) == "0") { return "" }
+    string text = file.read(".mika/${name}.log") else ""
+    return text.trim() == "" ? "컴파일하지 못했어요" : text.trim()
+}

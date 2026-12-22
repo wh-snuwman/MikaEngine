@@ -1,0 +1,1027 @@
+// 프로젝트 데이터: 게임 > 장면 > 오브젝트 > 블록.
+// 파일은 Mika 코드로 저장한다(store.mika). 여기의 JSON은 되돌리기와 예전 project.json을 읽을 때만 쓴다.
+import json
+import core.expr
+import core.blocks
+import core.gfx
+from core.expr import Names, Expr, Piece, Scope
+from core.blocks import Catalog, Spec, Param
+
+class Block {
+    function init(string op) {
+        int this.id = random.int(1, 1000000000000)      // 편집기가 같은 블록인지 알아볼 때 쓴다
+        string this.op = op
+        list<string> this.args = []
+        list<Block> this.body = []
+        list<Block> this.other = []     // if_else의 "아니면"
+        int this.line = 0               // 코드에서의 줄 (1부터). 코드에서 읽었을 때만 있다
+        int this.endLine = 0
+        // 블록 화면에서의 자리. 묶음(units)의 마지막 블록에 적는다
+        bool this.placed = false        // false면 위에서부터 차례로 놓인다
+        float this.px = 0.0
+        float this.py = 0.0
+    }
+}
+
+class Obj {
+    function init(string name, string shape) {
+        string this.name = name
+        string this.shape = shape       // 도형 이름, "text", "image"
+        string this.image = ""          // image일 때 그림 파일 이름 (images 폴더 안)
+        string this.text = ""
+        string this.color = "#4dabf7"
+        float this.x = 0.0
+        float this.y = 0.0
+        float this.w = 60.0
+        float this.h = 60.0
+        float this.angle = 0.0
+        float this.alpha = 100.0
+        bool this.visible = true
+        bool this.fixed = false         // 카메라를 따라 움직이지 않음 (점수판)
+        string this.physics = "none"
+        string this.tag = ""
+        list<string> this.fieldNames = []           // 오브젝트마다 따로 갖는 변수 (this.hp)
+        dict<string:string> this.fields = {}        // 이름 -> 처음 값(식)
+        list<Block> this.scripts = []   // 이벤트(on_...), 함수(def), 떼어 둔 블록(loose: body만 있고 실행되지 않는다)
+        // 블록으로 나타낼 수 없는 코드는 그대로 간직한다
+        string this.file = ""           // 파일 이름이 오브젝트 이름과 다를 때
+        string this.cls = ""            // 코드의 클래스 이름. 비어 있으면 이름에서 만든다
+        string this.header = ""         // 더 import한 것
+        string this.initCode = ""       // init 안의 다른 코드
+        string this.footer = ""         // 클래스 밖의 다른 선언
+        // 사람이 쓴 코드 원문. sourceKey가 지금 내용과 같으면 원문 그대로 저장한다
+        string this.source = ""
+        string this.sourceKey = ""
+        string this.broken = ""         // 코드를 읽지 못한 까닭 (이때 source가 진짜 내용)
+        int this.brokenLine = 0
+        // 장면에서의 자리. 오브젝트 파일이 아니라 _scene.mika에 적는다
+        string this.group = ""          // 묶음 이름. 비어 있으면 묶이지 않음
+        bool this.active = true         // 끄면 게임에 나오지 않는다 (생성 블록으로는 만들 수 있다)
+        bool this.hidden = false        // 편집 화면에서만 숨김
+        bool this.locked = false        // 무대에서 눌리지 않음
+    }
+    function seat(Obj from_) -> void {
+        this.group = from_.group
+        this.active = from_.active
+        this.hidden = from_.hidden
+        this.locked = from_.locked
+        carrySpots(from_, this)
+    }
+    function setField(string name, string value) -> void {
+        if (!(name in this.fields)) { this.fieldNames.push(name) }
+        this.fields[name] = value
+    }
+    function removeField(string name) -> void {
+        if (name in this.fields) {
+            this.fields.remove(name)
+            this.fieldNames.remove(name)
+        }
+    }
+}
+
+class Scene {
+    function init(string name) {
+        string this.name = name
+        string this.background = "#cfeeff"
+        list<Obj> this.objects = []
+    }
+    function find(string name) -> Obj {
+        for o in this.objects {
+            if (o.name == name) {
+                return o
+            }
+        }
+        return null
+    }
+}
+
+class Project {
+    function init(string name) {
+        string this.name = name
+        int this.width = 960
+        int this.height = 540
+        list<string> this.varNames = []
+        dict<string:string> this.vars = {}      // 이름 -> 처음 값(식)
+        list<Scene> this.scenes = []
+    }
+    function setVar(string name, string value) -> void {
+        if (!(name in this.vars)) {
+            this.varNames.push(name)
+        }
+        this.vars[name] = value
+    }
+    function removeVar(string name) -> void {
+        if (name in this.vars) {
+            this.vars.remove(name)
+            this.varNames.remove(name)
+        }
+    }
+    function scene(string name) -> Scene {
+        for s in this.scenes {
+            if (s.name == name) {
+                return s
+            }
+        }
+        return null
+    }
+}
+
+// ---- 읽기 ----
+
+function isDict(any v) -> bool { return v != null && v.kind() == "dict" }
+function items(any v) -> list<any> {
+    list<any> none = []
+    if (v == null || v.kind() != "list") {
+        return none
+    }
+    list<any> out = v
+    return out
+}
+function toText(any v) -> string {
+    if (v == null) {
+        return ""
+    }
+    string k = v.kind()
+    if (k == "list" || k == "dict") {
+        return ""
+    }
+    return "${v}"
+}
+
+function blockFrom(any v, int depth) -> Block {
+    if (!isDict(v) || depth > 60) {
+        return null
+    }
+    Block b = Block(toText(v["op"]))
+    for a in items(v["args"]) {
+        b.args.push(toText(a))
+    }
+    // 예전 블록 이름
+    dict<string:string> props = {"turn": "angle", "set_angle": "angle", "set_dir": "dir", "set_vx": "vx", "set_vy": "vy"}
+    if (b.op in props) {
+        b.args.insert(0, props[b.op])
+        b.op = b.op == "turn" ? "add_prop" : "set_prop"
+    }
+    if ((b.op == "clone" || b.op == "camera_follow") && b.args.len() == 1 && b.args[0] == "") { b.args[0] = "self" }
+    for k in items(v["body"]) {
+        Block kid = blockFrom(k, depth + 1)
+        if (kid != null) {
+            b.body.push(kid)
+        }
+    }
+    for k in items(v["else"]) {
+        Block kid = blockFrom(k, depth + 1)
+        if (kid != null) {
+            b.other.push(kid)
+        }
+    }
+    return b
+}
+
+function objFrom(any v) -> Obj {
+    Obj o = Obj(toText(v["name"]), "rect")
+    string shape = toText(v["shape"])
+    o.shape = shape == "" ? "rect" : shape
+    o.image = toText(v["image"])
+    o.text = toText(v["text"])
+    string color = toText(v["color"])
+    if (color != "") {
+        o.color = color
+    }
+    o.x = v["x"] else 0.0
+    o.y = v["y"] else 0.0
+    o.w = maxFloat(v["w"] else 60.0, 2.0)
+    o.h = maxFloat(v["h"] else 60.0, 2.0)
+    o.angle = v["angle"] else 0.0
+    o.alpha = v["alpha"] else 100.0
+    o.visible = v["visible"] else true
+    o.fixed = v["fixed"] else false
+    string physics = toText(v["physics"])
+    o.physics = physics == "" ? "none" : physics
+    o.tag = toText(v["tag"])
+    if (isDict(v["fields"])) {
+        for key in v["fields"] { o.setField(key, toText(v["fields"][key])) }
+    }
+    o.file = toText(v["file"])
+    o.cls = toText(v["cls"])
+    o.header = toText(v["header"])
+    o.initCode = toText(v["initCode"])
+    o.footer = toText(v["footer"])
+    o.source = toText(v["source"])
+    o.sourceKey = toText(v["sourceKey"])
+    o.broken = toText(v["broken"])
+    o.brokenLine = v["brokenLine"] else 0
+    o.group = toText(v["group"])
+    o.active = v["active"] else true
+    o.hidden = v["hidden"] else false
+    o.locked = v["locked"] else false
+    for s in items(v["scripts"]) {
+        Block b = blockFrom(s, 0)
+        if (b != null) {
+            o.scripts.push(b)
+        }
+    }
+    setSpots(o, toText(v["spots"]))
+    return o
+}
+
+function sceneFrom(any v) -> Scene {
+    Scene s = Scene(toText(v["name"]))
+    string bg = toText(v["background"])
+    if (bg != "") {
+        s.background = bg
+    }
+    for o in items(v["objects"]) {
+        if (isDict(o)) {
+            s.objects.push(objFrom(o))
+        }
+    }
+    return s
+}
+
+function projectFrom(any v) -> Project {
+    if (!isDict(v)) {
+        return error("프로젝트 형식이 아니에요")
+    }
+    Project p = Project(toText(v["name"]))
+    p.width = minInt(maxInt(v["width"] else 960, 160), 4096)
+    p.height = minInt(maxInt(v["height"] else 540, 120), 4096)
+    any vars = v["variables"]
+    if (isDict(vars)) {
+        for key in vars {
+            p.setVar(key, toText(vars[key]))
+        }
+    }
+    for s in items(v["scenes"]) {
+        if (isDict(s)) {
+            p.scenes.push(sceneFrom(s))
+        }
+    }
+    if (p.scenes.len() == 0) {
+        p.scenes.push(Scene("게임"))
+    }
+    return p
+}
+
+function parseProject(string text) -> Project {
+    any v = json.parse(text) else return
+    Project p = projectFrom(v) else return
+    return p
+}
+
+// ---- 쓰기 ----
+
+function numValue(float f) -> any {
+    any out = f
+    if (f == floor(f) && fabs(f) < 1000000000.0) {
+        out = int(f)
+    }
+    return out
+}
+
+function blockTo(Block b) -> any {
+    dict<string:any> d = {"op": b.op}
+    if (b.args.len() > 0) {
+        list<any> args = []
+        for a in b.args {
+            args.push(a)
+        }
+        d["args"] = args
+    }
+    if (b.body.len() > 0) {
+        d["body"] = blocksTo(b.body)
+    }
+    if (b.other.len() > 0) {
+        d["else"] = blocksTo(b.other)
+    }
+    any out = d
+    return out
+}
+function blocksTo(list<Block> bs) -> any {
+    list<any> out = []
+    for b in bs {
+        out.push(blockTo(b))
+    }
+    any v = out
+    return v
+}
+
+function objTo(Obj o, bool withSource) -> any {
+    dict<string:any> d = {"name": o.name, "shape": o.shape}
+    if (o.image != "") { d["image"] = o.image }
+    if (o.text != "") { d["text"] = o.text }
+    d["color"] = o.color
+    d["x"] = numValue(o.x)
+    d["y"] = numValue(o.y)
+    d["w"] = numValue(o.w)
+    d["h"] = numValue(o.h)
+    if (o.angle != 0.0) { d["angle"] = numValue(o.angle) }
+    if (o.alpha != 100.0) { d["alpha"] = numValue(o.alpha) }
+    if (!o.visible) { d["visible"] = false }
+    if (o.fixed) { d["fixed"] = true }
+    if (o.physics != "none") { d["physics"] = o.physics }
+    if (o.tag != "") { d["tag"] = o.tag }
+    if (o.fieldNames.len() > 0) {
+        dict<string:any> fields = {}
+        for name in o.fieldNames { fields[name] = o.fields[name] }
+        d["fields"] = fields
+    }
+    if (withSource && o.file != "") { d["file"] = o.file }
+    if (withSource && o.group != "") { d["group"] = o.group }
+    if (withSource && !o.active) { d["active"] = false }
+    if (withSource && o.hidden) { d["hidden"] = true }
+    if (withSource && o.locked) { d["locked"] = true }
+    if (withSource && spotsOf(o) != "") { d["spots"] = spotsOf(o) }
+    if (o.cls != "") { d["cls"] = o.cls }
+    if (o.header != "") { d["header"] = o.header }
+    if (o.initCode != "") { d["initCode"] = o.initCode }
+    if (o.footer != "") { d["footer"] = o.footer }
+    d["scripts"] = blocksTo(o.scripts)
+    if (withSource && o.source != "") {
+        d["source"] = o.source
+        d["sourceKey"] = o.sourceKey
+        if (o.broken != "") {
+            d["broken"] = o.broken
+            d["brokenLine"] = o.brokenLine
+        }
+    }
+    any out = d
+    return out
+}
+// 원문을 뺀 내용. 블록이 바뀌었는지 비교할 때 쓴다
+function objKey(Obj o) -> string { return json.stringify(objTo(o, false)) else "" }
+
+function sceneTo(Scene s) -> any {
+    list<any> objects = []
+    for o in s.objects {
+        objects.push(objTo(o, true))
+    }
+    dict<string:any> d = {"name": s.name, "background": s.background}
+    d["objects"] = objects
+    any out = d
+    return out
+}
+
+function projectTo(Project p) -> any {
+    dict<string:any> vars = {}
+    for name in p.varNames {
+        vars[name] = p.vars[name]
+    }
+    list<any> scenes = []
+    for s in p.scenes {
+        scenes.push(sceneTo(s))
+    }
+    dict<string:any> d = {"name": p.name, "width": p.width, "height": p.height}
+    d["variables"] = vars
+    d["scenes"] = scenes
+    any out = d
+    return out
+}
+
+function dump(Project p) -> string { return json.stringify(projectTo(p)) else "" }
+
+// ---- 만들기 도우미 ----
+
+function newBlock(Spec s) -> Block {
+    Block b = Block(s.op)
+    for p in s.params {
+        b.args.push(p.def)
+    }
+    return b
+}
+function copyBlock(Block b) -> Block {
+    Block c = Block(b.op)
+    for a in b.args { c.args.push(a) }
+    for k in b.body { c.body.push(copyBlock(k)) }
+    for k in b.other { c.other.push(copyBlock(k)) }
+    return c
+}
+function copyObj(Obj o) -> Obj { return objFrom(objTo(o, true)) }
+
+// 블록 화면에서 함께 움직이는 묶음: 설명들과 바로 뒤의 이벤트, 함수, 떼어 둔 블록
+function units(Obj o) -> list<list<Block>> {
+    list<list<Block>> out = []
+    list<Block> now = []
+    for b in o.scripts {
+        now.push(b)
+        if (b.op != "comment") {
+            out.push(now)
+            now = []
+        }
+    }
+    if (now.len() > 0) { out.push(now) }
+    return out
+}
+// 묶음마다 "x,y", 자리를 정하지 않았으면 "-". 하나도 정하지 않았으면 ""
+function spotsOf(Obj o) -> string {
+    list<string> out = []
+    bool any_ = false
+    for u in units(o) {
+        Block b = u[-1]
+        any_ = any_ || b.placed
+        out.push(b.placed ? "${int(b.px)},${int(b.py)}" : "-")
+    }
+    return any_ ? " ".join(out) : ""
+}
+function setSpots(Obj o, string text) -> void {
+    list<string> all = text.split()
+    int i = 0
+    for u in units(o) {
+        if (i >= all.len()) { return }
+        list<string> xy = all[i].split(",")
+        i += 1
+        if (xy.len() != 2) { continue }
+        Block b = u[-1]
+        b.px = float(xy[0]) else 16.0
+        b.py = float(xy[1]) else 16.0
+        b.placed = true
+    }
+}
+// 코드를 고쳐 다시 읽었을 때 자리를 이어받는다. 똑같은 머리 블록을 먼저, 그다음 같은 종류를 짝짓는다
+function carrySpots(Obj from_, Obj to) -> void {
+    if (spotsOf(from_) == "") { return }
+    list<Block> old = []
+    for u in units(from_) { old.push(u[-1]) }
+    for pass_ in (1..2) {
+        for u in units(to) {
+            Block b = u[-1]
+            if (b.placed) { continue }
+            for i in (0..old.len() - 1) {
+                Block a = old[i]
+                bool same = a.op == b.op && (pass_ == 2 || blockKey(a) == blockKey(b))
+                if (a.placed && same) {
+                    b.placed = true
+                    b.px = a.px
+                    b.py = a.py
+                    old.pop(i)
+                    break
+                }
+            }
+        }
+    }
+}
+function blockKey(Block b) -> string {
+    string s = "|".join(b.args)
+    if (b.op == "loose") {
+        for k in b.body { s += "|" + k.op + "|".join(k.args) }
+    }
+    return s
+}
+
+// 같은 묶음의 오브젝트가 목록에서 이어지게 한다. 앞에 그려지는 것(목록 끝)의 자리를 따른다
+function tidyGroups(Scene s) -> void {
+    list<Obj> front = []
+    list<string> seen = []
+    int i = s.objects.len() - 1
+    while (i >= 0) {
+        Obj o = s.objects[i]
+        i -= 1
+        if (o.group == "") {
+            front.push(o)
+        } else if (!(o.group in seen)) {
+            seen.push(o.group)
+            int k = i + 1
+            while (k >= 0) {
+                if (s.objects[k].group == o.group) { front.push(s.objects[k]) }
+                k -= 1
+            }
+        }
+    }
+    s.objects = []
+    i = front.len() - 1
+    while (i >= 0) {
+        s.objects.push(front[i])
+        i -= 1
+    }
+}
+function groupNames(Scene s) -> list<string> {
+    list<string> out = []
+    for o in s.objects {
+        if (o.group != "" && !(o.group in out)) { out.push(o.group) }
+    }
+    return out
+}
+// 파일의 설명 한 줄에 적으므로 줄바꿈과 칸막이는 뺀다
+function groupLabel(string raw) -> string { return raw.replace("|", " ").replace("\n", " ").replace("\r", " ").trim() }
+
+function freeName(Scene s, string base) -> string {
+    if (s.find(base) == null) {
+        return base
+    }
+    int n = 2
+    while (s.find(base + string(n)) != null) {
+        n += 1
+    }
+    return base + string(n)
+}
+
+// 블록 나무 전체를 돌며 신호 이름을 모은다
+function collectMessages(list<Block> bs, list<string> out) -> void {
+    for b in bs {
+        if ((b.op == "send" || b.op == "on_message") && b.args.len() > 0 && !(b.args[0] in out)) {
+            out.push(b.args[0])
+        }
+        collectMessages(b.body, out)
+        collectMessages(b.other, out)
+    }
+}
+
+// 블록 칸 하나하나에 f를 적용한다. f는 (칸 종류, 값) -> 새 값
+function eachArg(list<Block> bs, Catalog cat, function(string, string) -> string f) -> void {
+    for b in bs {
+        Spec s = cat.find(b.op)
+        if (s != null) {
+            for i in (0..minInt(b.args.len(), s.params.len()) - 1) { b.args[i] = f(s.params[i].kind, b.args[i]) }
+        }
+        eachArg(b.body, cat, f)
+        eachArg(b.other, cat, f)
+    }
+}
+function isExprKind(string kind) -> bool { return kind in ["num", "any", "cond", "list"] }
+
+// 식이나 글 틀 안의 이름을 바꾼 글을 준다. variable이 false면 오브젝트 이름(따옴표 안)을 바꾼다
+function renameText(string kind, string v, string from_, string to, bool variable, Names names) -> string {
+    list<string> none = []
+    if (kind == "text") {
+        var pieces = expr.parseText(v, names)
+        if (pieces is error) { return v }
+        list<Piece> ps = pieces
+        for piece in ps {
+            if (piece.expr != null) { expr.renameExpr(piece.expr, from_, to, variable) }
+        }
+        return expr.shortText(ps, none)
+    }
+    if (kind == "args") {
+        var list_ = expr.parseList(v, names)
+        if (list_ is error) { return v }
+        list<string> out = []
+        list<Expr> es = list_
+        for e in es {
+            expr.renameExpr(e, from_, to, variable)
+            out.push(expr.short(e, none))
+        }
+        return ", ".join(out)
+    }
+    var e = expr.parse(v, names)
+    if (e is error) { return v }
+    expr.renameExpr(e, from_, to, variable)
+    return expr.short(e, none)
+}
+// 오브젝트 이름을 바꿀 때 블록 칸에 있는 이름도 바꾼다
+function renameIn(list<Block> bs, Catalog cat, string from_, string to) -> void {
+    Names names = Names()
+    eachArg(bs, cat, function(string kind, string v) -> string {
+        if (kind in ["near", "self", "target"]) { return v == from_ ? to : v }
+        if ((isExprKind(kind) || kind == "text" || kind == "args") && from_ in v) { return renameText(kind, v, from_, to, false, names) }
+        return v
+    })
+}
+function renameVarIn(Obj o, Catalog cat, string from_, string to) -> void {
+    Names names = Names()
+    eachArg(o.scripts, cat, function(string kind, string v) -> string {
+        if (kind == "var") { return v == from_ ? to : v }
+        if ((isExprKind(kind) || kind == "text" || kind == "args") && from_ in v) { return renameText(kind, v, from_, to, true, names) }
+        return v
+    })
+    if (from_ in o.text) { o.text = renameText("text", o.text, from_, to, true, names) }
+}
+function renameVar(Project p, Catalog cat, string from_, string to) -> void {
+    list<string> order = []
+    dict<string:string> vars = {}
+    for n in p.varNames {
+        string name = n == from_ ? to : n
+        order.push(name)
+        vars[name] = p.vars[n]
+    }
+    p.varNames = order
+    p.vars = vars
+    for s in p.scenes {
+        for o in s.objects { renameVarIn(o, cat, from_, to) }
+    }
+}
+
+// ---- 코드에 쓸 이름 ----
+
+function charOf(int code) -> string {
+    string hex = ""
+    for i in (0..3) {
+        hex = "0123456789abcdef"[code % 16] + hex
+        code = code / 16
+    }
+    any v = json.parse("\"\\u" + hex + "\"") else ""
+    return toText(v)
+}
+// 게임에서 흔한 낱말은 영어로, 나머지 한글은 로마자로 적는다 (점수판 -> ScoreBoard, 두더지 -> dudeoji)
+function commonWords() -> dict<string:string> {
+    return {
+        "점수판": "ScoreBoard", "최고점수": "BestScore", "점수": "Score", "목숨판": "LivesBoard", "목숨": "Lives", "체력": "Hp",
+        "시간": "Timer", "속도": "Speed", "레벨": "Level", "단계": "Stage", "동전": "Coin", "열쇠": "Key", "보스": "Boss",
+        "플레이어": "Player", "주인공": "Hero", "몬스터": "Monster", "총알": "Bullet", "바닥": "Ground", "천장": "Ceiling",
+        "움직이는": "Moving", "발판": "Platform", "구름": "Cloud", "가시": "Spike", "벽돌": "Brick", "받침대": "Paddle",
+        "바구니": "Basket", "안내": "Guide", "설명": "Help", "시작": "Start", "버튼": "Button", "글자": "Label", "상자": "Box",
+        "왕관": "Crown", "깃발": "Flag", "로봇": "Robot", "추적자": "Chaser", "배경": "Backdrop", "폭탄": "Bomb", "하트": "Heart",
+        "별": "Star", "공": "Ball", "적": "Enemy", "벽": "Wall", "문": "Door", "불": "Fire", "꽃": "Flower"
+    }
+}
+function ident(string name) -> string {
+    dict<string:string> words = commonWords()
+    string english = ""
+    string rest = name
+    for size in (0..3) {
+        for word in words {
+            // 한 글자 낱말은 이름 전체가 그것일 때만 (공격의 "공"을 Ball로 바꾸지 않는다)
+            if (word.len() != 4 - size || !(word in rest)) { continue }
+            if (word.len() > 1 || rest.startsWith(word) && (rest.len() == 1 || rest[1] <= "~")) { rest = rest.replace(word, words[word]) }
+        }
+    }
+    name = rest
+    list<string> first = "g kk n d tt r m b pp s ss _ j jj ch k t p h".split()
+    list<string> mid = "a ae ya yae eo e yeo ye o wa wae oe yo u wo we wi yu eu ui i".split()
+    list<string> last = "_ k k k n n n t l k m l l l p l m p p t t ng t t k t p t".split()
+    string out = ""
+    for i in (0..name.len() - 1) {
+        if (i >= name.len()) { break }
+        string c = name[i]
+        if (c <= "~") {
+            out += expr.isNameChar(c) ? c : "_"
+        } else if (c >= "가" && c <= "힣") {
+            int lo = 0
+            int hi = 11171
+            while (lo < hi) {
+                int m = (lo + hi + 1) / 2
+                if (charOf(44032 + m) <= c) { lo = m } else { hi = m - 1 }
+            }
+            out += (first[lo / 588] + mid[lo % 588 / 28] + last[lo % 28]).replace("_", "")
+        }
+    }
+    while (out.startsWith("_")) { out = out[1:] }
+    while (out.endsWith("_")) { out = out[0:out.len() - 1] }
+    if (out == "") { return "item" }
+    if (expr.isDigit(out[0])) { return "n" + out }
+    return out[0].lower() + out[1:]
+}
+function className(string name) -> string {
+    string id = ident(name)
+    id = id[0].upper() + id[1:]
+    return id in ["Vars", "MikaEngine", "GameObject", "Settings"] ? id + "Object" : id
+}
+function classOf(Obj o) -> string { return o.cls != "" ? o.cls : className(o.name) }
+function freeVar(Project p, Names names, string base) -> string {
+    string id = ident(base)
+    if (names.reserved(id)) { id += "Value" }
+    if (!(id in p.vars)) { return id }
+    int n = 2
+    while ("${id}${n}" in p.vars) { n += 1 }
+    return "${id}${n}"
+}
+// 예전 프로젝트를 새 규칙(영문 변수, 새 식 이름)에 맞춘다
+function modernize(Project p, Catalog cat) -> void {
+    Names names = Names()
+    for n in p.varNames[0:] {
+        if (!expr.isIdent(n) || names.reserved(n)) { renameVar(p, cat, n, freeVar(p, names, n)) }
+    }
+    for s in p.scenes {
+        for o in s.objects {
+            eachArg(o.scripts, cat, function(string kind, string v) -> string {
+                if (kind in ["near", "self", "target"]) { return v == "마우스" ? "mouse" : (v == "가장자리" ? "edge" : v) }
+                if (kind == "key") { return blocks.keyId(v) }
+                return isExprKind(kind) || kind == "text" ? renameText(kind, v, "", "", false, names) : v
+            })
+            o.text = renameText("text", o.text, "", "", false, names)
+        }
+    }
+}
+
+// ---- 검사: AI가 만든 것과 사람이 고친 것을 같은 규칙으로 본다 ----
+
+function typeOfInit(string value, Names names) -> string {
+    dict<string:string> none = {}
+    var e = expr.parse(value, names)
+    if (e is error) { return "?" }
+    string t = expr.typeOf(e, Scope(names, none, none))
+    return t == "int" ? "num" : t
+}
+function varTypes(Project p, Names names) -> dict<string:string> {
+    dict<string:string> out = {}
+    for n in p.varNames { out[n] = typeOfInit(p.vars[n], names) }
+    return out
+}
+function fieldTypes(Obj o, Names names) -> dict<string:string> {
+    dict<string:string> out = {}
+    for n in o.fieldNames { out[n] = typeOfInit(o.fields[n], names) }
+    return out
+}
+function hasCode(list<Block> bs) -> bool {
+    for b in bs {
+        if (b.op == "loose") { continue }
+        if (b.op == "code" || b.op == "member" || hasCode(b.body) || hasCode(b.other)) { return true }
+    }
+    return false
+}
+// 블록만으로 되어 있어서 바로 실행할 수 있는지. 아니면 컴파일해야 한다
+function objNeedsBuild(Obj o) -> bool {
+    bool imports = false
+    for line in o.header.split("\n") {
+        if (line.trim() != "" && !line.trim().startsWith("//")) { imports = true }
+    }
+    return imports || o.initCode != "" || o.footer != "" || o.broken != "" || hasCode(o.scripts)
+}
+function needsBuild(Project p) -> bool {
+    for s in p.scenes {
+        for o in s.objects {
+            if (objNeedsBuild(o)) { return true }
+        }
+    }
+    return false
+}
+// 함수 블록의 매개변수: "float power, string kind" -> 이름과 종류
+class ParamList {
+    function init() {
+        list<string> this.names = []
+        list<string> this.types = []
+        bool this.ok = true
+    }
+}
+function readParams(string text) -> ParamList {
+    ParamList out = ParamList()
+    dict<string:string> kinds = {"float": "num", "string": "str", "bool": "bool"}
+    if (text.trim() == "") { return out }
+    for part in text.split(",") {
+        list<string> w = part.split()
+        if (w.len() != 2 || !(w[0] in kinds) || !expr.isIdent(w[1])) {
+            out.ok = false
+            return out
+        }
+        out.types.push(kinds[w[0]])
+        out.names.push(w[1])
+    }
+    return out
+}
+function typeLabel(string t) -> string {
+    dict<string:string> names = {"num": "숫자", "int": "숫자", "str": "글자", "bool": "참/거짓", "list": "숫자 목록", "strs": "글자 목록"}
+    return names.get(t, t)
+}
+
+class Checker {
+    function init(Project p, Catalog cat) {
+        Project this.p = p
+        Catalog this.cat = cat
+        Names this.names = Names()
+        list<string> this.problems = []
+        string this.where = ""
+        Scene this.scene = null
+        Obj this.obj = null
+        Scope this.scope = null
+        list<string> this.tags = []
+    }
+    function bad(string text) -> void {
+        string line = this.where + ": " + text
+        if (this.problems.len() < 60 && !(line in this.problems)) {
+            this.problems.push(line)
+        }
+    }
+    function checkExpr(Expr e) -> string {
+        this.walk(e)
+        return expr.typeOf(e, this.scope)
+    }
+    function walk(Expr e) -> void {
+        string k = e.kind
+        if (!this.scope.loose) {
+            if (k == "var" && this.scope.typeOfVar(e.name) == "?") { this.bad("변수 '${e.name}'이(가) 없어요") }
+            if (k == "global" && !(e.name in this.scope.globals)) { this.bad("변수 '${e.name}'이(가) 없어요") }
+            if (k == "field" && !(e.name in this.scope.fields)) { this.bad("필드 'this.${e.name}'이(가) 없어요") }
+        }
+        if (k == "get" && e.kids[0].kind == "str") { this.checkObject(e.kids[0].name) }
+        if (k == "call" && e.name in this.names.calls) {
+            list<string> want = this.names.calls[e.name].args
+            for i in (0..want.len() - 1) {
+                string got = expr.typeOf(e.kids[i], this.scope)
+                if (want[i] == "near" && e.kids[i].kind == "str") { this.checkObject(e.kids[i].name) }
+                if (got != "?" && (want[i] == "num") != (got == "num" || got == "int")) {
+                    this.bad("${e.name}의 ${i + 1}번째 값은 ${want[i] == "num" ? "숫자" : "글자"}여야 해요")
+                }
+                if (e.name in ["key", "pressed"] && e.kids[i].kind == "str" && blocks.keyCode(blocks.keyId(e.kids[i].name)) < 0) { this.bad("모르는 키예요: ${e.kids[i].name}") }
+            }
+        }
+        for kid in e.kids { this.walk(kid) }
+        if (k == "bin") {
+            string a = expr.typeOf(e.kids[0], this.scope)
+            string b = expr.typeOf(e.kids[1], this.scope)
+            bool nums = expr.isNum(a) && expr.isNum(b)
+            if (e.name in ["-", "*", "/", "%", "<", ">", "<=", ">="] && !nums) {
+                this.bad("${e.name} 는 숫자끼리만 쓸 수 있어요 (${typeLabel(a)}, ${typeLabel(b)})")
+            } else if (e.name in ["==", "!="] && !nums && a != b && a != "?" && b != "?") {
+                this.bad("종류가 다른 값은 비교할 수 없어요 (${typeLabel(a)}, ${typeLabel(b)})")
+            } else if (e.name == "+" && !nums && a != "str" && b != "str") {
+                this.bad("더할 수 없어요 (${typeLabel(a)}, ${typeLabel(b)})")
+            }
+        }
+    }
+    function checkObject(string name) -> void {
+        if (name in ["", "self", "mouse", "edge"]) { return }
+        if (name.startsWith("#")) {
+            if (!(name[1:] in this.tags)) { this.bad("태그 '${name}'을(를) 가진 오브젝트가 없어요") }
+        } else if (this.scene.find(name) == null) {
+            this.bad("오브젝트 '${name}'이(가) 이 장면에 없어요")
+        }
+    }
+    function typed(string v, string kind) -> string {
+        var e = expr.parse(v, this.names)
+        if (e is error) {
+            this.bad("식 [${v}] ${e.message}")
+            return "?"
+        }
+        string t = this.checkExpr(e)
+        if (kind == "num" && !expr.isNum(t)) { this.bad("[${v}] 자리에는 숫자가 필요해요") }
+        if (kind == "list" && !(t in ["list", "strs", "?"])) { this.bad("[${v}] 은(는) 목록이 아니에요") }
+        if (kind == "cond" && t in ["list", "strs"]) { this.bad("[${v}] 은(는) 조건이 될 수 없어요") }
+        return t
+    }
+    function varType(string v) -> string {
+        string t = "?"
+        if (v.startsWith("this.")) {
+            t = this.scope.fields.get(v[5:], "?")
+        } else if (v.startsWith("vars.")) {
+            t = this.scope.globals.get(v[5:], "?")
+        } else {
+            t = this.scope.typeOfVar(v)
+        }
+        if (t == "?" && !this.scope.loose) { this.bad("변수 '${v}'이(가) 없어요") }
+        return t
+    }
+    function checkArg(string kind, string v) -> void {
+        if (isExprKind(kind)) {
+            this.typed(v, kind)
+        } else if (kind == "text") {
+            this.checkText(v)
+        } else if (kind in ["near", "self", "target"]) {
+            if (v == "") { this.bad("오브젝트를 골라 주세요") }
+            this.checkObject(v)
+        } else if (kind == "var") {
+            this.varType(v)
+        } else if (kind == "name") {
+            if (!expr.isIdent(v)) { this.bad("이름은 영문자와 숫자로 써요: ${v}") } else if (this.names.reserved(v)) { this.bad("이미 쓰이는 이름이에요: ${v}") }
+        } else if (kind == "color") {
+            if (!gfx.validColor(v)) { this.bad("색은 #rrggbb 형식이에요: ${v}") }
+        } else if (kind == "key") {
+            if (blocks.keyCode(blocks.keyId(v)) < 0) { this.bad("모르는 키예요: ${v}") }
+        } else if (kind == "sound") {
+            if (!(v in blocks.soundNames())) { this.bad("모르는 소리예요: ${v}") }
+        } else if (kind == "shape") {
+            if (!(v in gfx.shapeNames())) { this.bad("모르는 모양이에요: ${v}") }
+        } else if (kind == "physics") {
+            if (!(v in blocks.physicsNames())) { this.bad("모르는 물리예요: ${v}") }
+        } else if (kind == "prop") {
+            if (!(v in blocks.propNames())) { this.bad("모르는 속성이에요: ${v}") }
+        } else if (kind == "tweenprop") {
+            if (!(v in blocks.tweenProps())) { this.bad("모르는 속성이에요: ${v}") }
+        } else if (kind == "ease") {
+            if (!(v in blocks.easeNames())) { this.bad("모르는 움직임이에요: ${v}") }
+        } else if (kind == "scene") {
+            if (this.p.scene(v) == null) { this.bad("장면 '${v}'이(가) 없어요") }
+        }
+    }
+    function checkText(string v) -> void {
+        var parts = expr.parseText(v, this.names)
+        if (parts is error) {
+            this.bad("글 [${v}] ${parts.message}")
+            return
+        }
+        list<Piece> list_ = parts
+        for piece in list_ {
+            if (piece.expr != null) { this.checkExpr(piece.expr) }
+        }
+    }
+    function findDef(string name) -> Block {
+        for b in this.obj.scripts {
+            if (b.op == "def" && b.args.len() == 2 && b.args[0] == name) { return b }
+        }
+        return null
+    }
+    function checkCall(Block b) -> void {
+        Block d = this.findDef(b.args[0])
+        if (d == null) {
+            if (!this.scope.loose) { this.bad("함수 '${b.args[0]}'이(가) 없어요") }
+            return
+        }
+        var got = expr.parseList(b.args[1], this.names)
+        if (got is error) {
+            this.bad("식 [${b.args[1]}] ${got.message}")
+            return
+        }
+        list<Expr> es = got
+        ParamList want = readParams(d.args[1])
+        if (es.len() != want.names.len()) {
+            this.bad("함수 ${b.args[0]}에는 값이 ${want.names.len()}개 필요해요 (지금 ${es.len()}개)")
+            return
+        }
+        for i in (0..es.len() - 1) {
+            string t = this.checkExpr(es[i])
+            if (t != "?" && t != want.types[i] && !(t == "int" && want.types[i] == "num")) { this.bad("함수 ${b.args[0]}의 ${i + 1}번째 값은 ${typeLabel(want.types[i])}여야 해요") }
+        }
+    }
+    function assign(string want, string got, string name) -> void {
+        if (want == "int") { want = "num" }
+        if (got == "int") { got = "num" }
+        // 빈 목록 []은 어느 목록에나 넣을 수 있다
+        if (want != "?" && got != "?" && want != got && !(want == "strs" && got == "list")) {
+            this.bad("${name}은(는) ${typeLabel(want)}인데 ${typeLabel(got)}을(를) 넣고 있어요")
+        }
+    }
+    // loop: 반복 안인지
+    function checkBlocks(list<Block> bs, bool top, bool loop) -> void {
+        int size = this.scope.locals.len()
+        for b in bs {
+            if (b.op == "loose") { continue }
+            Spec s = this.cat.find(b.op)
+            if (s == null) {
+                this.bad("모르는 블록이에요: '${b.op}'")
+                continue
+            }
+            if (s.hat != top && !(top && b.op in ["comment", "code"])) {
+                this.bad(top ? "스크립트는 이벤트 블록으로 시작해야 해요: ${b.op}" : "${b.op} 블록은 안쪽에 넣을 수 없어요")
+            }
+            if (b.args.len() != s.params.len()) {
+                this.bad("${b.op} 블록은 값이 ${s.params.len()}개 필요해요 (지금 ${b.args.len()}개)")
+                continue
+            }
+            for i in (0..s.params.len() - 1) { this.checkArg(s.params[i].kind, b.args[i]) }
+            int inner = this.scope.locals.len()
+            if (b.op == "for_range") { this.scope.push(b.args[0], "int") }
+            if (b.op == "for_each") {
+                string t = this.typed(b.args[1], "list")
+                this.scope.push(b.args[0], t == "list" ? "num" : (t == "strs" ? "str" : "?"))
+            }
+            if (b.op == "def") {
+                ParamList ps = readParams(b.args[1])
+                if (!ps.ok) { this.bad("함수 ${b.args[0]}의 매개변수는 float power, string kind 처럼 써요") }
+                for i in (0..ps.names.len() - 1) { this.scope.push(ps.names[i], ps.types[i]) }
+            }
+            if ((b.op == "break" || b.op == "continue") && !loop) { this.bad("${s.label} 블록은 반복 안에서만 써요") }
+            if (b.op == "call") { this.checkCall(b) }
+            if (b.op == "set_var" || b.op == "add_var") {
+                string want = this.varType(b.args[0])
+                string got = this.typed(b.args[1], "any")
+                this.assign(want, got, b.args[0])
+                if (b.op == "add_var" && !(want in ["num", "int", "str", "?"])) { this.bad("${b.args[0]}에는 더할 수 없어요") }
+            }
+            if (b.op == "list_push" || b.op == "list_set") {
+                string t = this.typed(b.args[0], "list")
+                this.assign(t == "strs" ? "str" : (t == "list" ? "num" : "?"), this.typed(b.args[b.args.len() - 1], "any"), b.args[0])
+            }
+            bool repeats = b.op in ["forever", "repeat", "while", "while_now", "for_range", "for_each"]
+            this.checkBlocks(b.body, false, repeats || loop && !s.hat)
+            this.scope.drop(inner)
+            this.checkBlocks(b.other, false, loop)
+            if (b.op == "local") {
+                string t = this.typed(b.args[1], "any")
+                if (this.scope.local(b.args[0]) != "") { this.bad("지역 변수 '${b.args[0]}'이(가) 이미 있어요") }
+                this.scope.push(b.args[0], t == "int" ? "num" : t)
+            }
+        }
+        this.scope.drop(size)
+    }
+    function checkInit(string name, string value) -> void {
+        if (!expr.isIdent(name) || this.names.reserved(name)) { this.bad("변수 이름으로 쓸 수 없어요: ${name}") }
+        if (typeOfInit(value, this.names) == "?") { this.bad("${name}의 처음 값이 잘못됐어요: ${value}") }
+    }
+    function run() -> list<string> {
+        this.where = "변수"
+        for n in this.p.varNames { this.checkInit(n, this.p.vars[n]) }
+        for s in this.p.scenes {
+            this.scene = s
+            this.tags = []
+            for o in s.objects {
+                for t in o.tag.split() { this.tags.push(t) }
+            }
+            list<string> seen = []
+            for o in s.objects {
+                this.obj = o
+                this.where = "${s.name} > ${o.name}"
+                if (o.broken != "") {
+                    this.bad("${o.brokenLine}번째 줄: ${o.broken}")
+                    continue
+                }
+                if (o.name == "") { this.bad("이름이 비어 있어요") }
+                if (o.name in seen) { this.bad("같은 이름이 두 번 있어요") }
+                seen.push(o.name)
+                if (o.shape != "text" && o.shape != "image" && !(o.shape in gfx.shapeNames())) {
+                    this.bad("모르는 모양이에요: ${o.shape}")
+                }
+                if (!(o.physics in blocks.physicsNames())) { this.bad("모르는 물리예요: ${o.physics}") }
+                if (!gfx.validColor(o.color)) { this.bad("색은 #rrggbb 형식이에요: ${o.color}") }
+                for n in o.fieldNames { this.checkInit(n, o.fields[n]) }
+                this.scope = Scope(this.names, varTypes(this.p, this.names), fieldTypes(o, this.names))
+                this.scope.loose = objNeedsBuild(o)
+                this.checkText(o.text)
+                this.checkBlocks(o.scripts, true, false)
+            }
+        }
+        return this.problems
+    }
+}
+
+function check(Project p, Catalog cat) -> list<string> {
+    Checker c = Checker(p, cat)
+    return c.run()
+}

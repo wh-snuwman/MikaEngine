@@ -1,0 +1,16 @@
+import MikaEngine
+from project import Vars
+
+class LivesBoard : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("목숨판", "text")
+        Vars this.vars = vars
+        this.place(390, 235, 60, 28)
+        this.setColor("#ff8787")
+        this.fixed = true
+    }
+
+    function label() -> string {
+        return "목숨 ${this.text(this.vars.lives)}"
+    }
+}

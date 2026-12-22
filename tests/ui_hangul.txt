@@ -1,0 +1,64 @@
+# 한글 조합. 조합 중인 글자는 보이기만 하고, 확정되면 들어간다
+wait 10
+pick 몬스터
+wait 5
+# 글 칸
+tap field:text:몬스터
+compose 하
+wait 3
+expect buffer
+shot 20_field
+compose 한
+wait 2
+type 한
+compose 그
+wait 2
+expect buffer 한
+compose 글
+wait 2
+# 조합하다가 Enter
+commit 글 257
+wait 3
+expect synced yes
+expect text 한글
+# 조합하다가 다른 칸을 누르면 쓰던 글자가 원래 칸에 남는다
+tap field:text:몬스터
+ctrl 65
+compose 가
+wait 2
+tap field:x:몬스터
+wait 3
+expect text 가
+key 256
+# 코드: 조합 중에는 뒤 글자가 밀려 보이고, Enter보다 글자가 먼저 들어간다
+code 29 // 가 끝
+wait 3
+key 263
+key 263
+compose 나
+wait 3
+expect line // 가 끝
+shot 21_code
+commit 나 263
+wait 3
+expect line // 가나 끝
+key 269
+compose 다
+commit 다 257
+wait 3
+key 265
+wait 2
+expect line // 가나 끝다
+wait 40
+expect synced yes
+# 코드에서 조합하다가 다른 오브젝트를 눌러도 남는다
+compose 라
+wait 2
+tap object:플레이어
+wait 5
+pick 몬스터
+wait 5
+caret 29
+expect line 라// 가나 끝다
+wait 90
+expect saved yes

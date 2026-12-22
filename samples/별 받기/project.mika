@@ -1,0 +1,13 @@
+import MikaEngine
+
+function settings() -> MikaEngine.Settings {
+    return MikaEngine.Settings("별 받기", 960, 540)
+}
+
+// 모든 오브젝트가 함께 쓰는 변수. 코드에서는 this.vars.이름
+class Vars {
+    function init() {
+        float this.score = 0
+        float this.lives = 3
+    }
+}

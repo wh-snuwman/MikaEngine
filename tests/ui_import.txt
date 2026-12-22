@@ -1,0 +1,81 @@
+# 새 프로젝트, 오브젝트 창, 가져오기와 내보내기
+wait 10
+tap top:파일
+tap menu:새 프로젝트
+wait 10
+expect objects 0
+expect picked
+shot i1_empty
+tap top:오브젝트
+expect popup objects
+shot i2_import
+tap 오브젝트
+shot i3_shelf
+tap 새로 만들기
+shot i4_new
+tap 글상자
+expect popup
+expect objects 1
+expect picked 글상자
+# 그림: 프로젝트로 복사되고, 같은 그림은 한 번만 복사된다
+bring src/assets/logo.png
+wait 5
+expect picked logo
+expect image logo.png
+expect size 128,128
+bring src/assets/logo.png
+wait 5
+expect picked logo2
+expect image logo.png
+expect pictures 1
+tap 오브젝트 추가
+tap 가져오기
+wait 5
+shot i5_images
+tap item:logo.png
+expect picked logo3
+expect objects 4
+# 다른 프로젝트의 오브젝트 파일
+bring samples/점프 게임/scenes/게임/몬스터.mika
+wait 5
+expect picked 몬스터
+expect scripts 2
+bring samples/점프 게임/scenes/게임/몬스터.mika
+wait 5
+expect picked 몬스터2
+expect objects 6
+bring tests.txt
+expect status 들여올 수 없는 파일이에요: tests.txt
+bring src/core/expr.mika
+expect status 오브젝트 파일이 아니에요: expr.mika
+expect objects 6
+wait 90
+expect saved yes
+shot i6_all
+# 내보낸 파일을 다시 불러오면 같은 게임이다
+exportto 내 게임.snuw
+bring 내 게임.snuw
+wait 10
+expect folder projects/내 게임
+expect objects 6
+expect pictures 1
+expect saved yes
+# 폴더째 불러오기, 사본
+bring samples/점프 게임/project.mika
+wait 10
+expect folder projects/점프 게임
+expect objects 17
+tap top:파일
+tap menu:사본 만들기
+wait 60
+expect name 점프 게임 사본
+expect objects 17
+expect saved yes
+# 예제
+tap top:파일
+tap menu:예제에서 시작...
+expect popup samples
+tap menu:벽돌 깨기
+wait 10
+expect popup
+expect saved yes

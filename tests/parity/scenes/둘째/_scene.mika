@@ -1,0 +1,8 @@
+import MikaEngine
+from project import Vars
+import "끝.mika" as o1
+
+function build(MikaEngine.Game game, Vars vars) -> void {
+    game.background = "#331122"
+    game.add(function() -> MikaEngine.GameObject { return o1.End(vars) })
+}

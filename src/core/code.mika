@@ -1,0 +1,1399 @@
+// 블록 <-> Mika 코드. 오브젝트 하나가 파일 하나이고, 두 방향 모두 뜻이 바뀌지 않는다.
+// 블록으로 나타낼 수 없는 코드는 "코드" 블록에 글자 그대로 담는다.
+import core.expr
+import core.model
+import core.blocks
+from core.expr import Expr, Piece, Names, Scope
+from core.model import Block, Obj, Project
+from core.blocks import Catalog, Spec
+
+// 어디에도 붙지 않은 블록은 이 줄로 시작하는 설명으로 남긴다. 실행되지 않지만 블록 화면에는 그대로 보인다
+function looseMark() -> string { return "// [떼어 둔 블록]" }
+
+// ==== 블록 -> 코드 ====
+
+class Writer {
+    function init(Project p, Obj o, Catalog cat) {
+        Obj this.o = o
+        Catalog this.cat = cat
+        Names this.names = Names()
+        Scope this.scope = Scope(this.names, model.varTypes(p, this.names), model.fieldTypes(o, this.names))
+        list<string> this.out = []
+        int this.depth = 0              // repeat가 겹친 깊이 (n1, n2 ...)
+    }
+    function line(int tab, string text) -> void {
+        string pad = ""
+        for i in (1..tab) { pad += "    " }
+        this.out.push(text == "" ? "" : pad + text)
+    }
+    // 여러 줄 코드를 이 깊이에 맞춰 쓴다
+    function raw(int tab, string text) -> void {
+        for l in text.split("\n") { this.line(tab, l.replace("\t", "    ")) }
+    }
+    function value(string kind, string v) -> string {
+        if (kind == "text") {
+            var ps = expr.parseText(v, this.names)
+            if (ps is error) { return expr.literal(v) }
+            return expr.templateCode(ps, this.scope)
+        }
+        if (model.isExprKind(kind)) {
+            var e = expr.parse(v, this.names)
+            if (e is error) { return v == "" ? "0" : v }
+            return kind == "cond" ? expr.boolCode(e, 0, this.scope) : expr.code(e, this.scope)
+        }
+        return expr.literal(v)
+    }
+    function intValue(string v) -> string {
+        var e = expr.parse(v, this.names)
+        if (e is error) { return "0" }
+        return expr.indexCode(e, this.scope)
+    }
+    function typeName(string v) -> string {
+        var e = expr.parse(v, this.names)
+        if (e is error) { return "var" }
+        dict<string:string> names = {"int": "float", "num": "float", "str": "string", "bool": "bool", "list": "list<float>", "strs": "list<string>"}
+        return names.get(expr.typeOf(e, this.scope), "var")
+    }
+    function varName(string v) -> string {
+        if (v.startsWith("this.")) { return v }
+        if (v.startsWith("vars.")) { return "this." + v }
+        return this.scope.local(v) == "" ? "this.vars." + v : v
+    }
+    function args(Block b, Spec s) -> string {
+        list<string> out = []
+        for i in (0..s.params.len() - 1) { out.push(this.value(s.params[i].kind, i < b.args.len() ? b.args[i] : s.params[i].def)) }
+        return ", ".join(out)
+    }
+    function body(list<Block> bs, int tab, bool ticks) -> void {
+        int size = this.scope.locals.len()
+        for i in (0..bs.len() - 1) {
+            this.stmt(bs[i], tab, ticks)
+            // return 다음 줄은 돌려줄 값으로 읽히므로 ; 로 끊는다
+            if (bs[i].op == "stop_script" && i < bs.len() - 1) { this.out[-1] = this.out[-1] + ";" }
+        }
+        this.scope.drop(size)
+    }
+    function loop(string head, list<Block> bs, int tab, bool ticks) -> void {
+        this.line(tab, head + " {")
+        this.body(bs, tab + 1, ticks)
+        if (ticks) { this.line(tab + 1, "this.tick()") }
+        this.line(tab, "}")
+    }
+    // ticks: 가장 가까운 반복이 한 바퀴마다 프레임을 쉬는지
+    function stmt(Block b, int tab, bool ticks) -> void {
+        Spec s = this.cat.find(b.op)
+        if (s == null) { return }
+        while (b.args.len() < s.params.len()) { b.args.push(s.params[b.args.len()].def) }
+        string op = b.op
+        if (op == "comment") {
+            for l in b.args[0].split("\n") { this.line(tab, "// " + l) }
+        } else if (op == "code") {
+            this.raw(tab, b.args[0])
+        } else if (op == "if" || op == "if_else") {
+            this.ifs("", b, tab, ticks)
+        } else if (op == "forever") {
+            this.loop("while (true)", b.body, tab, true)
+        } else if (op == "while" || op == "while_now") {
+            this.loop("while (${this.value("cond", b.args[0])})", b.body, tab, op == "while")
+        } else if (op == "wait_until") {
+            var e = expr.parse(b.args[0], this.names)
+            string c = e is error ? "true" : expr.boolCode(e, 6, this.scope)
+            this.line(tab, "while (!${c}) {")
+            this.line(tab + 1, "this.tick()")
+            this.line(tab, "}")
+        } else if (op == "repeat") {
+            this.depth += 1
+            this.loop("for n${this.depth} in (1..${this.intValue(b.args[0])})", b.body, tab, true)
+            this.depth -= 1
+        } else if (op == "for_range") {
+            string head = "for ${b.args[0]} in (${this.intValue(b.args[1])}..${this.intValue(b.args[2])})"
+            this.scope.push(b.args[0], "int")
+            this.loop(head, b.body, tab, false)
+            this.scope.drop(this.scope.locals.len() - 1)
+        } else if (op == "for_each") {
+            string t = this.typeName(b.args[1])
+            string head = "for ${b.args[0]} in ${this.value("list", b.args[1])}"
+            this.scope.push(b.args[0], t == "list<float>" ? "num" : (t == "list<string>" ? "str" : "?"))
+            this.loop(head, b.body, tab, false)
+            this.scope.drop(this.scope.locals.len() - 1)
+        } else if (op == "break") {
+            this.line(tab, "break")
+        } else if (op == "continue") {
+            if (ticks) { this.line(tab, "this.tick()") }
+            this.line(tab, "continue")
+        } else if (op == "stop_script") {
+            this.line(tab, "return")
+        } else if (op == "set_prop") {
+            this.line(tab, "this.${b.args[0]} = ${this.value("num", b.args[1])}")
+        } else if (op == "add_prop") {
+            this.add(tab, "this." + b.args[0], b.args[1])
+        } else if (op == "set_var") {
+            this.line(tab, "${this.varName(b.args[0])} = ${this.value("any", b.args[1])}")
+        } else if (op == "add_var") {
+            this.add(tab, this.varName(b.args[0]), b.args[1])
+        } else if (op == "local") {
+            string t = this.typeName(b.args[1])
+            this.line(tab, "${t} ${b.args[0]} = ${this.value("any", b.args[1])}")
+            dict<string:string> back = {"float": "num", "string": "str", "bool": "bool", "list<float>": "list", "list<string>": "strs"}
+            this.scope.push(b.args[0], back.get(t, "?"))
+        } else if (op == "list_push") {
+            this.line(tab, "${this.value("list", b.args[0])}.push(${this.value("any", b.args[1])})")
+        } else if (op == "list_set") {
+            this.line(tab, "${this.value("list", b.args[0])}[${this.intValue(b.args[1])}] = ${this.value("any", b.args[2])}")
+        } else if (op == "list_remove") {
+            this.line(tab, "${this.value("list", b.args[0])}.pop(${this.intValue(b.args[1])})")
+        } else if (op == "list_clear") {
+            this.line(tab, "${this.value("list", b.args[0])}.clear()")
+        } else if (op == "call") {
+            this.line(tab, "this.${b.args[0]}(${this.list_(b.args[1])})")
+        } else if (s.method != "") {
+            this.line(tab, "this.${s.method}(${this.args(b, s)})")
+        }
+    }
+    function list_(string v) -> string {
+        var es = expr.parseList(v, this.names)
+        if (es is error) { return v }
+        list<string> out = []
+        list<Expr> kids = es
+        for e in kids { out.push(expr.code(e, this.scope)) }
+        return ", ".join(out)
+    }
+    function add(int tab, string target, string v) -> void {
+        var e = expr.parse(v, this.names)
+        if (!(e is error)) {
+            Expr x = e
+            if (x.kind == "neg") {
+                this.line(tab, "${target} -= ${expr.codeAt(x.kids[0], 0, this.scope)}")
+                return
+            }
+        }
+        this.line(tab, "${target} += ${this.value("num", v)}")
+    }
+    function ifs(string before, Block b, int tab, bool ticks) -> void {
+        this.line(tab, "${before}if (${this.value("cond", b.args[0])}) {")
+        this.body(b.body, tab + 1, ticks)
+        if (b.op == "if_else") {
+            if (b.other.len() == 1 && (b.other[0].op == "if" || b.other[0].op == "if_else")) {
+                this.ifs("} else ", b.other[0], tab, ticks)
+                return
+            }
+            this.line(tab, "} else {")
+            this.body(b.other, tab + 1, ticks)
+        }
+        this.line(tab, "}")
+    }
+    function hat(Block b, int tab) -> void {
+        Spec s = this.cat.find(b.op)
+        if (s == null) { return }
+        if (!s.hat) {
+            this.stmt(b, tab, false)
+            return
+        }
+        string first = s.params.len() > 0 ? this.args(b, s) + ", " : ""
+        this.line(tab, "this.${s.method}(${first}function() -> void {")
+        this.body(b.body, tab + 1, false)
+        this.line(tab, "})")
+    }
+    function member(Block b) -> void {
+        if (b.op == "member") {
+            this.raw(1, b.args[0])
+        } else if (b.op == "comment") {
+            this.stmt(b, 1, false)
+        } else if (b.op == "loose") {
+            this.line(1, looseMark())
+            int from_ = this.out.len()
+            this.body(b.body, 0, false)
+            for i in (from_..this.out.len() - 1) { this.out[i] = "    //" + (this.out[i] == "" ? "" : " " + this.out[i]) }
+        } else {
+            model.ParamList ps = model.readParams(b.args[1])
+            for i in (0..ps.names.len() - 1) { this.scope.push(ps.names[i], ps.types[i]) }
+            this.line(1, "function ${b.args[0]}(${b.args[1]}) -> void {")
+            this.body(b.body, 2, false)
+            this.line(1, "}")
+            this.scope.drop(0)
+        }
+    }
+
+    function num(float v) -> string { return "${model.numValue(v)}" }
+    function object() -> string {
+        Obj o = this.o
+        this.line(0, "import MikaEngine")
+        this.line(0, "from project import Vars")
+        if (o.header != "") { this.raw(0, o.header) }
+        this.line(0, "")
+        this.line(0, "class ${model.classOf(o)} : MikaEngine.GameObject {")
+        this.line(1, "function init(Vars vars) {")
+        this.line(2, "super.init(${expr.literal(o.name)}, ${expr.literal(o.shape)})")
+        this.line(2, "Vars this.vars = vars")
+        this.line(2, "this.place(${this.num(o.x)}, ${this.num(o.y)}, ${this.num(o.w)}, ${this.num(o.h)})")
+        this.line(2, "this.setColor(${expr.literal(o.color)})")
+        if (o.image != "") { this.line(2, "this.image = ${expr.literal(o.image)}") }
+        if (o.angle != 0.0) { this.line(2, "this.angle = ${this.num(o.angle)}") }
+        if (o.alpha != 100.0) { this.line(2, "this.setAlpha(${this.num(o.alpha)})") }
+        if (o.physics != "none") { this.line(2, "this.physics = ${expr.literal(o.physics)}") }
+        if (o.tag != "") { this.line(2, "this.tag = ${expr.literal(o.tag)}") }
+        if (!o.visible) { this.line(2, "this.visible = false") }
+        if (o.fixed) { this.line(2, "this.fixed = true") }
+        for n in o.fieldNames { this.line(2, "${this.typeName(o.fields[n])} this.${n} = ${this.value("any", o.fields[n])}") }
+        if (o.initCode != "") { this.raw(2, o.initCode) }
+        this.line(1, "}")
+        if (o.text != "") {
+            this.line(0, "")
+            this.line(1, "function label() -> string {")
+            this.line(2, "return ${this.value("text", o.text)}")
+            this.line(1, "}")
+        }
+        // 설명은 바로 뒤의 이벤트나 함수를 따라간다
+        list<Block> events = []
+        list<Block> members = []
+        list<Block> waiting = []
+        for b in o.scripts {
+            waiting.push(b)
+            if (b.op == "comment") { continue }
+            for w in waiting {
+                if (b.op in ["def", "member", "loose"]) { members.push(w) } else { events.push(w) }
+            }
+            waiting = []
+        }
+        for w in waiting { members.push(w) }
+        if (events.len() > 0) {
+            this.line(0, "")
+            this.line(1, "function scripts() -> void {")
+            for i in (0..events.len() - 1) {
+                if (i > 0 && events[i - 1].op != "comment") { this.line(0, "") }
+                this.hat(events[i], 2)
+            }
+            this.line(1, "}")
+        }
+        for i in (0..members.len() - 1) {
+            if (i == 0 || members[i - 1].op != "comment") { this.line(0, "") }
+            this.member(members[i])
+        }
+        this.line(0, "}")
+        if (o.footer != "") {
+            this.line(0, "")
+            this.raw(0, o.footer)
+        }
+        return "\n".join(this.out) + "\n"
+    }
+}
+
+// 이벤트를 앞에, 함수를 뒤에 둔다. 코드로 적었다가 읽은 순서와 같다
+function arrange(Obj o) -> void {
+    list<Block> events = []
+    list<Block> members = []
+    list<Block> waiting = []
+    for b in o.scripts {
+        waiting.push(b)
+        if (b.op == "comment") { continue }
+        for w in waiting {
+            if (b.op in ["def", "member", "loose"]) { members.push(w) } else { events.push(w) }
+        }
+        waiting = []
+    }
+    for w in waiting { members.push(w) }
+    for m in members { events.push(m) }
+    o.scripts = events
+}
+function flat(list<Block> bs, list<Block> out) -> void {
+    for b in bs {
+        out.push(b)
+        flat(b.body, out)
+        flat(b.other, out)
+    }
+}
+function objCode(Project p, Obj o, Catalog cat) -> string {
+    if (o.broken != "") { return o.source }
+    if (o.source != "" && o.sourceKey == model.objKey(o)) { return o.source }
+    Writer w = Writer(p, o, cat)
+    return w.object()
+}
+
+// ==== 코드 -> 블록 ====
+
+class Tok {
+    function init(string kind, string text, int line, int col, int endLine, int endCol) {
+        string this.kind = kind         // name num str op comment nl end
+        string this.text = text
+        int this.line = line
+        int this.col = col
+        int this.endLine = endLine
+        int this.endCol = endCol
+    }
+}
+
+// 줄 단위로 훑는 Mika 토큰 나누기. 편집기의 색칠도 이것을 쓴다
+class Lexer {
+    function init(list<string> lines) {
+        list<string> this.lines = lines
+        list<Tok> this.toks = []
+        int this.row = 0
+        int this.at = 0
+        string this.problem = ""
+        int this.problemLine = 0
+    }
+    function fail(string text) -> void {
+        if (this.problem == "") {
+            this.problem = text
+            this.problemLine = this.row + 1
+        }
+    }
+    // row, at이 여는 따옴표에 있다. 닫는 따옴표 뒤로 옮긴다
+    function skipString(string q) -> bool {
+        this.at += 1
+        while (true) {
+            string s = this.lines[this.row]
+            int n = s.len()
+            while (this.at < n) {
+                string c = s[this.at]
+                if (c == "\\") {
+                    this.at += 2
+                } else if (c == q) {
+                    this.at += 1
+                    return true
+                } else if (c == "$" && this.at + 1 < n && s[this.at + 1] == "{") {
+                    this.at += 2
+                    int depth = 1
+                    while (this.at < n && depth > 0) {
+                        string d = s[this.at]
+                        if (d == "\"" || d == "`") {
+                            if (!this.skipString(d)) { return false }
+                            continue
+                        }
+                        if (d == "{") { depth += 1 }
+                        if (d == "}") { depth -= 1 }
+                        this.at += 1
+                    }
+                    if (depth > 0) { return false }
+                } else {
+                    this.at += 1
+                }
+            }
+            if (q == "\"" || this.row + 1 >= this.lines.len()) { return false }
+            this.row += 1
+            this.at = 0
+        }
+        return false
+    }
+    function run() -> void {
+        while (this.row < this.lines.len()) {
+            string s = this.lines[this.row]
+            int n = s.len()
+            while (this.at < n) {
+                int start = this.at
+                int row = this.row
+                string c = s[this.at]
+                string kind = "op"
+                if (c == " " || c == "\t" || c == "\r") {
+                    this.at += 1
+                    continue
+                }
+                if (s[start:start + 3] == "///") {
+                    kind = "comment"
+                    this.row += 1
+                    while (this.row < this.lines.len() && !this.lines[this.row].trim().startsWith("///")) { this.row += 1 }
+                    if (this.row >= this.lines.len()) {
+                        this.fail("/// 설명이 닫히지 않았어요")
+                        this.row = this.lines.len() - 1
+                    }
+                    this.at = this.lines[this.row].len()
+                } else if (s[start:start + 2] == "//") {
+                    kind = "comment"
+                    this.at = n
+                } else if (c == "\"" || c == "`") {
+                    kind = "str"
+                    if (!this.skipString(c)) {
+                        this.fail("따옴표가 닫히지 않았어요")
+                        this.at = this.lines[this.row].len()
+                    }
+                } else if (expr.isDigit(c)) {
+                    kind = "num"
+                    while (this.at < n && (expr.isDigit(s[this.at]) || s[this.at] == "." && this.at + 1 < n && expr.isDigit(s[this.at + 1]))) { this.at += 1 }
+                } else if (expr.isNameChar(c)) {
+                    kind = "name"
+                    while (this.at < n && expr.isNameChar(s[this.at])) { this.at += 1 }
+                } else {
+                    this.at += s[start:start + 2] in ["..", "->", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/="] ? 2 : 1
+                }
+                string text = this.row == row ? s[start:this.at] : ""
+                this.toks.push(Tok(kind, text, row, start, this.row, this.at))
+                if (this.row != row) {
+                    s = this.lines[this.row]
+                    n = s.len()
+                }
+            }
+            this.toks.push(Tok("nl", "", this.row, n, this.row, n))
+            this.row += 1
+            this.at = 0
+        }
+        this.toks.push(Tok("end", "", this.lines.len(), 0, this.lines.len(), 0))
+    }
+}
+
+class Parser {
+    function init(string text, dict<string:string> globals, Catalog cat) {
+        list<string> this.lines = text.replace("\r", "").split("\n")
+        Lexer this.lexer = Lexer(this.lines)
+        this.lexer.run()
+        list<Tok> this.toks = this.lexer.toks
+        int this.pos = 0
+        Catalog this.cat = cat
+        Names this.names = Names()
+        dict<string:string> none = {}
+        Scope this.scope = Scope(this.names, globals, none)
+        list<string> this.defs = []
+        list<string> this.fieldNames = []
+        list<string> this.fieldInits = []
+        int this.depth = 0
+        int this.wrongLine = 0
+        dict<string:string> this.globals = globals
+        bool this.detached = false      // 떼어 둔 블록을 읽는 중. 지역 변수의 종류를 몰라도 봐준다
+    }
+    function tok() -> Tok { return this.toks[this.pos] }
+    function is_(int i, string text) -> bool { return i < this.toks.len() && this.toks[i].text == text && this.toks[i].kind in ["op", "name"] }
+    function fail(string text) -> bool {
+        this.wrongLine = this.toks[minInt(this.pos, this.toks.len() - 1)].line + 1
+        return error(text)
+    }
+    function next(string text) -> bool {
+        if (this.is_(this.pos, text)) {
+            this.pos += 1
+            return true
+        }
+        return false
+    }
+    function skipLines() -> void {
+        while (this.tok().kind == "nl" || this.is_(this.pos, ";")) { this.pos += 1 }
+    }
+    // 토큰 a부터 b 앞까지의 원문
+    function source(int a, int b) -> string {
+        if (b <= a) { return "" }
+        Tok first = this.toks[a]
+        Tok last = this.toks[b - 1]
+        if (first.line == last.endLine) { return this.lines[first.line][first.col:last.endCol] }
+        list<string> out = [this.lines[first.line][first.col:]]
+        for i in (first.line + 1..last.endLine - 1) { out.push(this.lines[i]) }
+        out.push(this.lines[last.endLine][0:last.endCol])
+        // 첫 줄의 들여쓰기만큼 나머지 줄에서 뗀다
+        int pad = 0
+        string head = this.lines[first.line]
+        while (pad < head.len() && (head[pad] == " " || head[pad] == "\t")) { pad += 1 }
+        for i in (1..out.len() - 1) {
+            int k = 0
+            while (k < pad && k < out[i].len() && (out[i][k] == " " || out[i][k] == "\t")) { k += 1 }
+            out[i] = out[i][k:]
+        }
+        return "\n".join(out)
+    }
+    // 여는 괄호의 짝. 없으면 -1
+    function close(int i) -> int {
+        int depth = 0
+        while (i < this.toks.len()) {
+            if (this.toks[i].kind == "op") {
+                string t = this.toks[i].text
+                if (t in ["(", "[", "{"]) { depth += 1 }
+                if (t in [")", "]", "}"]) {
+                    depth -= 1
+                    if (depth == 0) { return i }
+                }
+            }
+            i += 1
+        }
+        return -1
+    }
+    // 문장이 끝나는 자리 (줄바꿈, ;, 닫는 }, 뒤에 붙은 설명)
+    function stmtEnd(int i) -> int {
+        while (i < this.toks.len()) {
+            Tok t = this.toks[i]
+            if (t.kind == "end" || t.kind == "comment") { return i }
+            if (t.kind == "op") {
+                if (t.text in ["(", "[", "{"]) {
+                    int c = this.close(i)
+                    if (c < 0) { return this.toks.len() - 1 }
+                    i = c + 1
+                    if (t.text == "{") {
+                        int k = i
+                        while (this.toks[k].kind == "nl") { k += 1 }
+                        if (this.toks[k].kind == "name" && this.toks[k].text in ["else", "error", "default"]) { i = k + 1 }
+                    }
+                    continue
+                }
+                if (t.text == "}" || t.text == ";") { return i }
+            }
+            if (t.kind == "nl") { return i }
+            i += 1
+        }
+        return this.toks.len() - 1
+    }
+    // [a, b) 를 바깥 쉼표로 나눈 경계. 비어 있으면 빈 목록
+    function commas(int a, int b) -> list<int> {
+        list<int> out = []
+        if (a >= b) { return out }
+        out.push(a)
+        int i = a
+        while (i < b) {
+            if (this.toks[i].kind == "op") {
+                if (this.toks[i].text in ["(", "[", "{"]) { i = maxInt(this.close(i), i) }
+                if (this.toks[i].text == ",") { out.push(i + 1) }
+            }
+            i += 1
+        }
+        out.push(b + 1)
+        return out
+    }
+    function readExpr(int a, int b) -> Expr {
+        Expr e = expr.parse(this.source(a, b), this.names) else return
+        return e
+    }
+    function short(Expr e) -> string { return expr.short(e, this.scope.locals) }
+    // 문자열 리터럴을 글자와 식 조각으로 나눈다
+    function pieces(string raw) -> list<Piece> {
+        list<Piece> out = []
+        string s = raw[1:raw.len() - 1]
+        string text = ""
+        int i = 0
+        while (i < s.len()) {
+            string c = s[i]
+            if (c == "\\" && i + 1 < s.len()) {
+                string d = s[i + 1]
+                text += d == "n" ? "\n" : (d == "t" ? "\t" : d)
+                i += 2
+            } else if (c == "$" && s[i:i + 2] == "$" + "{") {
+                Lexer lx = Lexer(["\"" + s[i:].replace("\n", " ") + "\""])
+                // 식의 끝 찾기: 식 안의 따옴표와 괄호를 건너뛴다
+                int j = i + 2
+                int depth = 1
+                while (j < s.len() && depth > 0) {
+                    if (s[j] == "\"") {
+                        Lexer q = Lexer([s])
+                        q.at = j
+                        if (!q.skipString("\"")) { return error("따옴표가 닫히지 않았어요") }
+                        j = q.at
+                        continue
+                    }
+                    if (s[j] == "{") { depth += 1 }
+                    if (s[j] == "}") { depth -= 1 }
+                    j += 1
+                }
+                if (depth > 0) { return error("$" + "{ 가 닫히지 않았어요") }
+                Expr e = expr.parse(s[i + 2:j - 1], this.names) else return
+                if (text != "") { out.push(Piece(text, null)) }
+                text = ""
+                out.push(Piece("", e.kind == "call" && e.name == "text" ? e.kids[0] : e))
+                i = j
+            } else {
+                text += c
+                i += 1
+            }
+        }
+        if (text != "") { out.push(Piece(text, null)) }
+        return out
+    }
+    // 끼워 넣은 값이 없는 문자열 하나
+    function plain(int a, int b) -> string {
+        if (b - a != 1 || this.toks[a].kind != "str" || this.toks[a].line != this.toks[a].endLine) { return error("글자가 아니에요") }
+        list<Piece> ps = this.pieces(this.toks[a].text) else return
+        if (ps.len() == 0) { return "" }
+        if (ps.len() > 1 || ps[0].expr != null) { return error("글자가 아니에요") }
+        return ps[0].text
+    }
+    function argOf(string kind, int a, int b) -> string {
+        if (kind == "text") {
+            if (b - a == 1 && this.toks[a].kind == "str" && this.toks[a].line == this.toks[a].endLine) {
+                list<Piece> ps = this.pieces(this.toks[a].text) else return
+                for piece in ps {
+                    if (piece.expr == null && "$" + "{" in piece.text) { return error("블록에 담을 수 없는 글이에요") }
+                    if (piece.expr != null && "}" in this.short(piece.expr)) { return error("블록에 담을 수 없는 글이에요") }
+                }
+                return expr.shortText(ps, this.scope.locals)
+            }
+            Expr e = this.readExpr(a, b) else return
+            return "$" + "{" + this.short(e) + "}"
+        }
+        if (model.isExprKind(kind)) {
+            Expr e = this.readExpr(a, b) else return
+            return this.short(e)
+        }
+        string s = this.plain(a, b) else return
+        return s
+    }
+    // int(...)를 떼고 읽는다 (반복 범위, 목록 번호)
+    function intArg(int a, int b) -> string {
+        Expr e = expr.parse("z[" + this.source(a, b) + "]", this.names) else return
+        if (e.kind != "index") { return error("번호가 아니에요") }
+        return this.short(e.kids[1])
+    }
+
+    // 여는 { 다음부터 짝이 되는 } 까지
+    function blockList() -> list<Block> {
+        list<Block> out = []
+        int size = this.scope.locals.len()
+        while (true) {
+            this.skipLines()
+            if (this.next("}")) { break }
+            if (this.tok().kind == "end") {
+                this.fail("중괄호 } 가 부족해요") else return
+            }
+            this.statement(out) else return
+        }
+        this.scope.drop(size)
+        return out
+    }
+    function mark(Block b, int start) -> void {
+        b.line = this.toks[start].line + 1
+        b.endLine = this.toks[maxInt(this.pos - 1, start)].endLine + 1
+    }
+    function comment(list<Block> out) -> void {
+        Tok t = this.tok()
+        Block b = Block("comment")
+        string text = this.source(this.pos, this.pos + 1)
+        if (text.startsWith("///")) {
+            text = text.replace("///", "").trim()
+        } else {
+            text = text[2:].trim()
+        }
+        b.args.push(text)
+        out.push(b)
+        this.pos += 1
+        this.mark(b, this.pos - 1)
+    }
+    // 떼어 둔 블록. 읽을 수 없으면 false를 주고 보통 설명으로 둔다
+    function readLoose(list<Block> out) -> bool {
+        if (!this.tok().text.startsWith(looseMark())) { return false }
+        int start = this.tok().line
+        int k = this.pos
+        list<string> text = []
+        while (this.toks[k + 1].kind == "nl" && this.toks[k + 2].kind == "comment" && this.toks[k + 2].line == start + text.len() + 1) {
+            string one = this.toks[k + 2].text
+            if (!one.startsWith("//") || one.startsWith("///") || one.startsWith(looseMark())) { break }
+            text.push(one.startsWith("// ") ? one[3:] : one[2:])
+            k += 2
+        }
+        Parser ps = Parser("\n".join(text) + "\n}", this.globals, this.cat)
+        if (text.len() == 0 || ps.lexer.problem != "") { return false }
+        ps.scope.fields = this.scope.fields
+        ps.scope.loose = true
+        ps.defs = this.defs
+        ps.detached = true
+        var got = ps.blockList()
+        if (got is error || ps.pos < ps.toks.len() - 2) { return false }
+        Block b = Block("loose")
+        b.body = got
+        if (b.body.len() == 0) { return false }
+        list<Block> all = []
+        flat(b.body, all)
+        for one in all {
+            one.line += start + 1
+            one.endLine += start + 1
+        }
+        this.pos = k + 1
+        b.line = start + 1
+        b.endLine = start + text.len() + 1
+        out.push(b)
+        return true
+    }
+    function statement(list<Block> out) -> bool {
+        if (this.tok().kind == "comment") {
+            this.comment(out)
+            return true
+        }
+        if (this.is_(this.pos, ")") || this.is_(this.pos, "]")) {
+            this.fail("짝이 맞지 않는 괄호예요: " + this.tok().text) else return
+        }
+        int start = this.pos
+        int locals = this.scope.locals.len()
+        var got = this.structured()
+        if (!(got is error)) {
+            this.mark(got, start)
+            Tok t = this.tok()
+            if (t.kind in ["nl", "comment", "end"] || t.text == "}" || t.text == ";") {
+                out.push(got)
+                return true
+            }
+        }
+        // 괄호가 안 맞는 코드는 블록 문제가 아니라 문법 오류다
+        this.pos = start
+        this.scope.drop(locals)
+        int end = this.stmtEnd(start)
+        if (end <= start || this.toks[end].kind == "end" && this.unclosed(start, end)) {
+            this.fail("괄호가 닫히지 않았어요") else return
+        }
+        this.rawInto(out, this.source(start, end))
+        this.pos = end
+        this.markRaw(out[-1], start)
+        return true
+    }
+    function markRaw(Block b, int start) -> void {
+        int first = b.line
+        this.mark(b, start)
+        if (first > 0) { b.line = first }
+    }
+    function unclosed(int a, int b) -> bool {
+        int depth = 0
+        for i in (a..b - 1) {
+            if (this.toks[i].kind == "op") {
+                if (this.toks[i].text in ["(", "[", "{"]) { depth += 1 }
+                if (this.toks[i].text in [")", "]", "}"]) { depth -= 1 }
+            }
+        }
+        return depth != 0
+    }
+    function rawInto(list<Block> out, string text) -> void {
+        this.scope.loose = true
+        if (out.len() > 0 && out[-1].op == "code") {
+            out[-1].args[0] = out[-1].args[0] + "\n" + text
+            return
+        }
+        Block b = Block("code")
+        b.args.push(text)
+        out.push(b)
+    }
+    // 반복이 한 바퀴마다 프레임을 쉬면(끝이 this.tick()) 그 줄을 떼고 true
+    function ticking(list<Block> body) -> bool {
+        bool ticks = body.len() > 0 && body[-1].op == "tick"
+        if (ticks) {
+            body.pop()
+            this.joinContinue(body)
+        }
+        return ticks
+    }
+    // this.tick() continue  ->  "다음 반복으로". 쉬지 않는 continue는 코드로 둔다
+    function joinContinue(list<Block> bs) -> void {
+        int i = 0
+        while (i < bs.len()) {
+            Block b = bs[i]
+            if (b.op == "continue") {
+                if (i > 0 && bs[i - 1].op == "tick") {
+                    bs.pop(i - 1)
+                    i -= 1
+                } else {
+                    b.op = "code"
+                    b.args = ["continue"]
+                }
+            } else if (b.op == "if" || b.op == "if_else") {
+                this.joinContinue(b.body)
+                this.joinContinue(b.other)
+            }
+            i += 1
+        }
+    }
+    function no() -> Block { return error("블록이 아니에요") }
+
+    function structured() -> Block {
+        Tok t = this.tok()
+        int p = this.pos
+        if (t.kind != "name") { return error("블록이 아니에요") }
+        if (t.text == "if") {
+            Block b = this.readIf() else return
+            return b
+        }
+        if (t.text == "while" && this.is_(p + 1, "(")) {
+            int c = this.close(p + 1)
+            if (c < 0 || !this.is_(c + 1, "{")) { return error("블록이 아니에요") }
+            Expr e = this.readExpr(p + 2, c) else return
+            this.pos = c + 2
+            list<Block> body = this.blockList() else return
+            bool ticks = this.ticking(body)
+            Block b = Block("while_now")
+            if (ticks && e.kind == "bool" && e.name == "true") {
+                b.op = "forever"
+            } else if (ticks && body.len() == 0 && e.kind == "not") {
+                b.op = "wait_until"
+                b.args.push(this.short(e.kids[0]))
+            } else {
+                b.op = ticks ? "while" : "while_now"
+                b.args.push(this.short(e))
+            }
+            b.body = body
+            return b
+        }
+        if (t.text == "for" && this.is_(p + 2, "in")) {
+            Block b = this.readFor() else return
+            return b
+        }
+        if (t.text == "break" || t.text == "continue") {
+            this.pos += 1
+            return Block(t.text)
+        }
+        int end = this.stmtEnd(p)
+        if (t.text == "return" && end == p + 1) {
+            // ; 도 } 도 없이 다음 줄이 이어지면 Mika는 그 줄을 돌려줄 값으로 읽는다
+            int k = end
+            while (this.toks[k].kind == "nl" || this.toks[k].kind == "comment") { k += 1 }
+            if (!this.is_(end, ";") && !this.is_(k, "}")) { return error("블록이 아니에요") }
+            this.pos += 1
+            return Block("stop_script")
+        }
+        // 지역 변수
+        if (t.text in ["float", "string", "bool", "list"] || this.detached && t.text == "var") {
+            string type = t.text
+            int n = p + 1
+            if (type == "list") {
+                if (!this.is_(p + 1, "<") || !this.is_(p + 3, ">")) { return error("블록이 아니에요") }
+                type = "list<" + this.toks[p + 2].text + ">"
+                n = p + 4
+            }
+            dict<string:string> kinds = {"float": "num", "string": "str", "bool": "bool", "list<float>": "list", "list<string>": "strs", "var": "?"}
+            if (!(type in kinds) || this.toks[n].kind != "name" || !this.is_(n + 1, "=")) { return error("블록이 아니에요") }
+            Expr e = this.readExpr(n + 2, end) else return
+            string got = expr.typeOf(e, this.scope)
+            if ((got == "int" ? "num" : got) != kinds[type]) { return error("블록이 아니에요") }
+            Block b = Block("local")
+            b.args = [this.toks[n].text, this.short(e)]
+            this.scope.push(this.toks[n].text, kinds[type])
+            this.pos = end
+            return b
+        }
+        // this.함수(...)
+        if (t.text == "this" && this.is_(p + 1, ".") && this.is_(p + 3, "(") && this.close(p + 3) == end - 1) {
+            string name = this.toks[p + 2].text
+            if (name in this.cat.byMethod && !this.cat.byMethod[name].hat) {
+                Spec s = this.cat.byMethod[name]
+                list<int> at = this.commas(p + 4, end - 1)
+                if (maxInt(at.len() - 1, 0) != s.params.len()) { return error("블록이 아니에요") }
+                Block b = Block(s.op)
+                for i in (0..s.params.len() - 1) {
+                    string v = this.argOf(s.params[i].kind, at[i], at[i + 1] - 1) else return
+                    b.args.push(v)
+                }
+                this.pos = end
+                return b
+            }
+            if (name in this.defs) {
+                Block b = Block("call")
+                list<Expr> es = expr.parseList(this.source(p + 4, end - 1), this.names) else return
+                list<string> parts = []
+                for e in es { parts.push(this.short(e)) }
+                b.args = [name, ", ".join(parts)]
+                this.pos = end
+                return b
+            }
+        }
+        Block b = this.assignment(p, end) else return
+        this.pos = end
+        return b
+    }
+    function assignment(int a, int b) -> Block {
+        int i = a
+        while (i < b) {
+            Tok t = this.toks[i]
+            if (t.kind == "op") {
+                if (t.text in ["(", "[", "{"]) {
+                    i = maxInt(this.close(i), i)
+                } else if (t.text == "." && this.is_(i + 2, "(") && this.toks[i + 1].text in ["push", "pop", "clear"] && this.close(i + 2) == b - 1) {
+                    string name = this.toks[i + 1].text
+                    Expr xs = this.readExpr(a, i) else return
+                    string kind = expr.typeOf(xs, this.scope)
+                    if (!(kind in ["list", "strs"] || this.detached && kind == "?")) { return error("블록이 아니에요") }
+                    Block r = Block(name == "push" ? "list_push" : (name == "pop" ? "list_remove" : "list_clear"))
+                    r.args.push(this.short(xs))
+                    if (name == "clear") { return r }
+                    if (i + 3 >= b - 1) { return error("블록이 아니에요") }
+                    string v = name == "push" ? this.argOf("any", i + 3, b - 1) : this.intArg(i + 3, b - 1) else return
+                    r.args.push(v)
+                    return r
+                } else if (t.text in ["=", "+=", "-="]) {
+                    Block r = this.assignTo(a, i, b) else return
+                    return r
+                }
+            }
+            i += 1
+        }
+        return error("블록이 아니에요")
+    }
+    function assignTo(int a, int i, int b) -> Block {
+        string op = this.toks[i].text
+        if (this.is_(a, "this") && this.is_(a + 2, "visible") && op == "=" && i == a + 3 && b == i + 2) {
+            return Block(this.is_(i + 1, "true") ? "show" : "hide")
+        }
+        Expr to = this.readExpr(a, i) else return
+        Expr v = this.readExpr(i + 1, b) else return
+        if (to.kind == "index") {
+            if (op != "=") { return error("블록이 아니에요") }
+            Block r = Block("list_set")
+            r.args = [this.short(to.kids[0]), this.short(to.kids[1]), this.short(v)]
+            return r
+        }
+        string value = this.short(v)
+        if (op == "-=") {
+            Expr minus = Expr("neg", "-")
+            minus.kids.push(v)
+            value = this.short(minus)
+        }
+        if (to.kind == "prop") {
+            if (!(to.name in blocks.propNames())) { return error("블록이 아니에요") }
+            Block r = Block(op == "=" ? "set_prop" : "add_prop")
+            r.args = [to.name, value]
+            return r
+        }
+        bool known = to.kind == "global" || to.kind == "field" && to.name in this.scope.fields || to.kind == "var" && this.scope.local(to.name) != ""
+        if (!known) { return error("블록이 아니에요") }
+        // 정수 반복 변수에 넣거나 글자를 빼는 일은 블록에 없다
+        string t = to.kind == "field" ? this.scope.fields[to.name] : this.scope.typeOfVar(to.name)
+        if (t == "int" || op == "-=" && t == "str" || op == "+=" && t == "str" && expr.typeOf(v, this.scope) != "str") { return error("블록이 아니에요") }
+        Block r = Block(op == "=" ? "set_var" : "add_var")
+        r.args = [this.short(to), value]
+        return r
+    }
+    function readIf() -> Block {
+        int p = this.pos
+        if (!this.is_(p + 1, "(")) { return error("블록이 아니에요") }
+        int c = this.close(p + 1)
+        if (c < 0 || !this.is_(c + 1, "{")) { return error("블록이 아니에요") }
+        Expr e = this.readExpr(p + 2, c) else return
+        Block b = Block("if")
+        b.args.push(this.short(e))
+        this.pos = c + 2
+        b.body = this.blockList() else return
+        int k = this.pos
+        while (this.toks[k].kind == "nl") { k += 1 }
+        if (this.is_(k, "else")) {
+            b.op = "if_else"
+            this.pos = k + 1
+            if (this.is_(this.pos, "if")) {
+                int start = this.pos
+                Block next = this.readIf() else return
+                this.mark(next, start)
+                b.other.push(next)
+            } else if (this.next("{")) {
+                b.other = this.blockList() else return
+            } else {
+                return error("블록이 아니에요")
+            }
+        }
+        return b
+    }
+    function uses(list<Block> bs, string name) -> bool {
+        for b in bs {
+            for a in b.args {
+                if (name in a) { return true }
+            }
+            if (this.uses(b.body, name) || this.uses(b.other, name)) { return true }
+        }
+        return false
+    }
+    function readFor() -> Block {
+        int p = this.pos
+        string name = this.toks[p + 1].text
+        int size = this.scope.locals.len()
+        if (this.is_(p + 3, "(")) {
+            int c = this.close(p + 3)
+            int dots = -1
+            int i = p + 4
+            while (i < c) {
+                if (this.toks[i].kind == "op") {
+                    if (this.toks[i].text in ["(", "[", "{"]) { i = maxInt(this.close(i), i) }
+                    if (this.toks[i].text == "..") { dots = i }
+                }
+                i += 1
+            }
+            if (dots > 0 && this.is_(c + 1, "{")) {
+                string from_ = this.intArg(p + 4, dots) else return
+                string to = this.intArg(dots + 1, c) else return
+                this.scope.push(name, "int")
+                this.pos = c + 2
+                this.depth += 1
+                string auto = "n${this.depth}"
+                var got = this.blockList()
+                this.depth -= 1
+                this.scope.drop(size)
+                list<Block> body = got else return
+                Block b = Block("for_range")
+                if (name == auto && from_ == "1" && body.len() > 0 && body[-1].op == "tick" && !this.uses(body, name)) {
+                    this.ticking(body)
+                    b.op = "repeat"
+                    b.args = [to]
+                } else {
+                    b.args = [name, from_, to]
+                }
+                b.body = body
+                return b
+            }
+        }
+        int brace = p + 3
+        while (brace < this.toks.len() && !this.is_(brace, "{") && this.toks[brace].kind != "nl") { brace += 1 }
+        if (!this.is_(brace, "{")) { return error("블록이 아니에요") }
+        Expr xs = this.readExpr(p + 3, brace) else return
+        string kind = expr.typeOf(xs, this.scope)
+        if (!(kind in ["list", "strs"] || this.detached && kind == "?")) { return error("블록이 아니에요") }
+        this.scope.push(name, kind == "list" ? "num" : (kind == "strs" ? "str" : "?"))
+        this.pos = brace + 1
+        var got = this.blockList()
+        this.scope.drop(size)
+        Block b = Block("for_each")
+        b.args = [name, this.short(xs)]
+        b.body = got else return
+        return b
+    }
+
+    // ---- 이벤트와 클래스 ----
+
+    // this.onKey("space", function() -> void { ... })
+    function event() -> Block {
+        int p = this.pos
+        if (!this.is_(p, "this") || !this.is_(p + 1, ".") || !this.is_(p + 3, "(")) { return error("이벤트가 아니에요") }
+        string name = this.toks[p + 2].text
+        if (!(name in this.cat.byMethod) || !this.cat.byMethod[name].hat) { return error("이벤트가 아니에요") }
+        Spec s = this.cat.byMethod[name]
+        int c = this.close(p + 3)
+        if (c < 0) { return error("괄호가 닫히지 않았어요") }
+        list<int> at = this.commas(p + 4, c)
+        if (at.len() - 1 != s.params.len() + 1) { return error("이벤트가 아니에요") }
+        Block b = Block(s.op)
+        for i in (0..s.params.len() - 1) {
+            string v = this.argOf(s.params[i].kind, at[i], at[i + 1] - 1) else return
+            b.args.push(v)
+        }
+        int f = at[s.params.len()]
+        while (this.toks[f].kind == "nl") { f += 1 }
+        if (!this.is_(f, "function") || !this.is_(f + 1, "(") || !this.is_(f + 2, ")") || !this.is_(f + 3, "->") || !this.is_(f + 4, "void") || !this.is_(f + 5, "{")) { return error("이벤트가 아니에요") }
+        this.pos = f + 6
+        b.body = this.blockList() else return
+        this.skipLines()
+        if (!this.next(")")) { return error("이벤트가 아니에요") }
+        return b
+    }
+    function events(list<Block> out) -> bool {
+        while (true) {
+            this.skipLines()
+            if (this.next("}")) { return true }
+            if (this.tok().kind == "end") {
+                this.fail("중괄호 } 가 부족해요") else return
+            }
+            if (this.tok().kind == "comment") {
+                this.comment(out)
+                continue
+            }
+            int start = this.pos
+            var got = this.event()
+            if (got is error) {
+                if (this.wrongLine > 0) { return error(got.message) }
+                this.pos = start
+                int end = this.stmtEnd(start)
+                if (end <= start || this.toks[end].kind == "end") {
+                    this.fail("괄호가 닫히지 않았어요") else return
+                }
+                this.rawInto(out, this.source(start, end))
+                this.pos = end
+                this.markRaw(out[-1], start)
+            } else {
+                this.mark(got, start)
+                out.push(got)
+            }
+        }
+        return true
+    }
+    function number(int a, int b) -> float {
+        float v = float(this.source(a, b)) else return
+        return v
+    }
+    // init 안의 한 문장. 아는 것이면 오브젝트에 넣고 true
+    function initStmt(Obj o, int a, int b) -> bool {
+        if (this.is_(a, "Vars") && this.is_(a + 1, "this")) { return true }
+        if (this.is_(a, "super") && this.is_(a + 3, "(")) {
+            list<int> at = this.commas(a + 4, b - 1)
+            if (at.len() != 3) { return false }
+            string name = this.plain(at[0], at[1] - 1) else ""
+            string shape = this.plain(at[1], at[2] - 1) else ""
+            if (name == "" || shape == "") { return false }
+            o.name = name
+            o.shape = shape
+            return true
+        }
+        // 필드:  float this.hp = 3
+        int eq = a
+        while (eq < b && !this.is_(eq, "=")) { eq += 1 }
+        if (eq < b && eq >= a + 4 && this.is_(eq - 3, "this") && this.is_(eq - 2, ".")) {
+            string type = this.source(a, eq - 3).replace(" ", "")
+            dict<string:string> kinds = {"float": "num", "string": "str", "bool": "bool", "list<float>": "list", "list<string>": "strs"}
+            string name = this.toks[eq - 1].text
+            string v = this.argOf("any", eq + 1, b) else ""
+            if (!(type in kinds) || v == "") { return false }
+            string got = model.typeOfInit(v, this.names)
+            if (got != kinds[type] && !(type == "list<string>" && v == "[]")) { return false }
+            if (type == "list<string>" && v == "[]") { return false }
+            o.setField(name, v)
+            return true
+        }
+        if (!this.is_(a, "this") || !this.is_(a + 1, ".")) { return false }
+        string name = this.toks[a + 2].text
+        if (this.is_(a + 3, "=")) {
+            if (name == "visible" || name == "fixed") {
+                bool on = this.is_(a + 4, "true")
+                if (!on && !this.is_(a + 4, "false") || b != a + 5) { return false }
+                if (name == "visible") { o.visible = on } else { o.fixed = on }
+                return true
+            }
+            if (name in ["x", "y", "w", "h", "angle"]) {
+                var v = this.number(a + 4, b)
+                if (v is error) { return false }
+                float n = v
+                if (name == "x") { o.x = n }
+                if (name == "y") { o.y = n }
+                if (name == "w") { o.w = n }
+                if (name == "h") { o.h = n }
+                if (name == "angle") { o.angle = n }
+                return true
+            }
+            var v = this.plain(a + 4, b)
+            if (v is error) { return false }
+            if (name == "physics") { o.physics = v } else if (name == "tag") { o.tag = v } else if (name == "image") { o.image = v } else { return false }
+            return true
+        }
+        if (!this.is_(a + 3, "(")) { return false }
+        list<int> at = this.commas(a + 4, b - 1)
+        if (name == "setColor" && at.len() == 2) {
+            var v = this.plain(at[0], at[1] - 1)
+            if (v is error) { return false }
+            o.color = v
+            return true
+        }
+        list<float> ns = []
+        for i in (0..at.len() - 2) {
+            var v = this.number(at[i], at[i + 1] - 1)
+            if (v is error) { return false }
+            ns.push(v)
+        }
+        if (name == "place" && ns.len() == 4) {
+            o.x = ns[0]
+            o.y = ns[1]
+            o.w = ns[2]
+            o.h = ns[3]
+            return true
+        }
+        if (name == "setAlpha" && ns.len() == 1) {
+            o.alpha = ns[0]
+            return true
+        }
+        return false
+    }
+    function readInit(Obj o) -> bool {
+        list<string> rest = []
+        while (true) {
+            this.skipLines()
+            if (this.next("}")) { break }
+            int end = this.stmtEnd(this.pos)
+            if (this.tok().kind == "comment") {
+                rest.push(this.source(this.pos, this.pos + 1))
+                this.pos += 1
+                continue
+            }
+            if (this.tok().kind == "end" || end <= this.pos) {
+                this.fail("중괄호 } 가 부족해요") else return
+            }
+            if (!this.initStmt(o, this.pos, end)) { rest.push(this.source(this.pos, end)) }
+            this.pos = end
+        }
+        o.initCode = "\n".join(rest)
+        return true
+    }
+    function classBody(Obj o) -> bool {
+        // 필드와 함수 이름을 먼저 모은다
+        int body = this.pos
+        int i = body
+        list<int> heads = []
+        while (!this.is_(i, "}") && this.toks[i].kind != "end") {
+            if (this.is_(i, "function")) { heads.push(i) }
+            if (this.is_(i, "(") || this.is_(i, "{") || this.is_(i, "[")) {
+                i = this.close(i)
+                if (i < 0) {
+                    this.fail("괄호가 닫히지 않았어요") else return
+                }
+            }
+            i += 1
+        }
+        if (this.toks[i].kind == "end") {
+            this.fail("클래스의 중괄호 } 가 부족해요") else return
+        }
+        bool named = false
+        for h in heads {
+            string name = this.toks[h + 1].text
+            int c = this.close(h + 2)
+            if (name == "init") {
+                while (!this.is_(c, "{")) { c += 1 }
+                this.pos = c + 1
+                this.readInit(o) else return
+                named = o.name != ""
+            } else if (this.is_(c + 1, "->") && this.is_(c + 2, "void") && name != "scripts" && this.simpleParams(this.source(h + 3, c))) {
+                this.defs.push(name)
+            }
+        }
+        if (!named) {
+            this.fail("init에 super.init(\"이름\", \"모양\")이 필요해요") else return
+        }
+        this.scope.fields = model.fieldTypes(o, this.names)
+        if (o.initCode != "") { this.scope.loose = true }
+        list<Block> events = []
+        list<Block> members = []
+        this.pos = body
+        while (true) {
+            this.skipLines()
+            if (this.next("}")) { break }
+            if (this.tok().kind == "comment") {
+                if (!this.readLoose(members)) { this.comment(members) }
+                continue
+            }
+            int start = this.pos
+            string name = this.is_(start, "function") ? this.toks[start + 1].text : ""
+            int c = name == "" ? -1 : this.close(start + 2)
+            int open = c
+            while (open > 0 && !this.is_(open, "{") && this.toks[open].kind != "nl") { open += 1 }
+            int end = this.stmtEnd(start)
+            if (end <= start) {
+                this.fail("클래스 안에 올 수 없는 코드예요") else return
+            }
+            if (name == "init") {
+                this.pos = end
+                continue
+            }
+            if (name == "scripts" && this.is_(open, "{")) {
+                this.pos = open + 1
+                this.events(events) else return
+                continue
+            }
+            if (name == "label" && this.is_(open, "{")) {
+                int k = open + 1
+                while (this.toks[k].kind == "nl") { k += 1 }
+                int e = this.stmtEnd(k)
+                int after = e
+                while (this.toks[after].kind == "nl") { after += 1 }
+                if (this.is_(k, "return") && this.is_(after, "}")) {
+                    var text = this.argOf("text", k + 1, e)
+                    if (!(text is error)) {
+                        o.text = text
+                        this.pos = end
+                        continue
+                    }
+                }
+            }
+            if (name in this.defs) {
+                string params = this.source(start + 3, c)
+                model.ParamList ps = model.readParams(params)
+                for i in (0..ps.names.len() - 1) { this.scope.push(ps.names[i], ps.types[i]) }
+                Block b = Block("def")
+                b.args = [name, params]
+                this.pos = open + 1
+                b.body = this.blockList() else return
+                this.scope.drop(0)
+                this.mark(b, start)
+                members.push(b)
+                continue
+            }
+            Block b = Block("member")
+            b.args.push(this.source(start, end))
+            members.push(b)
+            this.scope.loose = true
+            this.pos = end
+            this.mark(b, start)
+        }
+        for b in events { o.scripts.push(b) }
+        for b in members { o.scripts.push(b) }
+        return true
+    }
+    function simpleParams(string text) -> bool {
+        model.ParamList ps = model.readParams(text)
+        return ps.ok
+    }
+    function object() -> Obj {
+        Obj o = Obj("", "rect")
+        if (this.lexer.problem != "") {
+            this.wrongLine = this.lexer.problemLine
+            return error(this.lexer.problem)
+        }
+        list<string> header = []
+        list<string> footer = []
+        bool found = false
+        while (true) {
+            this.skipLines()
+            if (this.tok().kind == "end") { break }
+            int start = this.pos
+            if (!found && this.is_(start, "class") && this.is_(start + 2, ":")) {
+                int k = start + 3
+                while (!this.is_(k, "{") && this.toks[k].kind != "nl" && this.toks[k].kind != "end") { k += 1 }
+                if (this.is_(k, "{") && this.source(start + 3, k).trim() in ["MikaEngine.GameObject", "GameObject"]) {
+                    found = true
+                    string cls = this.toks[start + 1].text
+                    this.pos = k + 1
+                    this.classBody(o) else return
+                    if (cls != model.className(o.name)) { o.cls = cls }
+                    continue
+                }
+            }
+            int end = this.tok().kind == "comment" ? start + 1 : this.stmtEnd(start)
+            if (end <= start) {
+                this.fail("짝이 맞지 않는 괄호예요: " + this.tok().text) else return
+            }
+            string text = this.source(start, end)
+            if (!(text in ["import MikaEngine", "from project import Vars"])) {
+                if (found) { footer.push(text) } else { header.push(text) }
+            }
+            this.pos = end
+        }
+        if (!found) {
+            this.fail("class 이름 : MikaEngine.GameObject 가 필요해요") else return
+        }
+        o.header = "\n".join(header)
+        o.footer = "\n".join(footer)
+        return o
+    }
+}
+
+class Read {
+    function init() {
+        Obj this.o = null
+        string this.problem = ""
+        int this.line = 0
+    }
+}
+// 메서드가 돌려준 에러의 message는 함수로 한 번 감싸야 읽을 수 있다
+function parseWith(Parser ps) -> Obj {
+    Obj o = ps.object() else return
+    return o
+}
+// 짝이 안 맞는 괄호를 찾아 까닭과 줄을 정확히 적는다. 맨 바깥이 아니라 실제로 빠진 곳을 가리킨다
+function pairProblem(Parser ps, Read r) -> void {
+    list<int> open = []
+    dict<string:string> pair = {")": "(", "]": "[", "}": "{"}
+    for i in (0..ps.toks.len() - 1) {
+        string t = ps.toks[i].text
+        if ((t == "(" || t == "[" || t == "{") && ps.is_(i, t)) {
+            open.push(i)
+        } else if (t in pair && ps.is_(i, t)) {
+            if (open.len() == 0) {
+                r.problem = "여는 괄호 없이 ${t} 가 나왔어요"
+                r.line = ps.toks[i].line + 1
+                return
+            }
+            string top = ps.toks[open[-1]].text
+            if (top != pair[t]) {
+                r.problem = top == "{" ? "이 줄 앞에 } 가 빠졌어요" : "${top} 가 닫히지 않았어요"
+                r.line = ps.toks[top == "{" ? i : open[-1]].line + 1
+                return
+            }
+            open.pop()
+        }
+    }
+    if (open.len() > 0) {
+        r.problem = "맨 끝에 } 가 부족해요"
+        r.line = ps.toks[-1].line + 1
+        if (ps.toks[open[-1]].text != "{") {
+            r.problem = "${ps.toks[open[-1]].text} 가 닫히지 않았어요"
+            r.line = ps.toks[open[-1]].line + 1
+        }
+    }
+}
+function readObj(string text, dict<string:string> globals, Catalog cat) -> Read {
+    Read r = Read()
+    Parser ps = Parser(text, globals, cat)
+    var got = parseWith(ps)
+    if (got is error) {
+        r.problem = got.message
+        r.line = ps.wrongLine > 0 ? ps.wrongLine : ps.toks[minInt(ps.pos, ps.toks.len() - 1)].line + 1
+        if (ps.lexer.problem == "") { pairProblem(ps, r) }
+        return r
+    }
+    r.o = got
+    r.o.source = text
+    r.o.sourceKey = model.objKey(r.o)
+    return r
+}

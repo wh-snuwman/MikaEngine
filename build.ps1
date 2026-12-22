@@ -1,0 +1,45 @@
+﻿# 편집기를 만든다.  powershell -ExecutionPolicy Bypass -File build.ps1 [-Test]
+param([switch]$Test)
+$ErrorActionPreference = "Stop"
+Set-Location $PSScriptRoot
+$mika = (Get-Command mika -ErrorAction SilentlyContinue).Source
+if (-not $mika) { $mika = Join-Path $PSScriptRoot "..\mika\build\mika.exe" }
+if (-not (Test-Path $mika)) { throw "mika 컴파일러를 찾을 수 없어요. PATH에 mika를 넣어 주세요." }
+# 편집기의 한글 입력(src\editor\ime.mika)과 제목 표시줄(titlebar.mika)이 쓰는 윈도우 라이브러리. clang에 링크 옵션을 더한다
+$env:CCC_OVERRIDE_OPTIONS = "#+-limm32 +-ldwmapi +src/assets/icon.o"
+New-Item -ItemType Directory bin -Force | Out-Null
+$jobs = @(,  @("src\main.mika", "bin\editor.exe"))
+if ($Test) { $jobs += , @("src\engine_test.mika", "bin\engine_test.exe") }
+$running = foreach ($j in $jobs) {
+    $p = Start-Process $mika "build $($j[0]) -o $($j[1])" -NoNewWindow -PassThru
+    $null = $p.Handle   # ExitCode를 읽으려면 핸들을 잡아 둬야 한다
+    $p
+}
+$running | Wait-Process
+if ($running | Where-Object { $_.ExitCode -ne 0 }) { throw "빌드 실패" }
+$env:CCC_OVERRIDE_OPTIONS = $null   # 게임 빌드에는 쓰지 않는다
+Remove-Item src\*.o, main.o -ErrorAction SilentlyContinue
+
+# 콘솔 창 없이 열리도록 실행 파일 종류를 GUI로 바꾼 사본을 만든다 (PE 헤더의 Subsystem 값)
+function Copy-AsWindowApp($from, $to) {
+    $b = [IO.File]::ReadAllBytes($from)
+    $pe = [BitConverter]::ToInt32($b, 0x3c)
+    $b[$pe + 24 + 68] = 2
+    [IO.File]::WriteAllBytes($to, $b)
+}
+# 엔진이 켜져 있으면 덮어쓸 수 없으므로 쓰던 파일은 bin으로 비켜 둔다. 켜 둔 엔진은 그대로 돌고, 다시 열면 새 것이다
+Remove-Item "$PSScriptRoot\bin\old-*.exe" -ErrorAction SilentlyContinue
+$app = "$PSScriptRoot\SNUWFIELD.exe"
+$old = "$PSScriptRoot\Mika Engine.exe"   # 예전 이름
+if (Test-Path $old) { Move-Item $old "$PSScriptRoot\bin\old-$([guid]::NewGuid().ToString('N').Substring(0, 8)).exe" }
+if (Test-Path $app) { Move-Item $app "$PSScriptRoot\bin\old-$([guid]::NewGuid().ToString('N').Substring(0, 8)).exe" }
+Copy-AsWindowApp "$PSScriptRoot\bin\editor.exe" $app
+Remove-Item "$PSScriptRoot\bin\old-*.exe" -ErrorAction SilentlyContinue
+# 바깥 AI와 사람이 볼 프로젝트 형식 설명서를 블록 목록에서 뽑는다
+New-Item -ItemType Directory docs -Force | Out-Null
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$guide = (& .\bin\editor.exe --guide) -join "`n"
+if ($LASTEXITCODE -ne 0) { throw "설명서를 만들지 못했어요" }
+[IO.File]::WriteAllText("$PSScriptRoot\docs\PROJECT_FORMAT.md", $guide + "`n")
+if ($Test) { & "$PSScriptRoot\tests\all.ps1"; if ($LASTEXITCODE -ne 0) { throw "시험 실패" } }
+Write-Host "완료: SNUWFIELD.exe"

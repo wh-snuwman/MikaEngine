@@ -1,0 +1,557 @@
+// 화면 그리기: 도형(SDF 셰이더), 그림, 글자, 클리핑. graphics 모듈 위의 얇은 층이다.
+// 모든 좌표는 "논리 픽셀"이고 scale(모니터 배율)을 곱해 실제 픽셀이 된다.
+import graphics
+
+extern function glEnable(int) -> int
+extern function glDisable(int) -> int
+extern function glScissor(int, int, int, int) -> int
+extern function glfwInit() -> int
+extern function glfwWindowHint(int, int) -> int
+extern function GetDpiForSystem() -> int
+
+class Color {
+    function init(float r, float g, float b, float a) {
+        float this.r = r
+        float this.g = g
+        float this.b = b
+        float this.a = a
+    }
+}
+
+class Rect {
+    function init(float x, float y, float w, float h) {
+        float this.x = x
+        float this.y = y
+        float this.w = w
+        float this.h = h
+    }
+    function has(float px, float py) -> bool {
+        return px >= this.x && px < this.x + this.w && py >= this.y && py < this.y + this.h
+    }
+}
+
+function hexValue(string ch) -> int {
+    int v = "0123456789abcdef".indexOf(ch.lower())
+    return v < 0 ? 0 : v
+}
+
+// "#rrggbb" 또는 "#rgb". 그 밖의 값은 회색
+function parseColor(string text) -> Color {
+    string s = text.trim()
+    if (s.startsWith("#")) {
+        s = s[1:]
+    }
+    if (s.len() == 3) {
+        s = s[0] + s[0] + s[1] + s[1] + s[2] + s[2]
+    }
+    if (s.len() != 6) {
+        return Color(0.6, 0.6, 0.6, 1.0)
+    }
+    float r = float(hexValue(s[0]) * 16 + hexValue(s[1])) / 255.0
+    float g = float(hexValue(s[2]) * 16 + hexValue(s[3])) / 255.0
+    float b = float(hexValue(s[4]) * 16 + hexValue(s[5])) / 255.0
+    return Color(r, g, b, 1.0)
+}
+
+function validColor(string text) -> bool {
+    if (!text.startsWith("#") || (text.len() != 7 && text.len() != 4)) {
+        return false
+    }
+    for i in (1..text.len() - 1) {
+        if ("0123456789abcdef".indexOf(text[i].lower()) < 0) {
+            return false
+        }
+    }
+    return true
+}
+
+// 도형 이름 순서가 셰이더의 번호다
+function shapeNames() -> list<string> {
+    return ["rect", "circle", "triangle", "star", "heart", "jelly", "monster", "coin", "cloud", "spike", "flag", "brick"]
+}
+
+function shapeLabel(string shape) -> string {
+    dict<string:string> names = {
+        "rect": "네모", "circle": "동그라미", "triangle": "세모", "star": "별", "heart": "하트",
+        "jelly": "젤리", "monster": "몬스터", "coin": "동전", "cloud": "구름", "spike": "가시",
+        "flag": "깃발", "brick": "벽돌", "text": "글자", "image": "그림"
+    }
+    return names.get(shape, shape)
+}
+
+// 고정폭 글꼴에는 한글이 없어서 글을 영문과 한글 조각으로 나눠 그린다
+class Run {
+    function init(string text, bool plain, int count) {
+        string this.text = text
+        bool this.plain = plain
+        int this.count = count
+    }
+}
+
+class Gfx {
+    // quiet: 다른 창의 입력을 뺏지 않고 연다 (자동 시험용)
+    function init(int w, int h, string title, bool quiet) {
+        glfwInit()
+        if (quiet) {
+            glfwWindowHint(131073, 0)
+            glfwWindowHint(131084, 0)
+        }
+        float this.scale = float(GetDpiForSystem()) / 96.0
+        if (this.scale < 1.0) {
+            this.scale = 1.0
+        }
+        float this.full = this.scale    // 모니터 배율 그대로의 값
+        float this.zoom = 1.0           // 설정의 화면 크기
+        bool this.ok = graphics.createWindow(int(float(w) * this.scale), int(float(h) * this.scale), title)
+        dict<int:int> this.fonts = {}
+        dict<int:int> this.used = {}
+        dict<string:list<Run>> this.runCache = {}
+        dict<int:float> this.cells = {}
+        string this.monoPath = file.exists("C:/Windows/Fonts/CascadiaMono.ttf") ? "C:/Windows/Fonts/CascadiaMono.ttf" : "C:/Windows/Fonts/consola.ttf"
+        int this.uses = 0
+        dict<string:int> this.images = {}
+        dict<string:Color> this.colors = {}
+        list<Rect> this.clips = []
+        int this.shape = -1
+        int this.picture = -1
+        float this.time = 0.0
+        if (this.ok) {
+            this.loadShaders()
+        }
+    }
+
+    function loadShaders() -> void {
+        string vs = `#version 330 core
+layout(location = 0) in vec2 a_position;
+layout(location = 1) in vec2 a_texcoord;
+uniform vec2 u_resolution;
+uniform vec4 u_box;
+uniform vec4 u_opt;
+out vec2 v_local;
+out vec2 v_uv;
+void main() {
+    vec2 p = (a_texcoord - 0.5) * 2.0 * (u_box.zw + 2.0);
+    v_local = p;
+    v_uv = p / u_box.zw * 0.5 + 0.5;
+    float c = cos(u_opt.x), s = sin(u_opt.x);
+    vec2 pos = u_box.xy + vec2(p.x * c + p.y * s, -p.x * s + p.y * c);
+    vec2 clip = pos / u_resolution * 2.0 - 1.0;
+    gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
+}
+`
+        // u_opt = (각도, 도형 번호, 모서리/좌우반전, 테두리 두께)
+        string fs = `#version 330 core
+in vec2 v_local;
+uniform vec4 u_box;
+uniform vec4 u_opt;
+uniform vec4 u_fill;
+uniform vec4 u_line;
+uniform float u_time;
+out vec4 o;
+float box(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
+float ell(vec2 p, vec2 c, vec2 r) { vec2 q = (p - c) / r; return (length(q) - 1.0) * min(r.x, r.y); }
+float tri(vec2 p, vec2 a, vec2 b, vec2 c) {
+    vec2 e0 = b - a, e1 = c - b, e2 = a - c, v0 = p - a, v1 = p - b, v2 = p - c;
+    vec2 q0 = v0 - e0 * clamp(dot(v0, e0) / dot(e0, e0), 0.0, 1.0);
+    vec2 q1 = v1 - e1 * clamp(dot(v1, e1) / dot(e1, e1), 0.0, 1.0);
+    vec2 q2 = v2 - e2 * clamp(dot(v2, e2) / dot(e2, e2), 0.0, 1.0);
+    float s = sign(e0.x * e2.y - e0.y * e2.x);
+    vec2 d = min(min(vec2(dot(q0, q0), s * (v0.x * e0.y - v0.y * e0.x)), vec2(dot(q1, q1), s * (v1.x * e1.y - v1.y * e1.x))), vec2(dot(q2, q2), s * (v2.x * e2.y - v2.y * e2.x)));
+    return -sqrt(d.x) * sign(d.y);
+}
+float star(vec2 p) {
+    float an = 3.14159265 / 5.0; float r = length(p); float a = atan(p.x, -p.y);
+    a = abs(mod(a + an, 2.0 * an) - an);
+    vec2 q = r * vec2(cos(a), sin(a));
+    vec2 A = vec2(1.0, 0.0), B = 0.5 * vec2(cos(an), sin(an));
+    vec2 e = B - A; vec2 n = normalize(vec2(e.y, -e.x));
+    return -dot(q - A, n) * sign(dot(-A, n));
+}
+float heart(vec2 p) {
+    p.y = -p.y * 1.08 + 0.12; p.x = abs(p.x) * 1.1;
+    float a = p.x * p.x + p.y * p.y - 0.75;
+    float f = a * a * a - p.x * p.x * p.y * p.y * p.y * 1.4;
+    return f;
+}
+vec4 mixOver(vec4 base, vec4 top, float cover) { float a = top.a * cover; return vec4(mix(base.rgb, top.rgb, a), max(base.a, a * base.a)); }
+float cov(float d) { return clamp(0.5 - d / max(fwidth(d), 1e-5), 0.0, 1.0); }
+void main() {
+    int kind = int(u_opt.y + 0.5);
+    vec2 h = u_box.zw;
+    vec2 n = v_local / h;
+    float m = min(h.x, h.y);
+    float d = 0.0;
+    vec4 col = u_fill;
+    float lw = u_opt.w;
+    if (kind == 0) { d = box(v_local, h, min(u_opt.z, m)); }
+    else if (kind == 1) { d = (length(n) - 1.0) * m; }
+    else if (kind == 2) { d = tri(v_local, vec2(0.0, -h.y), vec2(h.x, h.y), vec2(-h.x, h.y)); }
+    else if (kind == 3) { d = star(vec2(n.x, n.y * 0.95 + 0.05)) * m; }
+    else if (kind == 4) { d = heart(n); }
+    else if (kind == 5 || kind == 6) {
+        float flip = u_opt.z > 0.5 ? -1.0 : 1.0;
+        vec2 e = vec2(n.x * flip, n.y);
+        if (kind == 5) {
+            float top = length(vec2(n.x, (n.y - 0.1) / 1.1)) - 1.0;
+            d = n.y > 0.1 ? box(v_local, h, m * 0.35) : top * m;
+        } else {
+            float wave = 0.12 * sin(n.x * 14.0 + u_time * 4.0);
+            float top = length(vec2(n.x, min(n.y + 0.1, 0.0) / 0.9)) - 1.0;
+            d = max(top, n.y - 0.86 + wave) * m;
+        }
+        col.rgb = mix(col.rgb * 1.12, col.rgb * 0.82, clamp(n.y * 0.5 + 0.5, 0.0, 1.0));
+        float blink = smoothstep(0.0, 0.06, abs(fract(u_time * 0.27) - 0.5) - 0.012);
+        float ey = max(0.24 * blink, 0.03);
+        float white = min(ell(e, vec2(-0.12, -0.12), vec2(0.2, ey)), ell(e, vec2(0.46, -0.12), vec2(0.2, ey)));
+        float pup = min(ell(e, vec2(-0.05, -0.1), vec2(0.1, ey * 0.55)), ell(e, vec2(0.53, -0.1), vec2(0.1, ey * 0.55)));
+        col = mixOver(col, vec4(1.0), cov(white));
+        col = mixOver(col, vec4(0.1, 0.1, 0.16, 1.0), cov(pup));
+        if (kind == 5) {
+            float mouth = max(ell(e, vec2(0.18, 0.24), vec2(0.16, 0.16)), 0.24 - e.y);
+            col = mixOver(col, vec4(0.25, 0.08, 0.12, 1.0), cov(mouth));
+        } else {
+            float brow = min(box(e - vec2(-0.12, -0.42 + (e.x + 0.12) * 0.5), vec2(0.2, 0.05), 0.04), box(e - vec2(0.46, -0.42 - (e.x - 0.46) * 0.5), vec2(0.2, 0.05), 0.04));
+            col = mixOver(col, vec4(0.1, 0.1, 0.16, 1.0), cov(brow));
+        }
+    }
+    else if (kind == 7) {
+        float turn = max(abs(cos(u_time * 2.6)), 0.16);
+        vec2 q = vec2(n.x / turn, n.y);
+        d = (length(q) - 1.0) * m * turn;
+        float ring = abs(length(q) - 0.7) - 0.05;
+        col = mixOver(col, vec4(u_fill.rgb * 0.72, 1.0), cov(ring));
+        col = mixOver(col, vec4(1.0, 1.0, 1.0, 0.55), cov(box(q, vec2(0.12, 0.38), 0.1)));
+    }
+    else if (kind == 8) {
+        d = min(min(ell(n, vec2(-0.45, 0.25), vec2(0.5, 0.6)), ell(n, vec2(0.45, 0.25), vec2(0.52, 0.62))), min(ell(n, vec2(0.0, -0.15), vec2(0.55, 0.82)), box(n - vec2(0.0, 0.55), vec2(0.6, 0.33), 0.3))) * m;
+    }
+    else if (kind == 9) {
+        float cnt = max(1.0, floor(h.x / h.y + 0.5));
+        float w = 2.0 * h.x / cnt;
+        vec2 p = vec2(mod(v_local.x + h.x, w) - w * 0.5, v_local.y);
+        d = max(tri(p, vec2(0.0, -h.y), vec2(w * 0.5, h.y), vec2(-w * 0.5, h.y)), abs(v_local.x) - h.x);
+        col.rgb = mix(col.rgb * 1.25, col.rgb * 0.75, smoothstep(-0.02, 0.02, p.x / w));
+    }
+    else if (kind == 10) {
+        float wave = 0.05 * sin(n.x * 5.0 - u_time * 4.0) * (n.x + 1.0);
+        float pole = box(n - vec2(-0.86, 0.0), vec2(0.09, 1.0), 0.08);
+        float cloth = box(n - vec2(0.08, -0.45 + wave), vec2(0.88, 0.48), 0.05);
+        d = min(pole, cloth) * m;
+        if (pole < cloth) { col = vec4(0.42, 0.45, 0.5, u_fill.a); }
+    }
+    else if (kind == 11) {
+        d = box(v_local, h, 3.0);
+        float bh = max(h.y * 2.0 / max(1.0, floor(h.y * 2.0 / 24.0 + 0.5)), 1.0);
+        float row = floor((v_local.y + h.y) / bh);
+        float bw = bh * 2.0;
+        vec2 cell = vec2(mod(v_local.x + h.x + mod(row, 2.0) * bw * 0.5, bw), mod(v_local.y + h.y, bh));
+        float seam = min(min(cell.x, bw - cell.x), min(cell.y, bh - cell.y));
+        col.rgb *= mix(0.74, 1.0, smoothstep(0.6, 1.8, seam));
+    }
+    else if (kind == 12) { d = max(abs(v_local.y) - h.y, (abs(v_local.x) - h.x + abs(v_local.y) * 0.8) * 0.78); }
+    else { float sp = u_opt.z; d = box(v_local, h - sp, sp * 0.5); float k = clamp(1.0 - d / sp, 0.0, 1.0); o = vec4(u_fill.rgb, u_fill.a * k * k * k); return; }
+    float px = max(fwidth(d), 1e-5);
+    float a = clamp(0.5 - d / px, 0.0, 1.0);
+    if (lw > 0.0) {
+        float inner = clamp(0.5 - (d + lw * px) / px, 0.0, 1.0);
+        vec4 c2 = mix(u_line, col, inner);
+        o = vec4(c2.rgb, c2.a * a);
+    } else { o = vec4(col.rgb, col.a * a); }
+}
+`
+        string fsImage = `#version 330 core
+in vec2 v_uv;
+uniform vec4 u_opt;
+uniform vec4 u_fill;
+uniform sampler2D u_texture;
+out vec4 o;
+void main() {
+    vec2 uv = v_uv;
+    if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) discard;
+    if (u_opt.z > 0.5) uv.x = 1.0 - uv.x;
+    o = texture(u_texture, uv);
+    o.a *= u_fill.a;
+}
+`
+        this.shape = graphics.loadShader(vs, fs)
+        if (this.shape < 0) {
+            print("도형 셰이더 오류:", graphics.shaderError())
+        }
+        this.picture = graphics.loadShader(vs, fsImage)
+        if (this.picture < 0) {
+            print("그림 셰이더 오류:", graphics.shaderError())
+        }
+    }
+
+    // 창이 이 폭(논리 픽셀)보다 좁으면 화면 전체를 줄여서 배치가 겹치지 않게 한다
+    function fitTo(float least) -> void {
+        float have = float(graphics.windowWidth()) / least
+        float want = this.full * this.zoom
+        float next = have >= want || have <= 0.0 ? want : maxFloat(floor(have * 20.0) / 20.0, 0.5)
+        if (next != this.scale) {
+            this.scale = next
+            this.cells = {}
+        }
+    }
+    function width() -> float { return float(graphics.windowWidth()) / this.scale }
+    function height() -> float { return float(graphics.windowHeight()) / this.scale }
+
+    function color(string hex) -> Color {
+        if (hex in this.colors) {
+            return this.colors[hex]
+        }
+        Color c = parseColor(hex)
+        this.colors[hex] = c
+        return c
+    }
+
+    function begin(string background) -> void {
+        this.time = time.now()
+        Color c = this.color(background)
+        graphics.clear(c.r, c.g, c.b, 1.0)
+        graphics.setUniform1f(this.shape, "u_time", this.time)
+    }
+
+    // 가운데 좌표, 전체 크기. deg는 반시계 방향 각도
+    function shapeAt(int kind, float cx, float cy, float w, float h, float deg, Color fill, float alpha, float option, Color line, float lineWidth) -> void {
+        if (w <= 0.0 || h <= 0.0 || alpha <= 0.0) {
+            return
+        }
+        float s = this.scale
+        graphics.setUniform4f(this.shape, "u_box", cx * s, cy * s, w * s / 2.0, h * s / 2.0)
+        graphics.setUniform4f(this.shape, "u_opt", deg * 0.01745329252, float(kind), option, lineWidth * s)
+        graphics.setUniform4f(this.shape, "u_fill", fill.r, fill.g, fill.b, fill.a * alpha)
+        if (lineWidth > 0.0) {
+            graphics.setUniform4f(this.shape, "u_line", line.r, line.g, line.b, line.a * alpha)
+        }
+        graphics.drawRectWithShader(this.shape, 0.0, 0.0, 1.0, 1.0)
+    }
+
+    function rect(float x, float y, float w, float h, float radius, string hex) -> void {
+        Color c = this.color(hex)
+        this.shapeAt(0, x + w / 2.0, y + h / 2.0, w, h, 0.0, c, 1.0, radius * this.scale, c, 0.0)
+    }
+    function rectAlpha(float x, float y, float w, float h, float radius, string hex, float alpha) -> void {
+        Color c = this.color(hex)
+        this.shapeAt(0, x + w / 2.0, y + h / 2.0, w, h, 0.0, c, alpha, radius * this.scale, c, 0.0)
+    }
+    function frame(float x, float y, float w, float h, float radius, string hex, string line, float lineWidth) -> void {
+        this.shapeAt(0, x + w / 2.0, y + h / 2.0, w, h, 0.0, this.color(hex), 1.0, radius * this.scale, this.color(line), lineWidth)
+    }
+    // 안이 빈 테두리
+    function outline(float x, float y, float w, float h, string hex, float t) -> void {
+        this.rect(x, y, w, t, 0.0, hex)
+        this.rect(x, y + h - t, w, t, 0.0, hex)
+        this.rect(x, y, t, h, 0.0, hex)
+        this.rect(x + w - t, y, t, h, 0.0, hex)
+    }
+    function shadow(float x, float y, float w, float h, float alpha) -> void {
+        Color c = this.color("#1b2430")
+        this.shapeAt(20, x + w / 2.0, y + h / 2.0 + 5.0, w + 36.0, h + 36.0, 0.0, c, alpha, 22.0 * this.scale, c, 0.0)
+    }
+
+    function image(string path) -> int {
+        if (path in this.images) {
+            return this.images[path]
+        }
+        int handle = file.exists(path) ? graphics.loadImage(path) : -1
+        this.images[path] = handle
+        return handle
+    }
+    function forgetImage(string path) -> void {
+        if (path in this.images) {
+            graphics.unloadImage(this.images[path])
+            this.images.remove(path)
+        }
+    }
+    function imageAt(int handle, float cx, float cy, float w, float h, float deg, float alpha, bool flip) -> void {
+        if (handle < 0 || w <= 0.0 || h <= 0.0) {
+            return
+        }
+        float s = this.scale
+        graphics.setUniform4f(this.picture, "u_box", cx * s, cy * s, w * s / 2.0, h * s / 2.0)
+        graphics.setUniform4f(this.picture, "u_opt", deg * 0.01745329252, 0.0, flip ? 1.0 : 0.0, 0.0)
+        graphics.setUniform4f(this.picture, "u_fill", 1.0, 1.0, 1.0, alpha)
+        graphics.drawImageWithShader(handle, this.picture, 0.0, 0.0, 1.0, 1.0, 1.0)
+    }
+
+    // 글꼴 하나가 파일 전체(약 13MB)를 들고 있어서, 오래 안 쓴 크기는 내린다
+    function font(float size, bool bold) -> int { return this.fontOf(size, bold ? 1 : 0) }
+    // kind: 0 보통, 1 굵게, 2 고정폭
+    function fontOf(float size, int kind) -> int {
+        int px = minInt(maxInt(int(size * this.scale + 0.5), 6), 240)
+        if (px > 120) {
+            px = px / 16 * 16
+        } else if (px > 56) {
+            px = px / 8 * 8
+        } else if (px > 32) {
+            px = px / 2 * 2
+        }
+        int key = px * 4 + kind
+        this.uses += 1
+        if (key in this.fonts) {
+            this.used[key] = this.uses
+            return this.fonts[key]
+        }
+        if (this.fonts.len() >= 16) {
+            int oldest = key
+            int least = this.uses
+            for k in this.used {
+                if (this.used[k] < least) {
+                    least = this.used[k]
+                    oldest = k
+                }
+            }
+            graphics.unloadFont(this.fonts[oldest])
+            this.fonts.remove(oldest)
+            this.used.remove(oldest)
+        }
+        int handle = graphics.loadFont(kind == 2 ? this.monoPath : (kind == 1 ? "C:/Windows/Fonts/malgunbd.ttf" : "C:/Windows/Fonts/malgun.ttf"), float(px))
+        this.fonts[key] = handle
+        this.used[key] = this.uses
+        return handle
+    }
+    // size는 줄 높이(px). (x, y)는 글자 줄의 왼쪽 위
+    function text(string s, float x, float y, float size, string hex) -> void {
+        this.textColor(s, x, y, size, false, this.color(hex), 1.0)
+    }
+    function bold(string s, float x, float y, float size, string hex) -> void {
+        this.textColor(s, x, y, size, true, this.color(hex), 1.0)
+    }
+    function textColor(string s, float x, float y, float size, bool bold, Color c, float alpha) -> void {
+        if (s == "") {
+            return
+        }
+        float k = this.scale
+        graphics.drawText(this.font(size, bold), s, float(int(x * k + 0.5)), float(int(y * k + 0.5)), c.r, c.g, c.b, alpha * c.a)
+    }
+    function textWidth(string s, float size, bool bold) -> float {
+        if (s == "") {
+            return 0.0
+        }
+        return graphics.textWidth(this.font(size, bold), s) / this.scale
+    }
+    function runs(string s) -> list<Run> {
+        if (s in this.runCache) { return this.runCache[s] }
+        list<Run> out = []
+        int n = s.len()
+        int start = 0
+        for i in (1..n) {
+            if (i > n) { break }
+            if (i == n || (s[i] <= "~") != (s[start] <= "~")) {
+                out.push(Run(s[start:i], s[start] <= "~", i - start))
+                start = i
+            }
+        }
+        if (this.runCache.len() > 6000) { this.runCache = {} }
+        this.runCache[s] = out
+        return out
+    }
+    function cell(float size) -> float {
+        int key = int(size * 10.0)
+        if (!(key in this.cells)) { this.cells[key] = graphics.textWidth(this.fontOf(size, 2), "0000000000") / 10.0 / this.scale }
+        return this.cells[key]
+    }
+    function monoWidth(string s, float size) -> float {
+        float w = 0.0
+        for r in this.runs(s) { w += r.plain ? this.cell(size) * float(r.count) : this.textWidth(r.text, size, false) }
+        return w
+    }
+    function mono(string s, float x, float y, float size, string hex) -> void {
+        float k = this.scale
+        Color c = this.color(hex)
+        for r in this.runs(s) {
+            if (r.plain) {
+                graphics.drawText(this.fontOf(size, 2), r.text, float(int(x * k + 0.5)), float(int(y * k + 0.5)), c.r, c.g, c.b, c.a)
+                x += this.cell(size) * float(r.count)
+            } else {
+                this.text(r.text, x, y, size, hex)
+                x += this.textWidth(r.text, size, false)
+            }
+        }
+    }
+    function monoFit(string s, float size, float maxWidth) -> string {
+        if (this.monoWidth(s, size) <= maxWidth) { return s }
+        int n = s.len()
+        while (n > 0 && this.monoWidth(s[0:n], size) + size > maxWidth) { n -= 1 }
+        return s[0:n] + "…"
+    }
+    function textCenter(string s, float x, float y, float w, float h, float size, bool bold, string hex) -> void {
+        float tw = this.textWidth(s, size, bold)
+        this.textColor(s, x + (w - tw) / 2.0, y + (h - size) / 2.0 - size * 0.02, size, bold, this.color(hex), 1.0)
+    }
+    // 폭에 맞춰 뒤를 "…"로 줄인 글자
+    function fit(string s, float size, bool bold, float maxWidth) -> string {
+        if (this.textWidth(s, size, bold) <= maxWidth) {
+            return s
+        }
+        int n = s.len()
+        while (n > 0 && this.textWidth(s[0:n] + "…", size, bold) > maxWidth) {
+            n -= 1
+        }
+        return s[0:n] + "…"
+    }
+    // 폭에 맞춰 여러 줄로 나눈다 (글자 단위, 되도록 공백에서)
+    function wrap(string s, float size, bool bold, float maxWidth) -> list<string> {
+        list<string> out = []
+        for line in s.split("\n") {
+            string rest = line
+            while (this.textWidth(rest, size, bold) > maxWidth && rest.len() > 1) {
+                int lo = 1
+                int hi = rest.len()
+                while (lo < hi) {
+                    int mid = (lo + hi + 1) / 2
+                    if (this.textWidth(rest[0:mid], size, bold) <= maxWidth) {
+                        lo = mid
+                    } else {
+                        hi = mid - 1
+                    }
+                }
+                int cut = lo
+                int back = lo
+                while (back > lo / 2 && rest[back - 1] != " ") {
+                    back -= 1
+                }
+                if (back > lo / 2) {
+                    cut = back
+                }
+                out.push(rest[0:cut])
+                rest = rest[cut:]
+            }
+            out.push(rest)
+        }
+        return out
+    }
+
+    function applyClip() -> void {
+        if (this.clips.len() == 0) {
+            glDisable(3089)
+            return
+        }
+        Rect r = this.clips[-1]
+        float s = this.scale
+        glEnable(3089)
+        int top = int(r.y * s)
+        int bottom = int((r.y + r.h) * s)
+        glScissor(int(r.x * s), graphics.windowHeight() - bottom, maxInt(int(r.w * s), 0), maxInt(bottom - top, 0))
+    }
+    function clip(float x, float y, float w, float h) -> void {
+        float x0 = x
+        float y0 = y
+        float x1 = x + w
+        float y1 = y + h
+        if (this.clips.len() > 0) {
+            Rect p = this.clips[-1]
+            x0 = maxFloat(x0, p.x)
+            y0 = maxFloat(y0, p.y)
+            x1 = minFloat(x1, p.x + p.w)
+            y1 = minFloat(y1, p.y + p.h)
+        }
+        this.clips.push(Rect(x0, y0, maxFloat(x1 - x0, 0.0), maxFloat(y1 - y0, 0.0)))
+        this.applyClip()
+    }
+    function unclip() -> void {
+        this.clips.pop()
+        this.applyClip()
+    }
+}

@@ -1,0 +1,1111 @@
+// 게임 세계: 오브젝트(Actor), 물리, 카메라, 효과, 이벤트.
+// 편집기의 즉시 실행기(runtime.mika)와 컴파일된 게임(MikaEngine.mika)이 이 파일 하나를 함께 쓴다.
+import core.gfx
+import core.blocks
+from core.gfx import Gfx, Color
+from core.input import Input
+from core.sound import Sound
+
+extern function sin(float) -> float
+extern function cos(float) -> float
+extern function atan2(float, float) -> float
+
+function sinDeg(float d) -> float { return sin(d * 0.01745329252) }
+function cosDeg(float d) -> float { return cos(d * 0.01745329252) }
+function atanDeg(float y, float x) -> float { return atan2(y, x) * 57.2957795131 }
+function hypot(float x, float y) -> float { return sqrt(x * x + y * y) }
+
+// 화면에 보여 줄 숫자: 소수점 아래 두 자리까지, 큰 수도 그대로
+function numText(float v) -> string {
+    if (fabs(v) >= 1000000000000000.0) {
+        return string(v)
+    }
+    float r = floor(fabs(v) * 100.0 + 0.5)
+    int whole = int(floor(r / 100.0))
+    int rest = int(r) - whole * 100
+    string s = string(whole)
+    if (rest > 0) {
+        s += "." + (rest < 10 ? "0" : "") + string(rest % 10 == 0 ? rest / 10 : rest)
+    }
+    return v < 0.0 && r > 0.0 ? "-" + s : s
+}
+
+// 이벤트 하나에 이어 둔 코드
+class Hook {
+    function init(int id, string event, string arg) {
+        int this.id = id
+        string this.event = event       // on_start on_key on_touch ...
+        string this.arg = arg
+    }
+}
+// 돌고 있는 스크립트 하나
+class Script {
+    function init(Actor a, Hook hook) {
+        Actor this.a = a
+        Hook this.hook = hook
+        bool this.done = false
+        float this.until = 0.0          // 이 시각까지 쉰다
+    }
+}
+
+class Actor {
+    function init(string name, string shape) {
+        int this.id = 0
+        string this.name = name
+        World this.world = null
+        string this.shape = shape
+        string this.image = ""
+        string this.tag = ""
+        string this.caption = ""        // setText로 정한 글
+        bool this.captioned = false
+        Color this.fill = gfx.parseColor("#4dabf7")
+        float this.x = 0.0
+        float this.y = 0.0
+        float this.w = 60.0
+        float this.h = 60.0
+        float this.baseW = 60.0
+        float this.baseH = 60.0
+        float this.angle = 0.0
+        float this.alpha = 1.0
+        bool this.visible = true
+        bool this.fixed = false
+        string this.physics = "none"
+        float this.gravity = 1.0
+        float this.bounciness = 0.0
+        float this.friction = 0.0
+        float this.vx = 0.0
+        float this.vy = 0.0
+        float this.dir = 0.0
+        bool this.flipped = false
+        bool this.onGround = false
+        int this.air = 99               // 땅에서 떨어진 뒤 지난 틱
+        int this.wantJump = 0
+        Actor this.ground = null
+        float this.px = 0.0             // 틱이 시작될 때의 위치
+        float this.py = 0.0
+        float this.mx = 0.0             // 이번 틱에 움직이려는 양 (벽 검사를 거친다)
+        float this.my = 0.0
+        string this.ctrl = ""           // arrows, platformer
+        float this.ctrlSpeed = 0.0
+        float this.ctrlJump = 0.0
+        bool this.inside = false
+        bool this.dead = false
+        string this.bubble = ""
+        float this.bubbleEnd = 0.0
+        list<Hook> this.hooks = []
+        dict<int:list<int>> this.touched = {}   // hook 번호 -> 지금 닿아 있는 Actor id
+    }
+    function isSolid() -> bool { return this.physics == "solid" }
+    function isBlocked() -> bool { return this.physics == "body" || this.physics == "mover" }
+
+    // ---- 처음 상태 ----
+
+    function place(float x, float y, float w, float h) -> void {
+        this.x = x
+        this.y = y
+        this.w = w
+        this.h = h
+    }
+
+    // ---- 동작 ----
+
+    // 벽에 막히는 오브젝트는 움직임을 모았다가 물리 단계에서 처리한다
+    function shift(float dx, float dy) -> void {
+        if (this.isBlocked()) {
+            this.mx += dx
+            this.my += dy
+        } else {
+            this.x += dx
+            this.y += dy
+        }
+    }
+    function moveX(float n) -> void { this.shift(n, 0.0) }
+    function moveY(float n) -> void { this.shift(0.0, n) }
+    function move(float n) -> void { this.shift(cosDeg(this.dir) * n, sinDeg(this.dir) * n) }
+    function turn(float n) -> void { this.angle += n }
+    function goTo(float x, float y) -> void {
+        this.x = x
+        this.y = y
+    }
+    function goToObject(string name) -> void {
+        if (this.world.aim(this, name)) {
+            this.x = this.world.aimX
+            this.y = this.world.aimY
+        }
+    }
+    function lookAt(string name) -> void {
+        if (this.world.aim(this, name) && hypot(this.world.aimX - this.x, this.world.aimY - this.y) > 0.001) {
+            this.dir = atanDeg(this.world.aimY - this.y, this.world.aimX - this.x)
+        }
+    }
+    function follow(string name, float speed) -> void {
+        if (!this.world.aim(this, name)) {
+            return
+        }
+        float dx = this.world.aimX - this.x
+        float dy = this.world.aimY - this.y
+        float d = hypot(dx, dy)
+        if (d > 0.001) {
+            float n = minFloat(speed, d)
+            this.shift(dx / d * n, dy / d * n)
+            if (fabs(dx) > 1.0) {
+                this.flipped = dx < 0.0
+            }
+        }
+    }
+    function bounceOff(string name) -> void { this.world.bounce(this, name) }
+    function keepInside() -> void { this.inside = true }
+    function setVelocity(float x, float y) -> void {
+        this.vx = x
+        this.vy = y
+    }
+    function addVelocity(float x, float y) -> void {
+        this.vx += x
+        this.vy += y
+    }
+    function setPhysics(string kind) -> void { this.physics = kind }
+    function setGravity(float n) -> void { this.gravity = n }
+    function setBounciness(float n) -> void { this.bounciness = n }
+    function setFriction(float n) -> void { this.friction = n }
+    function useArrowKeys(float speed) -> void {
+        this.ctrl = speed == 0.0 ? "" : "arrows"
+        this.ctrlSpeed = speed
+    }
+    function usePlatformer(float speed, float jump) -> void {
+        this.ctrl = "platformer"
+        this.ctrlSpeed = speed
+        this.ctrlJump = jump
+    }
+    function tween(string prop, float to, float seconds, string ease) -> void { this.world.addTween(this, prop, to, seconds, ease) }
+
+    // ---- 표시 ----
+
+    function show() -> void { this.visible = true }
+    function hide() -> void { this.visible = false }
+    function say(string text, float seconds) -> void {
+        this.bubble = text
+        this.bubbleEnd = this.world.now + seconds
+    }
+    function setText(string text) -> void {
+        this.caption = text
+        this.captioned = true
+    }
+    function setColor(string hex) -> void { this.fill = gfx.parseColor(hex) }
+    function setShape(string shape) -> void { this.shape = shape }
+    function setImage(string name) -> void {
+        this.shape = "image"
+        this.image = name
+    }
+    function setSize(float w, float h) -> void {
+        this.w = maxFloat(w, 1.0)
+        this.h = maxFloat(h, 1.0)
+        this.baseW = this.w
+        this.baseH = this.h
+    }
+    function setScale(float percent) -> void {
+        float k = maxFloat(percent, 1.0) / 100.0
+        this.w = this.baseW * k
+        this.h = this.baseH * k
+    }
+    function addScale(float percent) -> void { this.setScale(this.scale() + percent) }
+    function scale() -> float { return this.h / this.baseH * 100.0 }
+    function setAlpha(float percent) -> void { this.alpha = minFloat(maxFloat(percent / 100.0, 0.0), 1.0) }
+    function setFlip(string side) -> void { this.flipped = side == "left" }
+    function particles(string hex, float count) -> void { this.world.burst(this.x, this.y, hex, int(count)) }
+    function setBackground(string hex) -> void { this.world.background = hex }
+    function cameraFollow(string name) -> void { this.world.camOn = this.world.nearest(this, name) }
+    function cameraGoTo(float x, float y) -> void {
+        this.world.camOn = null
+        this.world.camX = x
+        this.world.camY = y
+    }
+    function cameraZoom(float percent) -> void { this.world.zoom = minFloat(maxFloat(percent, 5.0), 2000.0) / 100.0 }
+    function cameraShake(float n) -> void { this.world.shake = maxFloat(this.world.shake, n) }
+
+    // ---- 소리, 신호, 데이터 ----
+
+    function playSound(string name) -> void { this.world.sound.play(name) }
+    function playNote(float n, float seconds) -> void { this.world.sound.note(n, seconds) }
+    function send(string message) -> void { this.world.post("", message) }
+    function sendTo(string name, string message) -> void { this.world.post(name, message) }
+    function saveData(string key, float value) -> void { this.world.store(key, value) }
+    function log(string text) -> void { this.world.print_(this.name + ": " + text) }
+
+    // ---- 식에서 쓰는 함수 ----
+
+    function mouseX() -> float { return this.world.pointX(this) }
+    function mouseY() -> float { return this.world.pointY(this) }
+    function mouseDown() -> bool { return this.world.input.down }
+    function time() -> float { return this.world.now }
+    function touching(string name) -> bool { return this.world.touches(this, name) }
+    function key(string name) -> bool { return this.world.input.isHeld(name) }
+    function pressed(string name) -> bool { return blocks.keyId(name) in this.world.input.pressed }
+    function distance(string name) -> float {
+        return this.world.aim(this, name) ? hypot(this.world.aimX - this.x, this.world.aimY - this.y) : 99999.0
+    }
+    function angleTo(string name) -> float {
+        return this.world.aim(this, name) ? atanDeg(this.world.aimY - this.y, this.world.aimX - this.x) : 0.0
+    }
+    function count(string name) -> float {
+        int n = 0
+        for o in this.world.group(name) {
+            if (!o.dead && o.visible) { n += 1 }
+        }
+        return float(n)
+    }
+    // 이름이 같은 것 중 가장 가까운 오브젝트. 없으면 빈 오브젝트를 준다
+    function other(string name) -> Actor {
+        Actor o = this.world.nearest(this, name)
+        return o == null ? this.world.nobody : o
+    }
+    // 그 방향으로 쏜 선이 벽에 닿는 거리. 안 닿으면 length
+    function ray(float angle, float length) -> float { return this.world.ray(this, angle, length) }
+    function loadData(string key, float fallback) -> float { return this.world.saved(key, fallback) }
+    function random(float a, float b) -> float {
+        float lo = minFloat(a, b)
+        float hi = maxFloat(a, b)
+        if (lo == floor(lo) && hi == floor(hi)) {
+            return lo + floor(this.world.rand() * (hi - lo + 1.0))
+        }
+        return lo + this.world.rand() * (hi - lo)
+    }
+    function abs(float v) -> float { return fabs(v) }
+    function round(float v) -> float { return floor(v + 0.5) }
+    function floor(float v) -> float { return floor(v) }
+    function ceil(float v) -> float { return ceil(v) }
+    function sqrt(float v) -> float { return v < 0.0 ? 0.0 : sqrt(v) }
+    function pow(float a, float b) -> float { return pow(a, b) }
+    function sign(float v) -> float { return v > 0.0 ? 1.0 : (v < 0.0 ? -1.0 : 0.0) }
+    function min(float a, float b) -> float { return minFloat(a, b) }
+    function max(float a, float b) -> float { return maxFloat(a, b) }
+    function clamp(float v, float lo, float hi) -> float { return minFloat(maxFloat(v, lo), hi) }
+    function lerp(float a, float b, float t) -> float { return a + (b - a) * t }
+    function sin(float deg) -> float { return sinDeg(deg) }
+    function cos(float deg) -> float { return cosDeg(deg) }
+    function text(float v) -> string { return numText(v) }
+    function number(string s) -> float { return float(s) else 0.0 }
+}
+
+class Spark {
+    function init(float x, float y, float vx, float vy, float size, Color color) {
+        float this.x = x
+        float this.y = y
+        float this.vx = vx
+        float this.vy = vy
+        float this.size = size
+        float this.life = 1.0
+        Color this.color = color
+    }
+}
+class Tween {
+    function init(Actor a, string prop, float from_, float to, float t0, float seconds, string ease) {
+        Actor this.a = a
+        string this.prop = prop
+        float this.from_ = from_
+        float this.to = to
+        float this.t0 = t0
+        float this.seconds = maxFloat(seconds, 0.0001)
+        string this.ease = ease
+        bool this.done = false
+    }
+}
+function easeOf(string kind, float t) -> float {
+    float u = 1.0 - t
+    if (kind == "in") { return t * t }
+    if (kind == "out") { return 1.0 - u * u }
+    if (kind == "inout") { return t < 0.5 ? 2.0 * t * t : 1.0 - 2.0 * u * u }
+    if (kind == "back") { return 1.0 - u * u * (2.70158 * u - 1.70158) }
+    return t
+}
+class Letter {
+    function init(string to, string text) {
+        string this.to = to             // 비어 있으면 모두에게
+        string this.text = text
+    }
+}
+
+class World {
+    function init(int width, int height, string folder, Sound sound) {
+        int this.seed = 1 + random.int(1, 2000000000)
+        int this.width = width
+        int this.height = height
+        string this.folder = folder
+        Sound this.sound = sound
+        list<string> this.shapes = gfx.shapeNames()
+        list<Actor> this.actors = []
+        dict<string:list<Actor>> this.groups = {}   // 이름과 "#태그"로 찾는다
+        list<Script> this.scripts = []
+        list<Spark> this.sparks = []
+        list<Tween> this.tweens = []
+        list<Letter> this.letters = []
+        list<string> this.log = []      // 문제
+        list<string> this.printed = []  // log 블록이 남긴 글
+        string this.sceneName = ""
+        string this.next = ""
+        bool this.again = false
+        string this.background = "#cfeeff"
+        float this.now = 0.0
+        float this.rest = 0.0
+        float this.camX = 0.0
+        float this.camY = 0.0
+        float this.zoom = 1.0
+        Actor this.camOn = null
+        float this.shake = 0.0
+        string this.ended = ""
+        float this.endedAt = 0.0
+        int this.lastId = 0
+        Input this.input = Input()
+        Actor this.nobody = Actor("", "rect")
+        this.nobody.visible = false
+        this.nobody.world = this
+        float this.aimX = 0.0
+        float this.aimY = 0.0
+        string this.savePath = folder + "/save.txt"
+        dict<string:float> this.saves = {}
+        bool this.savesRead = false
+    }
+
+    // ---- 실행 방식마다 다른 부분 ----
+
+    // 0 이상 1 미만. 게임마다 따로 가져서, 같은 씨앗이면 어디서 실행해도 같은 순서로 나온다
+    function rand() -> float {
+        this.seed = this.seed * 48271 % 2147483647
+        return float(this.seed - 1) / 2147483646.0
+    }
+    function resetVars() -> void {}
+    function build(string scene) -> void {}                     // 장면의 오브젝트를 만든다
+    function make(string name) -> Actor { return null }          // 처음 상태의 오브젝트 하나
+    function open(Actor a, Hook h) -> Script { return Script(a, h) }
+    function resume(Script s) -> void { s.done = true }         // 한 틱만큼 실행
+    function cut(Script s) -> void { s.done = true }            // 도중에 끝낸다
+    function captionOf(Actor a) -> string { return a.caption }
+    function firstScene() -> string { return "" }
+
+    function note(string text) -> void {
+        if (!(text in this.log) && this.log.len() < 50) {
+            this.log.push(text)
+        }
+    }
+    function print_(string text) -> void {
+        this.printed.push(text)
+        if (this.printed.len() > 200) { this.printed.pop(0) }
+    }
+
+    // ---- 오브젝트 ----
+
+    function join(string key, Actor a) -> void {
+        if (!(key in this.groups)) {
+            list<Actor> none = []
+            this.groups[key] = none
+        }
+        this.groups[key].push(a)
+    }
+    function addActor(Actor a) -> void {
+        this.actors.push(a)
+        this.join(a.name, a)
+        for t in a.tag.split() { this.join("#" + t, a) }
+    }
+    // 막 만든 오브젝트를 이 세계에 맞춘다
+    function prepare(Actor a) -> void {
+        this.lastId += 1
+        a.id = this.lastId
+        a.world = this
+        a.px = a.x
+        a.py = a.y
+        a.baseW = a.w
+        a.baseH = a.h
+    }
+    function group(string name) -> list<Actor> {
+        list<Actor> none = []
+        return name in this.groups ? this.groups[name] : none
+    }
+    function begin(Actor a) -> void {
+        this.fire(a, "on_update", "")
+        this.fire(a, "on_timer", "")
+    }
+    function roomy() -> bool {
+        if (this.actors.len() >= 1000) {
+            this.note("오브젝트가 너무 많아요 (1000개까지)")
+            return false
+        }
+        return true
+    }
+    function cloneOf(Actor s) -> Actor {
+        if (s == null || !this.roomy()) { return null }
+        Actor a = this.make(s.name)
+        if (a == null) { return null }
+        a.shape = s.shape
+        a.image = s.image
+        a.caption = s.caption
+        a.captioned = s.captioned
+        a.fill = s.fill
+        a.x = s.x
+        a.y = s.y
+        a.w = s.baseW
+        a.h = s.baseH
+        this.prepare(a)
+        a.w = s.w
+        a.h = s.h
+        a.angle = s.angle
+        a.alpha = s.alpha
+        a.visible = true
+        a.fixed = s.fixed
+        a.physics = s.physics
+        a.gravity = s.gravity
+        a.bounciness = s.bounciness
+        a.friction = s.friction
+        a.dir = s.dir
+        a.flipped = s.flipped
+        this.addActor(a)
+        this.fire(a, "on_clone", "")
+        this.begin(a)
+        return a
+    }
+    // 처음 상태로 새로 하나 만든다
+    function spawnAt(string name, float x, float y) -> Actor {
+        if (!this.roomy()) { return null }
+        Actor a = this.make(name)
+        if (a == null) {
+            this.note("오브젝트 '${name}'이(가) 이 장면에 없어요")
+            return null
+        }
+        a.x = x
+        a.y = y
+        a.visible = true
+        this.prepare(a)
+        this.addActor(a)
+        this.fire(a, "on_clone", "")
+        this.begin(a)
+        return a
+    }
+
+    function load(string name, bool withCode) -> void {
+        for s in this.scripts { this.cut(s) }
+        this.sceneName = name
+        this.actors = []
+        this.groups = {}
+        this.scripts = []
+        this.sparks = []
+        this.tweens = []
+        this.letters = []
+        this.camX = 0.0
+        this.camY = 0.0
+        this.zoom = 1.0
+        this.camOn = null
+        this.shake = 0.0
+        this.ended = ""
+        this.build(name)
+        if (withCode) {
+            for a in this.actors {
+                this.fire(a, "on_start", "")
+                this.begin(a)
+            }
+        }
+    }
+    function start(string scene) -> void {
+        this.now = 0.0
+        this.rest = 0.0
+        this.again = false
+        this.next = ""
+        this.resetVars()
+        this.load(scene == "" ? this.firstScene() : scene, true)
+    }
+    function stopAll() -> void {
+        for s in this.scripts { this.cut(s) }
+        this.scripts = []
+    }
+
+    // 이 이벤트의 코드를 (다시) 시작한다
+    function fire(Actor a, string event, string arg) -> void {
+        for h in a.hooks {
+            if (h.event != event || arg != "" && h.arg != arg) {
+                continue
+            }
+            for s in this.scripts {
+                if (s.hook.id == h.id && s.a.id == a.id && !s.done) {
+                    this.cut(s)
+                }
+            }
+            this.scripts.push(this.open(a, h))
+        }
+    }
+    function post(string to, string text) -> void {
+        if (this.letters.len() < 1000) { this.letters.push(Letter(to, text)) }
+    }
+    function endWith(string text) -> void {
+        this.ended = text == "" ? " " : text
+        this.endedAt = this.now
+    }
+
+    // ---- 찾기, 닿기 ----
+
+    function halfW() -> float { return float(this.width) / 2.0 / this.zoom }
+    function halfH() -> float { return float(this.height) / 2.0 / this.zoom }
+    function pointX(Actor a) -> float { return a.fixed ? this.input.mouseX : this.input.mouseX / this.zoom + this.camX }
+    function pointY(Actor a) -> float { return a.fixed ? this.input.mouseY : this.input.mouseY / this.zoom + this.camY }
+
+    // 이름이 가리키는 자리를 aimX, aimY에 둔다
+    function aim(Actor a, string name) -> bool {
+        if (name == "mouse") {
+            this.aimX = this.pointX(a)
+            this.aimY = this.pointY(a)
+            return true
+        }
+        Actor o = this.nearest(a, name)
+        if (o == null) { return false }
+        this.aimX = o.x
+        this.aimY = o.y
+        return true
+    }
+    function nearest(Actor a, string name) -> Actor {
+        if (name == "" || name == "self") {
+            return a
+        }
+        Actor best = null
+        float bestD = 0.0
+        for o in this.group(name) {
+            if (o.id == a.id || o.dead) {
+                continue
+            }
+            float d = hypot(o.x - a.x, o.y - a.y) + (o.visible ? 0.0 : 100000.0)
+            if (best == null || d < bestD) {
+                best = o
+                bestD = d
+            }
+        }
+        return best
+    }
+    function overlap(Actor a, Actor b) -> bool {
+        if (!a.visible || !b.visible || a.dead || b.dead) {
+            return false
+        }
+        // 벽과는 맞닿기만 해도 닿은 것, 나머지는 조금 겹쳐야 닿은 것으로 본다
+        float slack = a.isSolid() || b.isSolid() ? 1.0 : 0.0 - (minFloat(minFloat(a.w, a.h), minFloat(b.w, b.h)) * 0.12)
+        float ox = a.fixed == b.fixed ? 0.0 : (a.fixed ? this.camX : 0.0 - this.camX)
+        float oy = a.fixed == b.fixed ? 0.0 : (a.fixed ? this.camY : 0.0 - this.camY)
+        return fabs(a.x + ox - b.x) <= (a.w + b.w) / 2.0 + slack && fabs(a.y + oy - b.y) <= (a.h + b.h) / 2.0 + slack
+    }
+    function atEdge(Actor a) -> bool {
+        float x = a.fixed ? a.x : a.x - this.camX
+        float y = a.fixed ? a.y : a.y - this.camY
+        return fabs(x) + a.w / 2.0 >= this.halfW() || fabs(y) + a.h / 2.0 >= this.halfH()
+    }
+    function touches(Actor a, string name) -> bool {
+        if (name == "edge") {
+            return this.atEdge(a)
+        }
+        if (name == "mouse") {
+            return a.visible && fabs(this.pointX(a) - a.x) <= a.w / 2.0 && fabs(this.pointY(a) - a.y) <= a.h / 2.0
+        }
+        for o in this.group(name) {
+            if (o.id != a.id && this.overlap(a, o)) {
+                return true
+            }
+        }
+        return false
+    }
+    function ray(Actor a, float angle, float length) -> float {
+        float dx = cosDeg(angle)
+        float dy = sinDeg(angle)
+        float best = length
+        for o in this.actors {
+            if (!o.isSolid() || !o.visible || o.dead || o.id == a.id) { continue }
+            float lo = 0.0
+            float hi = best
+            bool hit = true
+            if (fabs(dx) < 0.000001) {
+                hit = fabs(a.x - o.x) <= o.w / 2.0
+            } else {
+                float t1 = (o.x - o.w / 2.0 - a.x) / dx
+                float t2 = (o.x + o.w / 2.0 - a.x) / dx
+                lo = maxFloat(lo, minFloat(t1, t2))
+                hi = minFloat(hi, maxFloat(t1, t2))
+            }
+            if (fabs(dy) < 0.000001) {
+                hit = hit && fabs(a.y - o.y) <= o.h / 2.0
+            } else {
+                float t1 = (o.y - o.h / 2.0 - a.y) / dy
+                float t2 = (o.y + o.h / 2.0 - a.y) / dy
+                lo = maxFloat(lo, minFloat(t1, t2))
+                hi = minFloat(hi, maxFloat(t1, t2))
+            }
+            if (hit && lo <= hi) { best = minFloat(best, lo) }
+        }
+        return best
+    }
+
+    // nx, ny 방향의 면에 부딪힌 것처럼 이동 방향과 속도를 뒤집는다 (멀어지는 중이면 그대로)
+    function reflect(Actor a, float nx, float ny) -> void {
+        float dx = cosDeg(a.dir)
+        float dy = sinDeg(a.dir)
+        bool turned = false
+        if (nx != 0.0 && dx * nx < 0.0) { dx = 0.0 - dx; turned = true }
+        if (ny != 0.0 && dy * ny < 0.0) { dy = 0.0 - dy; turned = true }
+        if (turned) {
+            a.dir = atanDeg(dy, dx)
+        }
+        if (nx != 0.0 && a.vx * nx < 0.0) { a.vx = 0.0 - a.vx }
+        if (ny != 0.0 && a.vy * ny < 0.0) { a.vy = 0.0 - a.vy }
+    }
+    function bounce(Actor a, string name) -> void {
+        if (name == "edge" || name == "") {
+            float cx = a.fixed ? 0.0 : this.camX
+            float cy = a.fixed ? 0.0 : this.camY
+            float limX = this.halfW() - a.w / 2.0
+            float limY = this.halfH() - a.h / 2.0
+            if (a.x - cx > limX) { a.x = cx + limX; this.reflect(a, -1.0, 0.0) }
+            if (a.x - cx < 0.0 - limX) { a.x = cx - limX; this.reflect(a, 1.0, 0.0) }
+            if (a.y - cy > limY) { a.y = cy + limY; this.reflect(a, 0.0, -1.0) }
+            if (a.y - cy < 0.0 - limY) { a.y = cy - limY; this.reflect(a, 0.0, 1.0) }
+            return
+        }
+        for o in this.group(name) {
+            if (o.id == a.id || !this.overlap(a, o)) {
+                continue
+            }
+            float gapX = (a.w + o.w) / 2.0 - fabs(a.x - o.x)
+            float gapY = (a.h + o.h) / 2.0 - fabs(a.y - o.y)
+            if (gapX < gapY) {
+                this.reflect(a, a.x < o.x ? -1.0 : 1.0, 0.0)
+            } else {
+                this.reflect(a, 0.0, a.y < o.y ? -1.0 : 1.0)
+            }
+            return
+        }
+    }
+
+    // ---- 효과, 트윈, 저장 ----
+
+    function burst(float x, float y, string hex, int count) -> void {
+        Color color = gfx.parseColor(hex)
+        for i in (1..minInt(count, 200)) {
+            if (this.sparks.len() >= 800) { return }
+            float ang = this.rand() * 360.0
+            float v = 1.5 + this.rand() * 5.0
+            this.sparks.push(Spark(x, y, cosDeg(ang) * v, sinDeg(ang) * v + 2.0, 5.0 + this.rand() * 8.0, color))
+        }
+    }
+    function readProp(Actor a, string prop) -> float {
+        if (prop == "x") { return a.x }
+        if (prop == "y") { return a.y }
+        if (prop == "w") { return a.w }
+        if (prop == "h") { return a.h }
+        if (prop == "angle") { return a.angle }
+        if (prop == "dir") { return a.dir }
+        if (prop == "vx") { return a.vx }
+        if (prop == "vy") { return a.vy }
+        if (prop == "alpha") { return a.alpha * 100.0 }
+        if (prop == "scale") { return a.scale() }
+        return 0.0
+    }
+    function writeProp(Actor a, string prop, float v) -> void {
+        if (prop == "x") { a.x = v }
+        if (prop == "y") { a.y = v }
+        if (prop == "w") { a.w = v }
+        if (prop == "h") { a.h = v }
+        if (prop == "angle") { a.angle = v }
+        if (prop == "dir") { a.dir = v }
+        if (prop == "vx") { a.vx = v }
+        if (prop == "vy") { a.vy = v }
+        if (prop == "alpha") { a.setAlpha(v) }
+        if (prop == "scale") { a.setScale(v) }
+    }
+    function addTween(Actor a, string prop, float to, float seconds, string ease) -> void {
+        for t in this.tweens {
+            if (t.a.id == a.id && t.prop == prop) { t.done = true }
+        }
+        this.tweens.push(Tween(a, prop, this.readProp(a, prop), to, this.now, seconds, ease))
+    }
+    function tweenTick() -> void {
+        if (this.tweens.len() == 0) { return }
+        for t in this.tweens {
+            if (t.done) { continue }
+            float k = minFloat((this.now - t.t0) / t.seconds, 1.0)
+            this.writeProp(t.a, t.prop, k >= 1.0 ? t.to : t.from_ + (t.to - t.from_) * easeOf(t.ease, k))
+            if (k >= 1.0 || t.a.dead) { t.done = true }
+        }
+        this.tweens = this.tweens.filter(function(Tween t) -> bool { return !t.done })
+    }
+    function readSaves() -> void {
+        if (this.savesRead) { return }
+        this.savesRead = true
+        list<string> lines = file.lines(this.savePath) else []
+        for line in lines {
+            int at = line.indexOf("\t")
+            if (at > 0) { this.saves[line[0:at]] = float(line[at + 1:].trim()) else 0.0 }
+        }
+    }
+    function saved(string key, float fallback) -> float {
+        this.readSaves()
+        return this.saves.get(key, fallback)
+    }
+    function store(string key, float value) -> void {
+        this.readSaves()
+        string clean = key.replace("\t", " ").replace("\n", " ")
+        if (clean in this.saves && this.saves[clean] == value) { return }
+        this.saves[clean] = value
+        string out = ""
+        for k in this.saves { out += "${k}\t${numText(this.saves[k])}\n" }
+        file.write(this.savePath, out) else false
+    }
+
+    // ---- 물리 ----
+
+    function hitSolid(Actor a, list<Actor> solids) -> Actor {
+        for s in solids {
+            if (s.id != a.id && fabs(a.x - s.x) < (a.w + s.w) / 2.0 - 0.01 && fabs(a.y - s.y) < (a.h + s.h) / 2.0 - 0.01) {
+                return s
+            }
+        }
+        return null
+    }
+    function rebound(float v, float k) -> float { return k > 0.0 && fabs(v) * k > 1.0 ? 0.0 - v * k : 0.0 }
+    function slide(Actor a, float dx, float dy, list<Actor> solids) -> void {
+        int steps = maxInt(int(ceil(maxFloat(fabs(dx), fabs(dy)) / 6.0)), 1)
+        steps = minInt(steps, 100)
+        if (dx != 0.0) {
+            for i in (1..steps) {
+                a.x += dx / float(steps)
+                Actor s = this.hitSolid(a, solids)
+                if (s != null) {
+                    a.x = dx > 0.0 ? s.x - (s.w + a.w) / 2.0 : s.x + (s.w + a.w) / 2.0
+                    a.vx = this.rebound(a.vx, a.bounciness)
+                    break
+                }
+            }
+        }
+        if (dy != 0.0) {
+            for i in (1..steps) {
+                a.y += dy / float(steps)
+                Actor s = this.hitSolid(a, solids)
+                if (s != null) {
+                    if (dy < 0.0) {
+                        a.y = s.y + (s.h + a.h) / 2.0
+                        a.onGround = true
+                        a.ground = s
+                    } else {
+                        a.y = s.y - (s.h + a.h) / 2.0
+                    }
+                    a.vy = this.rebound(a.vy, a.bounciness)
+                    break
+                }
+            }
+        }
+    }
+    function control(Actor a) -> void {
+        Input k = this.input
+        float dx = (k.isHeld("right") || k.isHeld("d") ? 1.0 : 0.0) - (k.isHeld("left") || k.isHeld("a") ? 1.0 : 0.0)
+        float dy = (k.isHeld("up") || k.isHeld("w") ? 1.0 : 0.0) - (k.isHeld("down") || k.isHeld("s") ? 1.0 : 0.0)
+        if (dx != 0.0) {
+            a.flipped = dx < 0.0
+        }
+        if (a.ctrl == "arrows") {
+            float d = dx != 0.0 && dy != 0.0 ? 0.7071 : 1.0
+            a.shift(dx * a.ctrlSpeed * d, dy * a.ctrlSpeed * d)
+            return
+        }
+        a.shift(dx * a.ctrlSpeed, 0.0)
+        for key in k.pressed {
+            if (key == "up" || key == "space" || key == "w") {
+                a.wantJump = 7
+            }
+        }
+        // 살짝 일찍 누르거나 발판을 막 벗어난 점프도 받아 준다
+        if (a.wantJump > 0) {
+            a.wantJump -= 1
+            if (a.air < 6) {
+                a.vy = a.ctrlJump
+                a.air = 99
+                a.wantJump = 0
+                this.sound.play("jump")
+            }
+        }
+    }
+    function physics() -> void {
+        list<Actor> solids = []
+        for a in this.actors {
+            if (a.isSolid() && a.visible && !a.dead) {
+                solids.push(a)
+            }
+        }
+        for a in this.actors {
+            if (a.dead) {
+                continue
+            }
+            if (a.ctrl != "") {
+                this.control(a)
+            }
+            if (a.isBlocked()) {
+                if (a.ground != null && !a.ground.dead) {
+                    a.mx += a.ground.x - a.ground.px
+                    a.my += a.ground.y - a.ground.py
+                }
+                a.ground = null
+                a.onGround = false
+                if (a.physics == "body") {
+                    a.vy = maxFloat(a.vy - 0.8 * a.gravity, -22.0)
+                }
+                this.slide(a, a.vx + a.mx, a.vy + a.my, solids)
+                if (a.onGround && a.friction > 0.0) {
+                    a.vx = a.vx * maxFloat(1.0 - a.friction, 0.0)
+                }
+                a.air = a.onGround ? 0 : a.air + 1
+                a.mx = 0.0
+                a.my = 0.0
+            } else {
+                a.x += a.vx
+                a.y += a.vy
+            }
+            if (a.inside) {
+                float cx = a.fixed ? 0.0 : this.camX
+                float cy = a.fixed ? 0.0 : this.camY
+                float lx = maxFloat(this.halfW() - a.w / 2.0, 0.0)
+                float ly = maxFloat(this.halfH() - a.h / 2.0, 0.0)
+                a.x = minFloat(maxFloat(a.x, cx - lx), cx + lx)
+                a.y = minFloat(maxFloat(a.y, cy - ly), cy + ly)
+            }
+        }
+        for a in this.actors {
+            a.px = a.x
+            a.py = a.y
+        }
+    }
+
+    function touchEvents() -> void {
+        int count = this.actors.len()
+        for n in (0..count - 1) {
+            Actor a = this.actors[n]
+            for i in (0..a.hooks.len() - 1) {
+                Hook h = a.hooks[i]
+                if (h.event != "on_touch") {
+                    continue
+                }
+                list<int> now = []
+                if (h.arg == "edge" || h.arg == "mouse") {
+                    if (!a.dead && this.touches(a, h.arg)) {
+                        now.push(0)
+                    }
+                } else {
+                    for o in this.group(h.arg) {
+                        if (o.id != a.id && this.overlap(a, o)) {
+                            now.push(o.id)
+                        }
+                    }
+                }
+                list<int> before = []
+                if (i in a.touched) {
+                    before = a.touched[i]
+                }
+                for id in now {
+                    if (!(id in before)) {
+                        this.scripts.push(this.open(a, h))
+                    }
+                }
+                a.touched[i] = now
+            }
+        }
+    }
+
+    // ---- 한 틱 (1/60초) ----
+
+    function busy() -> bool { return this.next != "" || this.again || this.ended != "" }
+    function tick() -> void {
+        this.now += 1.0 / 60.0
+        if (this.ended != "") {
+            bool go = this.input.clicked || "space" in this.input.pressed || "enter" in this.input.pressed
+            this.sparksTick()
+            this.input.endTick()
+            if (go && this.now - this.endedAt > 0.5) {
+                this.start("")
+            }
+            return
+        }
+        for key in this.input.pressed {
+            for a in this.actors { this.fire(a, "on_key", key) }
+        }
+        for key in this.input.released {
+            for a in this.actors { this.fire(a, "on_key_up", key) }
+        }
+        if (this.input.clicked) {
+            int i = this.actors.len() - 1
+            while (i >= 0) {
+                if (this.touches(this.actors[i], "mouse")) {
+                    this.fire(this.actors[i], "on_click", "")
+                    break
+                }
+                i -= 1
+            }
+        }
+        int n = 0
+        while (n < this.scripts.len() && !this.busy()) {
+            Script s = this.scripts[n]
+            if (!s.done && !s.a.dead && this.now >= s.until) { this.resume(s) }
+            n += 1
+        }
+        list<Letter> sent = this.letters
+        this.letters = []
+        for m in sent {
+            for a in this.actors {
+                if (m.to == "" || m.to == a.name || m.to.startsWith("#") && m.to[1:] in a.tag.split()) { this.fire(a, "on_message", m.text) }
+            }
+        }
+        this.tweenTick()
+        this.physics()
+        this.touchEvents()
+        this.sweep()
+        this.sparksTick()
+        if (this.camOn != null) {
+            this.camX += (this.camOn.x - this.camX) * 0.12
+            // 세로로는 가운데에서 많이 벗어났을 때만 따라간다
+            float gap = this.camOn.y - this.camY
+            float room = this.halfH() * 0.5
+            if (fabs(gap) > room) {
+                this.camY += (gap > 0.0 ? gap - room : gap + room) * 0.12
+            }
+        }
+        this.shake = this.shake < 0.3 ? 0.0 : this.shake * 0.88
+        this.input.endTick()
+        if (this.again) {
+            this.start("")
+        } else if (this.next != "") {
+            string to = this.next
+            this.next = ""
+            this.load(to, true)
+        }
+    }
+    function sparksTick() -> void {
+        bool gone = false
+        for s in this.sparks {
+            s.x += s.vx
+            s.y += s.vy
+            s.vy -= 0.22
+            s.life -= 0.028
+            if (s.life <= 0.0) { gone = true }
+        }
+        if (gone) {
+            this.sparks = this.sparks.filter(function(Spark s) -> bool { return s.life > 0.0 })
+        }
+    }
+    function sweep() -> void {
+        bool gone = false
+        for s in this.scripts {
+            if (s.a.dead && !s.done) { this.cut(s) }
+            if (s.done) { gone = true }
+        }
+        if (gone) { this.scripts = this.scripts.filter(function(Script s) -> bool { return !s.done }) }
+        gone = false
+        for a in this.actors {
+            if (a.dead) { gone = true }
+        }
+        if (gone) {
+            list<Actor> live = this.actors.filter(function(Actor a) -> bool { return !a.dead })
+            this.actors = []
+            this.groups = {}
+            for a in live {
+                this.addActor(a)
+            }
+            if (this.camOn != null && this.camOn.dead) {
+                this.camOn = null
+            }
+        }
+    }
+
+    // 지난 시간만큼 틱을 돌린다
+    function advance(float seconds) -> void {
+        this.rest += minFloat(seconds, 0.1)
+        while (this.rest >= 1.0 / 60.0) {
+            this.rest -= 1.0 / 60.0
+            this.tick()
+        }
+    }
+
+    // ---- 그리기 ----
+
+    function drawActor(Gfx g, Actor a, float cx, float cy, float s, bool withText) -> void {
+        float x = cx + a.x * s
+        float y = cy - a.y * s
+        string text = withText ? this.captionOf(a) : ""
+        if (a.shape == "text") {
+            float size = a.h * s
+            float tw = g.textWidth(text, size, true)
+            a.w = maxFloat(tw / s, 4.0)
+            g.textColor(text, x - tw / 2.0, y - size / 2.0, size, true, a.fill, a.alpha)
+            return
+        }
+        if (a.shape == "image") {
+            int handle = g.image("${this.folder}/images/${a.image}")
+            if (handle >= 0) {
+                g.imageAt(handle, x, y, a.w * s, a.h * s, a.angle, a.alpha, a.flipped)
+            } else {
+                Color gray = g.color("#adb5bd")
+                g.shapeAt(0, x, y, a.w * s, a.h * s, a.angle, gray, a.alpha * 0.6, 6.0, gray, 0.0)
+                g.textCenter("그림 없음", x - a.w * s / 2.0, y - a.h * s / 2.0, a.w * s, a.h * s, 12.0, false, "#495057")
+            }
+            return
+        }
+        int kind = 0
+        for i in (0..this.shapes.len() - 1) {
+            if (this.shapes[i] == a.shape) { kind = i }
+        }
+        float option = kind == 0 ? 5.0 * s * g.scale : (a.flipped ? 1.0 : 0.0)
+        g.shapeAt(kind, x, y, a.w * s, a.h * s, a.angle, a.fill, a.alpha, option, a.fill, 0.0)
+        if (text != "") {
+            float size = minFloat(a.h * 0.5, 30.0) * s
+            float tw = g.textWidth(text, size, true)
+            bool light = a.fill.r * 0.3 + a.fill.g * 0.59 + a.fill.b * 0.11 > 0.62
+            g.textColor(text, x - tw / 2.0, y - size / 2.0, size, true, g.color(light ? "#212529" : "#ffffff"), a.alpha)
+        }
+    }
+
+    function draw(Gfx g, float x, float y, float w, float h) -> void {
+        float s = w / float(this.width)
+        float z = s * this.zoom
+        g.clip(x, y, w, h)
+        g.rect(x, y, w, h, 0.0, this.background)
+        float mx = x + w / 2.0
+        float my = y + h / 2.0
+        float cx = mx - this.camX * z
+        float cy = my + this.camY * z
+        if (this.shake > 0.0) {
+            cx += (this.rand() - 0.5) * this.shake * 2.0 * s
+            cy += (this.rand() - 0.5) * this.shake * 2.0 * s
+        }
+        for a in this.actors {
+            if (a.visible && !a.fixed) {
+                float sx = cx + a.x * z
+                float sy = cy - a.y * z
+                float r = (a.w + a.h) * z
+                if (sx + r > x && sx - r < x + w && sy + r > y && sy - r < y + h) {
+                    this.drawActor(g, a, cx, cy, z, true)
+                }
+            }
+        }
+        for p in this.sparks {
+            g.shapeAt(0, cx + p.x * z, cy - p.y * z, p.size * p.life * z, p.size * p.life * z, p.life * 300.0, p.color, p.life, 1.0, p.color, 0.0)
+        }
+        for a in this.actors {
+            if (a.visible && a.fixed) {
+                this.drawActor(g, a, mx, my, s, true)
+            }
+        }
+        for a in this.actors {
+            if (a.visible && a.bubble != "" && this.now < a.bubbleEnd) {
+                float k = a.fixed ? s : z
+                float size = 20.0 * s
+                float tw = g.textWidth(a.bubble, size, false)
+                float bx = (a.fixed ? mx : cx) + a.x * k
+                float by = (a.fixed ? my : cy) - (a.y + a.h / 2.0 + 10.0) * k - size * 1.7
+                bx = minFloat(maxFloat(bx, x + tw / 2.0 + size), x + w - tw / 2.0 - size)
+                by = maxFloat(by, y + 4.0)
+                g.frame(bx - tw / 2.0 - size * 0.6, by, tw + size * 1.2, size * 1.6, size * 0.5, "#ffffff", "#343a40", 1.5)
+                g.text(a.bubble, bx - tw / 2.0, by + size * 0.28, size, "#212529")
+            }
+        }
+        if (this.ended != "") {
+            g.rectAlpha(x, y, w, h, 0.0, "#10151c", 0.55)
+            g.textCenter(this.ended, x, y - 20.0 * s, w, h, 56.0 * s, true, "#ffffff")
+            g.textCenter("클릭하거나 스페이스를 누르면 다시 시작", x, y + 40.0 * s, w, h, 20.0 * s, false, "#dee2e6")
+        }
+        g.unclip()
+    }
+}

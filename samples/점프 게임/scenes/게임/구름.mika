@@ -1,0 +1,21 @@
+import MikaEngine
+from project import Vars
+
+class Cloud : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("구름", "cloud")
+        Vars this.vars = vars
+        this.place(-260, 170, 150, 70)
+        this.setColor("#ffffff")
+        this.setAlpha(85)
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            while (true) {
+                this.moveX(0.3)
+                this.tick()
+            }
+        })
+    }
+}

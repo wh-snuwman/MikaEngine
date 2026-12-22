@@ -1,0 +1,32 @@
+# 코드 블록이 있는 게임을 컴파일해서 무대 안에 끼워 넣기
+wait 10
+pick 플레이어
+wait 5
+embed
+code 15 print("mika")
+wait 25
+play
+shot 16_compiling
+until native yes
+until child yes
+# 편집기가 활성 창이어도 게임이 죽지 않는다
+activate
+wait 90
+expect native yes
+shot 17_embedded
+expect playing yes
+expect console mika
+stop
+until native no
+expect playing no
+expect console mika
+# 끼운 게임이 키를 받는다: F5를 누르면 게임이 스스로 끝난다
+play
+until child yes
+activate
+wait 40
+expect native yes
+childkey 116 63
+until native no
+expect console mika
+say

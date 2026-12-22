@@ -1,0 +1,12 @@
+import MikaEngine
+from project import Vars
+
+class Platform2 : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("발판2", "brick")
+        Vars this.vars = vars
+        this.place(200, -10, 160, 28)
+        this.setColor("#c98b4a")
+        this.physics = "solid"
+    }
+}

@@ -1,0 +1,60 @@
+// SNUWFIELD 편집기.   실행: mika src/main.mika   (엔진 폴더에서)
+//   인자: 프로젝트 폴더,  --test 파일 (자동 시험)
+//         --guide (프로젝트 형식과 블록 설명 출력),  --check 폴더 (프로젝트 검사)
+import graphics
+import core.model
+import core.blocks
+import core.store
+import editor.ai
+import editor.editor
+import editor.autotest
+
+list<string> args = os.args()
+if (args.len() > 0 && args[0] == "--guide") {
+    print("# 프로젝트\n" + ai.guide(blocks.Catalog()).split("\n# 프로젝트\n")[1])
+    os.exit(0)
+}
+if (args.len() > 1 && args[0] == "--check") {
+    var p = store.loadFolder(args[1].replace("\\", "/"), blocks.Catalog())
+    if (p is error) {
+        print("프로젝트를 읽을 수 없어요:", p.message)
+        os.exit(1)
+    }
+    list<string> problems = ai.inspect(p, blocks.Catalog(), "")
+    for s in problems { print(s) }
+    if (problems.len() == 0) { print("문제 없음") }
+    os.exit(problems.len() > 0 ? 1 : 0)
+}
+string folder = ""
+string script = ""
+int i = 0
+while (i < args.len()) {
+    if (args[i] == "--test" && i + 1 < args.len()) {
+        script = args[i + 1]
+        i += 1
+    } else {
+        folder = args[i].replace("\\", "/")
+    }
+    i += 1
+}
+
+var app = editor.Editor(script != "")
+if (!app.g.ok) {
+    print("창을 열 수 없어요. 그래픽 드라이버(OpenGL 3.3)를 확인해 주세요.")
+    os.exit(1)
+}
+if (script == "") { graphics.maximizeWindow() }
+app.start(folder)
+var test = autotest.Script(script)
+while (!graphics.shouldClose() && !app.quit) {
+    graphics.pollEvents()
+    if (script != "") {
+        test.step(app)
+    }
+    app.frame()
+    graphics.swapBuffers()
+    // AI 작업 같은 async 일이 돌 틈을 준다
+    time.sleep(0.0005)
+}
+app.finish()
+os.exit(test.failed ? 1 : 0)

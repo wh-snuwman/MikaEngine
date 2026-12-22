@@ -1,0 +1,81 @@
+# 블록을 아무 데나 놓기, 떼어 둔 블록. 예제 "점프 게임"에서 시작한다
+wait 10
+pick 별
+tap 블록
+wait 3
+expect spots
+expect blocks on_touch(add_var[score,1]sound[coin]particles[#ffd43b,16]delete[])
+# 가운데를 떼어 빈 곳에 놓으면 그대로 남는다
+moveto block:sound 420 260
+wait 3
+expect blocks on_touch(add_var[score,1])loose(sound[coin]particles[#ffd43b,16]delete[])
+expect synced yes
+expect problems 0
+shot 50_loose
+wait 90
+expect saved yes
+# 실행되지 않지만 게임은 바로 돈다
+play
+wait 5
+expect native no
+expect playing yes
+stop
+wait 3
+# 이벤트 묶음도 옮겨진다. 코드 순서는 그대로다
+moveto block:on_touch 260 330
+wait 3
+expect blocks on_touch(add_var[score,1])loose(sound[coin]particles[#ffd43b,16]delete[])
+expect synced yes
+shot 51_moved
+wait 90
+expect saved yes
+# 코드를 고쳐도 자리는 그대로다
+tap 분할
+wait 5
+until synced yes
+code 14 this.vars.score += 5
+wait 30
+expect blocks on_touch(add_var[score,5])loose(sound[coin]particles[#ffd43b,16]delete[])
+expect placed 2
+tap 블록
+wait 3
+# 떼어 둔 것을 다시 붙인다
+move block:sound in:on_touch
+wait 3
+expect blocks on_touch(sound[coin]particles[#ffd43b,16]delete[]add_var[score,5])
+ctrl 90
+wait 3
+expect blocks on_touch(add_var[score,5])loose(sound[coin]particles[#ffd43b,16]delete[])
+# 이벤트를 떼어 둔 묶음 위에 붙인다
+tap cat:이벤트
+wait 3
+carry add:on_start block:sound -9 -32
+wait 2
+shot 52_above
+drop
+wait 3
+expect blocks on_touch(add_var[score,5])on_start(sound[coin]particles[#ffd43b,16]delete[])
+expect synced yes
+ctrl 90
+wait 3
+# 목록에서 꺼내 빈 곳에
+moveto add:on_start 100 420
+wait 3
+expect placed 3
+# 화면 밖(왼쪽 위)으로 나가면 전체가 밀린다
+moveto block:sound 3 2
+wait 3
+expect inside yes
+wait 90
+expect saved yes
+# 블록 정리
+rtap blank
+tap menu:블록 정리
+wait 3
+expect spots
+expect blocks on_touch(add_var[score,5])on_start()loose(sound[coin]particles[#ffd43b,16]delete[])
+shot 53_tidy
+ctrl 90
+wait 3
+expect placed 3
+expect problems 0

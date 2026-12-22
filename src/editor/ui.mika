@@ -1,0 +1,426 @@
+// 편집기용 작은 UI 도구: 매 프레임 그리면서 바로 입력을 처리한다.
+import graphics
+import editor.ime
+import core.input
+import core.gfx
+from core.gfx import Gfx, Rect, Color
+
+extern function glfwGetClipboardString(string) -> string
+extern function glfwSetClipboardString(string, string) -> int
+
+// 색 이름을 한곳에 모아 둔다
+function copyText(string text) -> void { glfwSetClipboardString("", text) }
+function pasteText() -> string { return glfwGetClipboardString("") }
+
+class Theme {
+    function init() {
+        string this.bg = "#12161c"          // 가장 깊은 바탕
+        string this.panel = "#181d24"       // 패널
+        string this.edit = "#1e242d"        // 블록과 코드를 쓰는 곳
+        string this.soft = "#262d38"        // 칸, 마우스가 올라간 줄
+        string this.line = "#2c3440"
+        string this.ink = "#e3e8ef"
+        string this.dim = "#8d99a9"
+        string this.faint = "#6b7888"
+        string this.main = "#2467ff"
+        string this.pick = "#1f3767"        // 고른 줄
+        string this.go = "#2a9d63"
+        string this.stop = "#ee5d68"
+        string this.warn = "#dfa53a"
+        // 구문 색
+        string this.word = "#c792ea"
+        string this.call = "#66bfff"
+        string this.kind = "#f0cb6b"
+        string this.str = "#a5d48a"
+        string this.num = "#f5a271"
+        string this.note = "#647184"
+    }
+}
+
+// 화면에 그린 스크롤 막대. 다음 프레임에 끌 수 있다
+class Bar {
+    function init(string id, float x, float y, float h, float content) {
+        string this.id = id
+        float this.x = x
+        float this.y = y
+        float this.h = h
+        float this.content = content
+    }
+}
+class UI {
+    function init(Gfx g) {
+        Gfx this.g = g
+        Theme this.t = Theme()
+        float this.mx = 0.0
+        float this.my = 0.0
+        bool this.down = false
+        bool this.pressed = false       // 이번 프레임에 누름
+        bool this.released = false
+        bool this.rightPressed = false
+        bool this.rightWas = false
+        float this.wheel = 0.0
+        string this.typed = ""
+        ime.Ime this.ime = ime.Ime(0)
+        string this.compose = ""        // 조합 중인 한글. 커서 자리에 그리기만 한다
+        string this.flush = ""          // 이번 프레임의 키나 누름보다 먼저 넣어야 하는 글
+        string this.fakeCompose = ""
+        int this.late = 0               // 미뤄 둔 누름: 1 왼쪽, 2 오른쪽
+        list<int> this.keys = []        // 이번 프레임에 눌린(반복 포함) 특수 키
+        dict<int:float> this.repeatAt = {}
+        bool this.ctrl = false
+        bool this.shift = false
+        bool this.double = false        // 이번 프레임에 두 번 누름
+        float this.lastPress = 0.0
+        float this.lastX = 0.0
+        float this.lastY = 0.0
+        dict<string:Rect> this.spots = {}   // 자동 시험이 이름으로 찾는 자리
+        bool this.live = true           // false면 뒤에 깔린 화면이라 입력을 받지 않는다
+        string this.focus = ""          // 글을 쓰고 있는 칸
+        string this.buffer = ""
+        int this.caret = 0
+        bool this.all = false           // 전체 선택
+        bool this.submitted = false     // 이번 프레임에 Enter
+        string this.doneId = ""         // 방금 다 쓴 칸과 그 글
+        string this.doneText = ""
+        string this.tip = ""
+        bool this.tips = true
+        bool this.capture = false       // 새 단축키를 기다리는 중: 모든 글자 키와 F키를 읽는다
+        list<int> this.watchKeys = []   // 단축키로 정한 키
+        dict<string:float> this.scrolls = {}
+        list<Bar> this.bars = []
+        Bar this.grabbed = null
+        float this.grabAt = 0.0
+        // 자동 시험이 넣는 입력
+        bool this.fake = false
+        float this.fakeX = 0.0
+        float this.fakeY = 0.0
+        bool this.fakeDown = false
+        bool this.fakeRight = false
+        string this.fakeText = ""
+        list<int> this.fakeKeys = []
+        bool this.fakeCtrl = false
+        bool this.fakeShift = false
+        float this.fakeWheel = 0.0
+    }
+
+    function begin() -> void {
+        bool was = this.down
+        bool right = false
+        this.keys = []
+        this.spots = {}
+        if (this.fake) {
+            this.mx = this.fakeX
+            this.my = this.fakeY
+            this.down = this.fakeDown
+            right = this.fakeRight
+            this.typed = this.fakeText
+            this.compose = this.fakeCompose
+            this.keys = this.fakeKeys
+            this.ctrl = this.fakeCtrl
+            this.shift = this.fakeShift
+            this.wheel = this.fakeWheel
+            this.fakeText = ""
+            this.fakeKeys = []
+            this.fakeWheel = 0.0
+        } else {
+            this.mx = graphics.mouseX() / this.g.scale
+            this.my = graphics.mouseY() / this.g.scale
+            this.down = graphics.mouseDown(0)
+            right = graphics.mouseDown(1)
+            bool front = this.ime.watch()
+            if (input.tapped() && front && !was) { this.down = true }
+            this.typed = graphics.textInput()
+            this.ime.enable(this.focus != "")
+            this.compose = this.focus == "" ? "" : this.ime.read()
+            this.wheel = graphics.scrollY()
+            this.ctrl = graphics.keyPressed(341) || graphics.keyPressed(345)
+            this.shift = graphics.keyPressed(340) || graphics.keyPressed(344)
+            float now = time.now()
+            // Esc Enter Tab Back Del → ← ↓ ↑ PgUp PgDn Home End F5 / A C D S V X Y Z B / 빗금 쉼표
+            list<int> extra = []
+            for k in this.watchKeys { extra.push(k) }
+            if (this.capture) {
+                for k in (48..57) { extra.push(k) }
+                for k in (65..90) { extra.push(k) }
+                for k in (290..301) { extra.push(k) }
+            }
+            for k in extra {
+                if (graphics.keyJustPressed(k) && !(k in this.keys)) { this.keys.push(k) }
+            }
+            for k in [256, 257, 335, 258, 259, 261, 262, 263, 264, 265, 266, 267, 268, 269, 294, 65, 67, 68, 83, 86, 88, 89, 90, 66, 47] {
+                if (graphics.keyJustPressed(k)) {
+                    if (!(k in this.keys)) { this.keys.push(k == 335 ? 257 : k) }
+                    this.repeatAt[k] = now + 0.42
+                } else if ((k >= 259 && k <= 267 || (k == 257 || k == 86 || k == 90) && this.focus == "code") && graphics.keyPressed(k) && k in this.repeatAt && now > this.repeatAt[k]) {
+                    this.keys.push(k)
+                    this.repeatAt[k] = now + 0.035
+                }
+            }
+        }
+        this.pressed = this.down && !was
+        this.released = !this.down && was
+        this.double = false
+        if (this.pressed) {
+            this.double = time.now() - this.lastPress < 0.35 && fabs(this.mx - this.lastX) + fabs(this.my - this.lastY) < 5.0
+            this.lastPress = this.double ? 0.0 : time.now()
+            this.lastX = this.mx
+            this.lastY = this.my
+        }
+        this.rightPressed = right && !this.rightWas
+        this.rightWas = right
+        // 조합을 끝낸 글자와 그 뒤의 Enter, 화살표가 같은 프레임에 온다. 글자가 먼저다
+        this.flush = ""
+        if (this.keys.len() > 0 && this.typed > "~") {
+            this.flush = this.typed
+            this.typed = ""
+        }
+        // 조합하다가 다른 곳을 누르면 쓰던 글자를 먼저 넣고, 누름은 다음 프레임에 처리한다
+        if (this.late != 0) {
+            this.pressed = this.late == 1
+            this.rightPressed = this.late == 2
+            this.late = 0
+        } else if ((this.pressed || this.rightPressed) && this.compose != "") {
+            this.late = this.pressed ? 1 : 2
+            this.pressed = false
+            this.rightPressed = false
+            this.typed += this.compose
+            this.compose = ""
+            this.fakeCompose = ""
+            this.ime.cancel()
+        }
+        this.submitted = false
+        this.tip = ""
+        this.live = true
+        this.dragBar()
+    }
+    // 스크롤 막대를 잡은 누름은 아래에 있는 것까지 누르지 않는다
+    function dragBar() -> void {
+        if (!this.down) { this.grabbed = null }
+        for b in this.bars {
+            if (this.pressed && this.mx >= b.x - 3.0 && this.mx < b.x + 9.0 && this.my >= b.y && this.my < b.y + b.h) {
+                float bar = maxFloat(b.h * b.h / b.content, 24.0)
+                float top = b.y + (b.h - bar) * this.scrolls.get(b.id, 0.0) / (b.content - b.h)
+                this.grabAt = this.my >= top && this.my < top + bar ? this.my - top : bar / 2.0
+                this.grabbed = b
+            }
+        }
+        if (this.grabbed != null) {
+            Bar b = this.grabbed
+            float bar = maxFloat(b.h * b.h / b.content, 24.0)
+            this.scrolls[b.id] = maxFloat(minFloat((this.my - this.grabAt - b.y) / (b.h - bar), 1.0), 0.0) * (b.content - b.h)
+            this.pressed = false
+        }
+        this.bars = []
+    }
+    function key(int code) -> bool { return code in this.keys }
+
+    function over(float x, float y, float w, float h) -> bool {
+        if (!this.live || this.mx < x || this.mx >= x + w || this.my < y || this.my >= y + h) {
+            return false
+        }
+        if (this.g.clips.len() > 0) {
+            return this.g.clips[-1].has(this.mx, this.my)
+        }
+        return true
+    }
+    function spot(string name, float x, float y, float w, float h) -> void {
+        if (this.fake && !(name in this.spots)) { this.spots[name] = Rect(x, y, w, h) }
+    }
+    function clicked(float x, float y, float w, float h) -> bool { return this.pressed && this.over(x, y, w, h) }
+
+    // ---- 단추 ----
+
+    // kind: main go stop plain ghost pick off
+    function button(float x, float y, float w, float h, string label, string kind) -> bool {
+        bool hot = this.over(x, y, w, h) && kind != "off"
+        this.spot(label, x, y, w, h)
+        string fill = kind == "main" ? this.t.main : (kind == "go" ? this.t.go : (kind == "stop" ? "#b83a45" : (kind == "pick" ? this.t.pick : this.t.soft)))
+        if (kind != "ghost" && kind != "off" || hot) { this.g.rect(x, y, w, h, 4.0, fill) }
+        if (hot && kind != "ghost") { this.g.rectAlpha(x, y, w, h, 4.0, "#ffffff", 0.08) }
+        string ink = kind == "off" ? this.t.faint : (kind == "main" || kind == "go" || kind == "stop" || kind == "pick" ? "#ffffff" : (kind == "ghost" && !hot ? this.t.dim : this.t.ink))
+        this.g.textCenter(label, x, y, w, h, 13.0, kind == "main" || kind == "go" || kind == "stop", ink)
+        return hot && this.pressed
+    }
+    // 여러 개 중 하나 고르기. 고른 번호
+    function segments(float x, float y, float w, float h, list<string> labels, int on) -> int {
+        this.g.rect(x, y, w, h, 4.0, this.t.bg)
+        float each = w / float(labels.len())
+        for i in (0..labels.len() - 1) {
+            float cx = x + each * float(i)
+            bool hot = this.over(cx, y, each, h)
+            this.spot(labels[i], cx, y, each, h)
+            if (i == on) { this.g.rect(cx + 2.0, y + 2.0, each - 4.0, h - 4.0, 3.0, this.t.soft) }
+            this.g.textCenter(labels[i], cx, y, each, h, 13.0, false, i == on || hot ? this.t.ink : this.t.dim)
+            if (hot && this.pressed) { on = i }
+        }
+        return on
+    }
+    function hint(float x, float y, float w, float h, string text) -> void {
+        if (this.over(x, y, w, h)) { this.tip = text }
+    }
+    function check(float x, float y, string label, bool on) -> bool {
+        float w = 22.0 + this.g.textWidth(label, 13.0, false)
+        bool hot = this.over(x, y, w, 22.0)
+        this.spot(label, x, y, w, 22.0)
+        this.g.frame(x, y + 3.0, 15.0, 15.0, 3.0, on ? this.t.main : this.t.soft, on ? this.t.main : this.t.faint, 1.0)
+        if (on) {
+            Color white = this.g.color("#ffffff")
+            this.g.shapeAt(0, x + 5.4, y + 11.6, 5.0, 1.8, -45.0, white, 1.0, 1.0, white, 0.0)
+            this.g.shapeAt(0, x + 9.2, y + 10.2, 8.4, 1.8, 45.0, white, 1.0, 1.0, white, 0.0)
+        }
+        this.g.text(label, x + 22.0, y + 3.0, 13.0, hot ? this.t.ink : this.t.dim)
+        return hot && this.pressed ? !on : on
+    }
+
+    // ---- 글 칸 ----
+
+    function startEdit(string id, string value) -> void {
+        if (this.focus != id) { this.stopEdit() }
+        this.focus = id
+        this.buffer = value
+        this.caret = value.len()
+        this.all = true
+    }
+    function stopEdit() -> void {
+        if (this.focus != "") {
+            this.doneId = this.focus
+            this.doneText = this.buffer
+        }
+        this.focus = ""
+        this.all = false
+    }
+    function insert(string text) -> void {
+        if (this.all) {
+            this.buffer = ""
+            this.caret = 0
+            this.all = false
+        }
+        string clean = text.replace("\r", "").replace("\t", " ")
+        this.buffer = this.buffer[0:this.caret] + clean + this.buffer[this.caret:]
+        this.caret += clean.len()
+    }
+    function editKeys() -> void {
+        for k in this.keys {
+            if (this.ctrl) {
+                if (k == 65) { this.all = true }
+                if (k == 67) { glfwSetClipboardString("", this.buffer) }
+                if (k == 88) { glfwSetClipboardString("", this.buffer); this.buffer = ""; this.caret = 0; this.all = false }
+                if (k == 86) { this.insert(glfwGetClipboardString("")) }
+                continue
+            }
+            if (k == 257) { this.submitted = true }
+            if (k == 259 || k == 261) {
+                if (this.all) {
+                    this.buffer = ""
+                    this.caret = 0
+                } else if (k == 259 && this.caret > 0) {
+                    this.buffer = this.buffer[0:this.caret - 1] + this.buffer[this.caret:]
+                    this.caret -= 1
+                } else if (k == 261) {
+                    this.buffer = this.buffer[0:this.caret] + this.buffer[this.caret + 1:]
+                }
+                this.all = false
+            }
+            if (k == 263 || k == 262 || k == 268 || k == 269) {
+                if (k == 263 && this.caret > 0) { this.caret -= 1 }
+                if (k == 262 && this.caret < this.buffer.len()) { this.caret += 1 }
+                if (k == 268) { this.caret = 0 }
+                if (k == 269) { this.caret = this.buffer.len() }
+                this.all = false
+            }
+        }
+        if (this.typed != "" && !this.ctrl) {
+            this.insert(this.typed)
+        }
+    }
+    // 한 줄 글 칸. 쓰는 동안에는 쓰고 있는 글을, 아니면 value를 돌려준다
+    function field(string id, float x, float y, float w, float h, string value, string placeholder) -> string {
+        bool on = this.focus == id
+        bool hot = this.over(x, y, w, h)
+        this.spot("field:" + id, x, y, w, h)
+        float size = 13.0
+        if (this.pressed) {
+            if (hot && !on) {
+                this.startEdit(id, value)
+                on = true
+            } else if (hot) {
+                this.all = this.double
+                this.caret = this.caretAt(this.buffer, this.mx - x - 7.0, size)
+            } else if (on) {
+                this.stopEdit()
+                return this.buffer
+            }
+        }
+        if (on) { this.editKeys() }
+        string shown = on ? this.buffer : value
+        string mark = on ? this.compose : ""
+        if (mark != "") {
+            if (this.all) {
+                this.buffer = ""
+                this.caret = 0
+                this.all = false
+            }
+            shown = this.buffer[0:this.caret] + mark + this.buffer[this.caret:]
+        }
+        this.g.frame(x, y, w, h, 3.0, on ? this.t.bg : this.t.soft, on ? this.t.main : (hot ? this.t.faint : this.t.soft), 1.0)
+        this.g.clip(x + 3.0, y, w - 6.0, h)
+        float ty = y + (h - size) / 2.0 - 1.0
+        float shift = 0.0
+        if (on) {
+            float cw = this.g.monoWidth(shown[0:this.caret + mark.len()], size)
+            shift = maxFloat(cw - (w - 18.0), 0.0)
+            if (mark != "") {
+                float mw = this.g.monoWidth(mark, size)
+                this.g.rect(x + 7.0 + cw - mw - shift, y + h - 6.0, mw, 1.5, 0.0, this.t.main)
+                this.ime.place(int((x + 7.0 + cw - mw - shift) * this.g.scale), int((y + h) * this.g.scale))
+            }
+            if (this.all && shown != "") {
+                this.g.rect(x + 6.0 - shift, y + 4.0, this.g.monoWidth(shown, size) + 2.0, h - 8.0, 2.0, "#2b4f96")
+            } else if (mark != "" || int(time.now() * 2.0) % 2 == 0) {
+                this.g.rect(x + 7.0 + cw - shift, y + 5.0, 1.5, h - 10.0, 0.0, "#ffffff")
+            }
+        }
+        if (shown == "") {
+            this.g.text(placeholder, x + 7.0, ty, size, this.t.faint)
+        } else {
+            this.g.mono(shown, x + 7.0 - shift, ty, size, this.t.ink)
+        }
+        this.g.unclip()
+        return on ? this.buffer : value
+    }
+    function caretAt(string s, float px, float size) -> int {
+        int i = 0
+        while (i < s.len() && this.g.monoWidth(s[0:i + 1], size) - 4.0 < px) { i += 1 }
+        return i
+    }
+
+    // ---- 스크롤 ----
+
+    function scroll(string id, float x, float y, float w, float h, float content) -> float {
+        float at = this.scrolls.get(id, 0.0)
+        if (this.wheel != 0.0 && !this.shift && this.over(x, y, w, h)) {
+            at -= this.wheel * 60.0
+        }
+        at = maxFloat(minFloat(at, content - h), 0.0)
+        this.scrolls[id] = at
+        return at
+    }
+    function scrollBar(string id, float x, float y, float h, float at, float content) -> void {
+        if (content > h) {
+            if (this.live) { this.bars.push(Bar(id, x, y, h, content)) }
+            float bar = maxFloat(h * h / content, 24.0)
+            this.g.rectAlpha(x, y + (h - bar) * at / (content - h), 5.0, bar, 2.0, "#8d99a9", this.grabbed != null && this.grabbed.id == id ? 0.7 : 0.35)
+        }
+    }
+    function drawTip() -> void {
+        if (this.tip == "" || !this.tips) {
+            return
+        }
+        float w = this.g.textWidth(this.tip, 13.0, false) + 16.0
+        float x = minFloat(this.mx + 12.0, this.g.width() - w - 6.0)
+        float y = this.my + 20.0
+        if (y > this.g.height() - 34.0) { y = this.my - 34.0 }
+        this.g.frame(x, y, w, 25.0, 3.0, "#0b0e12", this.t.line, 1.0)
+        this.g.text(this.tip, x + 8.0, y + 5.0, 13.0, this.t.ink)
+    }
+}

@@ -1,0 +1,147 @@
+// 엔진 설정. 표에 한 줄을 더하면 설정 화면에 나오고 settings.json에 저장된다.
+import json
+import core.model
+
+class Option {
+    function init(string tab, string id, string kind, string label, string def, string help) {
+        string this.tab = tab
+        string this.id = id
+        string this.kind = kind         // switch pick step color
+        string this.label = label
+        string this.def = def
+        string this.help = help
+        list<string> this.values = []
+        list<string> this.names = []
+    }
+}
+
+// 단축키 하나. text는 "C+66"(Ctrl), "S+294"(Shift), "CS+71", "294"
+class Key {
+    function init(string id, string label, string def) {
+        string this.id = id
+        string this.label = label
+        string this.def = def
+    }
+}
+
+function keyLabel(string text) -> string {
+    list<string> parts = text.split("+")
+    int code = int(parts[-1]) else 0
+    string out = ""
+    if (parts.len() > 1 && "C" in parts[0]) { out += "Ctrl+" }
+    if (parts.len() > 1 && "S" in parts[0]) { out += "Shift+" }
+    if (code >= 290 && code <= 301) { return out + "F${code - 289}" }
+    if (code >= 48 && code <= 90) { return out + "0123456789       ABCDEFGHIJKLMNOPQRSTUVWXYZ"[code - 48] }
+    return out + "?"
+}
+
+class Settings {
+    function init(string path) {
+        string this.path = path
+        dict<string:string> this.values = {}
+        list<Option> this.all = []
+        list<Key> this.keys = [
+            Key("run", "실행 / 정지", "294"), Key("runHere", "지금 장면부터 실행", "S+294"), Key("build", "exe 빌드", "C+66"),
+            Key("save", "저장", "C+83"), Key("undo", "되돌리기", "C+90"), Key("redo", "다시 하기", "C+89"),
+            Key("duplicate", "복제", "C+68"), Key("group", "그룹으로 묶기", "C+71"), Key("ungroup", "그룹에서 꺼내기", "CS+71")
+        ]
+        this.pick("일반", "start", "pick", "시작할 때", "last", "목록에서 고르기: 마지막 프로젝트를 연 뒤 목록도 띄운다", "last ask", "마지막 프로젝트|목록에서 고르기")
+        this.toggle("일반", "autosave", "자동 저장", "on", "꺼도 실행, 빌드, 종료할 때는 저장한다")
+        this.pick("일반", "saveDelay", "step", "자동 저장 간격", "0.5", "마지막으로 고친 뒤 기다리는 시간", "0.5 2 5 10 30", "0.5초|2초|5초|10초|30초")
+        this.pick("일반", "undos", "step", "되돌리기 단계", "100", "많을수록 메모리를 더 쓴다", "50 100 200 500", "50|100|200|500")
+        this.toggle("일반", "watch", "바깥에서 고친 파일 불러오기", "on", "VS Code 같은 다른 편집기에서 고치면 바로 반영한다")
+
+        this.pick("화면", "zoom", "step", "화면 크기", "100", "글자와 단추를 모두 키우거나 줄인다", "80 90 100 110 125 150", "80%|90%|100%|110%|125%|150%")
+        this.pick("화면", "theme", "pick", "바탕색", "navy", "", "navy gray black", "남색|회색|검정")
+        this.pick("화면", "accent", "color", "강조색", "#2467ff", "고른 것과 주요 단추의 색", "#2467ff #7950f2 #0c919c #2a9d63 #d9730d #d6336c", "파랑|보라|청록|초록|주황|분홍")
+        this.toggle("화면", "tips", "도움말 풍선", "on", "마우스를 올렸을 때 나오는 설명")
+
+        this.toggle("블록", "chain", "끌 때 아래 블록도 함께", "on", "끄면 하나만 떼어진다. Ctrl을 누르면 반대로 동작한다")
+        this.pick("블록", "near", "pick", "붙는 거리", "26", "이만큼 가까이 가면 다른 블록에 붙는다", "14 26 44", "가깝게|보통|멀리")
+        this.pick("블록", "grid", "pick", "격자에 맞추기", "0", "빈 곳에 놓을 때 자리를 맞춘다", "0 8 16 32", "끔|8|16|32")
+
+        this.pick("코드", "view", "pick", "처음 보이는 화면", "1", "", "0 1 2", "블록|분할|코드")
+        this.pick("코드", "size", "step", "코드 글자 크기", "13", "", "11 12 13 14 15 16 18 20", "11|12|13|14|15|16|18|20")
+        this.toggle("코드", "suggest", "자동 완성 제안", "on", "Tab으로 받아들이는 흐린 글")
+
+        this.pick("무대", "showGrid", "pick", "격자 보이기", "0", "편집할 때만 보인다", "0 20 40 80", "끔|20|40|80")
+        this.pick("무대", "snap", "pick", "끌 때 맞추기", "1", "오브젝트를 끌어 옮길 때의 간격", "1 5 10 20", "끔|5|10|20")
+        this.pick("무대", "nudge", "pick", "방향키로 옮기는 거리", "1", "Shift를 누르면 열 배", "1 2 5 10", "1|2|5|10")
+        this.toggle("무대", "coords", "마우스 좌표 보이기", "on", "")
+
+        this.toggle("실행", "sound", "효과음", "on", "편집기에서 바로 실행할 때의 소리")
+        this.toggle("실행", "bigPlay", "실행하면 크게 보기", "off", "")
+        this.toggle("실행", "clear", "실행할 때 콘솔 비우기", "on", "")
+        this.toggle("실행", "warm", "미리 컴파일", "on", "코드 블록이 있는 게임을 쉬는 동안 컴파일해 둔다. 끄면 실행할 때만 한다")
+
+        this.pick("AI", "aiBy", "pick", "연결", "auto", "자동: API 키가 있으면 API, 없으면 Claude Code", "auto claude api off", "자동|Claude Code|API|끔")
+        this.pick("AI", "aiModel", "step", "모델", "", "", " claude-fable-5-2 claude-opus-5-6 claude-sonnet-5-6 claude-haiku-5-5", "기본|Fable 5.2|Opus 5.6|Sonnet 5.6|Haiku 5.5")
+        this.pick("AI", "aiEffort", "pick", "생각하는 정도", "medium", "높을수록 느리고 꼼꼼하다", "low medium high", "가볍게|보통|깊게")
+        this.pick("AI", "aiTries", "pick", "스스로 고치는 횟수", "3", "문제가 있으면 다시 시키는 최대 횟수", "1 2 3 5", "1|2|3|5")
+        this.load()
+    }
+    function toggle(string tab, string id, string label, string def, string help) -> void {
+        this.all.push(Option(tab, id, "switch", label, def, help))
+    }
+    function pick(string tab, string id, string kind, string label, string def, string help, string values, string names) -> void {
+        Option o = Option(tab, id, kind, label, def, help)
+        o.values = values.split(" ")
+        o.names = names.split("|")
+        this.all.push(o)
+    }
+    function find(string id) -> Option {
+        for o in this.all {
+            if (o.id == id) { return o }
+        }
+        return null
+    }
+    function text(string id) -> string {
+        if (id in this.values) { return this.values[id] }
+        Option o = this.find(id)
+        if (o != null) { return o.def }
+        for k in this.keys {
+            if ("key." + k.id == id) { return k.def }
+        }
+        return ""
+    }
+    function on(string id) -> bool { return this.text(id) == "on" }
+    function num(string id) -> float { return float(this.text(id)) else 0.0 }
+    function set(string id, string value) -> void {
+        this.values[id] = value
+        this.save()
+    }
+    // 이 단축키를 이미 쓰는 동작의 이름
+    function owner(string combo, string except) -> string {
+        for k in this.keys {
+            if (k.id != except && this.text("key." + k.id) == combo) { return k.label }
+        }
+        return ""
+    }
+    // 표에 없는 값이나 모르는 이름은 버린다. 파일이 깨졌으면 기본값으로 시작한다
+    function load() -> void {
+        string raw = file.read(this.path) else ""
+        if (raw == "") { return }
+        var got = json.parse(raw)
+        if (got is error) { return }
+        any v = got
+        if (!model.isDict(v)) { return }
+        for o in this.all {
+            string s = v[o.id] == null ? "?" : model.toText(v[o.id])
+            list<string> allowed = o.kind == "switch" ? ["on", "off"] : o.values
+            if (s in allowed) { this.values[o.id] = s }
+        }
+        for k in this.keys {
+            string id = "key." + k.id
+            if (v[id] != null && !keyLabel(model.toText(v[id])).endsWith("?")) { this.values[id] = model.toText(v[id]) }
+        }
+    }
+    function save() -> void {
+        dict<string:any> d = {}
+        for id in this.values { d[id] = this.values[id] }
+        file.write(this.path, json.stringify(d) else "{}") else false
+    }
+    function reset() -> void {
+        this.values = {}
+        this.save()
+    }
+}

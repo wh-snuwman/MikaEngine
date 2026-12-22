@@ -1,0 +1,16 @@
+import MikaEngine
+from project import Vars
+
+class Guide : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("안내", "text")
+        Vars this.vars = vars
+        this.place(400, -255, 50, 18)
+        this.setColor("#868e96")
+        this.fixed = true
+    }
+
+    function label() -> string {
+        return "남은 벽돌 ${this.text(this.vars.nameunBrick)}"
+    }
+}

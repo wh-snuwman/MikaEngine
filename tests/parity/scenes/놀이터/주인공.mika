@@ -1,0 +1,43 @@
+import MikaEngine
+from project import Vars
+
+class Hero : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("주인공", "jelly")
+        Vars this.vars = vars
+        this.place(-300, 0, 50, 50)
+        this.setColor("#4dabf7")
+        this.physics = "body"
+        this.tag = "good hero"
+        float this.hp = 3
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.usePlatformer(5, 12)
+            this.cameraFollow("self")
+            this.cameraZoom(120)
+            this.keepInside()
+        })
+
+        // 반동
+        this.onKey("space", function() -> void {
+            this.spawn("총알", this.x + 30, this.y)
+            this.addVelocity(-2, 1)
+        })
+
+        this.onTouch("#bad", function() -> void {
+            this.hp -= 1
+            this.particles("#ff0000", 5)
+            this.setBounciness(0.5)
+            this.say("아야 ${this.text(this.hp)}", 0.5)
+        })
+
+        this.onClick(function() -> void {
+            this.setColor("#ffffff")
+            this.hide()
+            this.wait(0.1)
+            this.show()
+        })
+    }
+}

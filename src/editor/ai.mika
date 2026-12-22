@@ -1,0 +1,497 @@
+// AI 도우미: 부탁을 Claude에게 보내고, 돌아온 Mika 파일을 검사해서 프로젝트에 반영한다.
+//   1) ANTHROPIC_API_KEY 가 있으면 Claude API를 직접 부른다
+//   2) 없으면 설치된 Claude Code(claude 명령)를 쓴다
+import json
+import http
+import core.model
+import core.blocks
+import core.gfx
+import core.runtime
+import core.sound
+import core.store
+import core.code
+import core.expr
+import editor.files
+from core.model import Project, Scene, Obj
+from core.blocks import Catalog
+
+class Job {
+    function init(string ask) {
+        string this.ask = ask           // 사람이 쓴 부탁
+        string this.scene = ""
+        string this.object = ""
+        bool this.done = false
+        bool this.ok = false
+        string this.reply = ""
+        string this.problem = ""
+        string this.step = "생각하는 중"
+        Project this.result = null
+        float this.started = time.now()
+        bool this.cancel = false
+        // 설정에서 정하는 것
+        string this.by = ""             // api claude
+        string this.model = ""
+        string this.effort = "medium"
+        int this.tries = 3
+    }
+}
+
+class Turn {
+    function init(string who, string text) {
+        string this.who = who           // me ai error
+        string this.text = text
+    }
+}
+
+// ---- 연결 ----
+
+function env(string name) -> string { return os.env(name) else "" }
+
+function claudePath() -> string {
+    string home = env("USERPROFILE").replace("\\", "/")
+    for p in [home + "/.local/bin/claude.exe", env("APPDATA").replace("\\", "/") + "/npm/claude.cmd"] {
+        if (file.exists(p)) {
+            return p
+        }
+    }
+    return ""
+}
+// api, claude, 또는 "" (연결 없음)
+function backend(string want) -> string {
+    if (want == "off") { return "" }
+    if (want == "claude") { return claudePath() != "" ? "claude" : "" }
+    if (want == "api") { return env("ANTHROPIC_API_KEY") != "" ? "api" : "" }
+    if (env("ANTHROPIC_API_KEY") != "") {
+        return "api"
+    }
+    return claudePath() != "" ? "claude" : ""
+}
+
+// 결과는 "OK\n내용" 또는 "ERR\n이유"
+function callApi(string system, string user, string pick, string effort) -> string {
+    dict<string:any> block = {"type": "text", "text": system}
+    block["cache_control"] = {"type": "ephemeral"}
+    string name = pick == "" ? env("MIKA_AI_MODEL") : pick
+    dict<string:any> body = {"model": name == "" ? "claude-opus-5-6" : name, "max_tokens": 32000}
+    body["system"] = [block]
+    body["output_config"] = {"effort": effort}
+    // Haiku에는 서버가 대신 답하게 하는 기능이 없다
+    if (!("haiku" in name)) { body["fallbacks"] = "default" }
+    body["messages"] = [{"role": "user", "content": user}]
+    string text = json.stringify(body) else ""
+    dict<string:string> headers = {
+        "Content-Type": "application/json", "x-api-key": env("ANTHROPIC_API_KEY"),
+        "anthropic-version": "2026-10-21", "anthropic-beta": "server-side-fallback-2026-07-01"
+    }
+    string base = env("ANTHROPIC_BASE_URL")
+    if (base == "") {
+        base = "https://api.anthropic.com"
+    }
+    var r = http.request("POST", base + "/v1/messages", headers, text, 600.0)
+    if (r is error) {
+        return "ERR\n연결하지 못했어요. " + r.message
+    }
+    var back = json.parse(r.body)
+    if (back is error) {
+        return "ERR\n알 수 없는 응답이에요 (${r.status})"
+    }
+    any v = back
+    if (r.status != 200) {
+        string why = model.isDict(v) ? model.toText(v["error"]["message"]) : ""
+        return "ERR\nAI 서버 오류 ${r.status}. ${why}"
+    }
+    string stop = model.toText(v["stop_reason"])
+    if (stop == "refusal") {
+        return "ERR\nAI가 이 부탁은 들어줄 수 없다고 했어요."
+    }
+    if (stop == "max_tokens") {
+        return "ERR\n답이 너무 길어서 잘렸어요. 조금 더 작은 부탁으로 나눠 주세요."
+    }
+    string out = ""
+    for part in model.items(v["content"]) {
+        if (model.toText(part["type"]) == "text") {
+            out += model.toText(part["text"])
+        }
+    }
+    return "OK\n" + out
+}
+
+// 창 없는 배치 파일로 claude를 부르고 끝날 때까지 파일을 기다린다
+function callClaude(string system, string user, string dir, string want, string effort) -> string {
+    string done = dir + "/done.txt"
+    if (file.exists(done)) {
+        file.remove(done) else false
+    }
+    file.write(dir + "/system.txt", system) else false
+    file.write(dir + "/ask.txt", user) else false
+    string name = want == "" ? env("MIKA_AI_MODEL") : want
+    string pick = (name == "" ? "" : " --model " + name) + " --effort " + effort
+    string bat = "@echo off\r\nchcp 65001 >nul\r\ncd /d \"%~dp0\"\r\ncall \"" + claudePath().replace("/", "\\") +
+        "\" -p --safe-mode --tools \"\" --strict-mcp-config --no-session-persistence --system-prompt-file system.txt" + pick +
+        " < ask.txt > answer.txt 2> problem.txt\r\n(echo %errorlevel%)> done.txt\r\n"
+    file.write(dir + "/ask.bat", bat) else false
+    if (!files.launch("cmd /c \"" + dir.replace("/", "\\") + "\\ask.bat\"")) {
+        return "ERR\nClaude Code를 시작하지 못했어요."
+    }
+    float t0 = time.now()
+    while (!file.exists(done)) {
+        time.sleep(0.2)
+        if (time.now() - t0 > 900.0) {
+            return "ERR\n답이 너무 오래 걸려요."
+        }
+    }
+    time.sleep(0.1)
+    string code = file.read(done) else "1"
+    string answer = file.read(dir + "/answer.txt") else ""
+    if (code.trim() != "0") {
+        string why = file.read(dir + "/problem.txt") else ""
+        return "ERR\nClaude Code 오류: " + (answer.trim() == "" ? why.trim() : answer.trim())
+    }
+    return "OK\n" + answer
+}
+
+// ---- 설명서 ----
+
+function typeOfKind(string kind) -> string {
+    dict<string:string> names = {"num": "float", "cond": "bool", "any": "값", "list": "list", "near": "이름", "self": "이름", "target": "이름"}
+    return names.get(kind, "string")
+}
+// AI에게 주는 설명. 블록 표에서 만들기 때문에 블록을 늘리면 저절로 따라간다
+function guide(Catalog cat) -> string {
+    string s = `당신은 2D 게임 엔진 "SNUWFIELD"의 개발 도우미입니다. 게임은 Mika 언어로 쓰고, 오브젝트 하나가 파일 하나입니다.
+사용자의 부탁대로 파일을 새로 쓰거나 고칩니다.
+
+# 답하는 형식
+아래 태그만 출력합니다. 태그 밖에는 아무것도 쓰지 않습니다.
+<reply>무엇을 바꿨는지 한국어 한두 문장. 이모지 없이</reply>
+<file path="scenes/게임/플레이어.mika">
+파일 전체 내용
+</file>
+<delete path="scenes/게임/지울것.mika"/>
+<background scene="게임" color="#1b2540"/>
+- 바꾸거나 새로 만드는 파일만, 파일 전체를 씁니다. 바꾸지 않는 파일은 쓰지 않습니다. 질문만 받았다면 reply만 씁니다.
+- 변수를 더하거나 바꾸려면 project.mika 전체를 다시 씁니다.
+- 없는 장면 폴더에 파일을 쓰면 새 장면이 생깁니다. 새 오브젝트는 장면의 맨 앞에 그려집니다. 그리는 순서를 바꾸거나 처음에 나오지 않게 할 때만 _scene.mika를 씁니다. game.add 대신 game.addInactive로 넣은 오브젝트는 처음에 나오지 않고 this.spawn으로만 만들어집니다.
+- main.mika는 엔진이 만드니 쓰지 않습니다.
+- 완전히 새 게임을 만들 때는 맨 앞에 <replace/> 를 쓰고 project.mika와 모든 오브젝트 파일을 씁니다.
+
+# 프로젝트
+project.mika에 게임 이름, 화면 크기, 모든 오브젝트가 함께 쓰는 변수(Vars)가 있습니다. 변수는 float, string, bool, list<float>, list<string> 이고 이름은 영문입니다.
+코드에서 게임 변수는 this.vars.score, 오브젝트마다 따로 갖는 변수는 init에서 float this.hp = 3 처럼 만들어 this.hp로 씁니다.
+좌표는 가운데가 (0, 0), 오른쪽이 +x, 위쪽이 +y. 960x540 화면은 x -480~480, y -270~270. 게임은 1초에 60틱입니다.
+
+# 오브젝트 파일의 모양
+import MikaEngine
+from project import Vars
+
+class Star : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("별", "star")
+        Vars this.vars = vars
+        this.place(100, -60, 40, 40)
+        this.setColor("#ffd43b")
+        this.tag = "item"
+        float this.worth = 1
+    }
+
+    function label() -> string {
+        return "\${this.text(this.worth)}"
+    }
+
+    function scripts() -> void {
+        this.onTouch("플레이어", function() -> void {
+            this.collect(this.worth)
+        })
+
+        this.onStart(function() -> void {
+            while (true) {
+                this.angle += 2
+                this.tick()
+            }
+        })
+    }
+
+    function collect(float amount) -> void {
+        this.vars.score += amount
+        this.playSound("coin")
+        this.destroy()
+    }
+}
+- super.init(이름, 모양). 이름은 장면 안에서 겹치지 않는 화면 이름(한글 가능)이고 파일 이름과 같게 합니다. 클래스 이름은 영문입니다.
+- 모양: rect circle triangle star heart jelly(주인공) monster(적) coin cloud spike flag brick, text(글자. 높이가 글자 크기), image(this.image = "파일.png")
+- init에서 더 쓸 수 있는 것: this.angle, this.setAlpha(0~100), this.physics = "none"|"body"(중력)|"mover"(벽에 막힘)|"solid"(벽), this.visible = false, this.fixed = true(카메라와 상관없이 화면에 고정. 점수판에 쓴다)
+- label()은 보이는 글입니다. 값이 바뀌면 저절로 바뀝니다. 없으면 생략합니다. 숫자는 this.text(값)으로 글자로 바꿉니다.
+
+# 이벤트 (scripts() 안에서 등록)
+`
+    for spec in cat.all {
+        if (!spec.hat || spec.method == "") { continue }
+        list<string> kinds = []
+        for p in spec.params { kinds.push(typeOfKind(p.kind)) }
+        kinds.push("function() -> void { ... }")
+        s += "- this.${spec.method}(${", ".join(kinds)}): ${spec.help}\n"
+    }
+    s += `
+# 할 수 있는 일
+`
+    for spec in cat.all {
+        if (spec.hat || spec.method == "") { continue }
+        list<string> kinds = []
+        for p in spec.params { kinds.push(typeOfKind(p.kind)) }
+        s += "- this.${spec.method}(${", ".join(kinds)}): ${spec.help}\n"
+    }
+    s += `
+속성(읽고 쓰기): this.x y w h angle dir vx vy. 읽기만: this.onGround, this.visible, this.scale(), this.mouseX(), this.mouseY(), this.mouseDown(), this.time()
+값을 주는 함수: this.touching(이름) key("left") pressed("space") distance(이름) angleTo(이름) count(이름) ray(각도, 길이) other(이름).x random(a, b) loadData("best", 0) abs round floor ceil sqrt pow sign min max clamp(v, a, b) lerp(a, b, t) sin(도) cos(도) text(숫자) number(글자)
+이름 자리에는 "오브젝트 이름", "#태그", "edge"(화면 끝), "mouse", "self"를 씁니다.
+키: left right up down space enter a~z 0~9. 소리: ${" ".join(blocks.soundNames())}
+
+# 규칙
+- 계속 도는 반복은 while (true) { ...; this.tick() } 처럼 한 바퀴마다 this.tick()을 부릅니다. this.tick(), this.wait(), this.glide()는 이벤트 코드와 거기서 부른 함수 안에서만 씁니다.
+- 숫자 변수는 float로 만듭니다. 위의 기능으로 되는 일은 위의 기능으로 씁니다. 그래야 사용자가 블록으로도 고칠 수 있습니다. 그 밖의 Mika 코드(클래스, 리스트, 사전, 도우미 함수)도 필요하면 자유롭게 씁니다.
+- Mika에는 기본 인자, 함수 오버로딩, 한글 변수 이름이 없습니다. 글과 숫자는 바로 더할 수 없으니 this.text()로 바꿉니다. return; 뒤에 코드가 이어지면 세미콜론을 붙입니다.
+- 주인공 조작은 onStart에서 this.usePlatformer(속도, 점프) (physics "body")나 this.useArrowKeys(속도)를 한 번 부르는 것이 좋습니다. 점프 15는 약 140 높이라서 발판 사이는 110 이하로 합니다.
+- 계속 나오는 것(총알, 적)은 원본을 this.visible = false로 두고 this.spawn("총알", x, y)로 만듭니다. 만들어진 것의 행동은 onClone에 쓰고, 화면을 벗어나면 this.destroy()를 부릅니다.
+- 이기는 조건과 지는 조건을 두고 this.endGame("글")로 끝냅니다. 화면 위 글자는 y 230 근처, 바닥은 y -240 근처가 좋습니다.
+`
+    return s
+}
+
+function userPrompt(Project p, Catalog cat, Scene scene, string picked, list<Turn> history, list<string> log, string ask) -> string {
+    string s = "# 지금 프로젝트의 파일\n"
+    store.Files f = store.filesOf(p, cat)
+    for path in f.paths {
+        if (path != "main.mika") { s += "<file path=\"${path}\">\n${f.text[path]}</file>\n" }
+    }
+    s += "\n지금 보고 있는 장면: ${scene.name}\n"
+    if (picked != "") {
+        s += "지금 고른 오브젝트: ${picked}\n"
+    }
+    if (log.len() > 0) {
+        s += "\n# 지금 있는 문제\n" + "\n".join(log) + "\n"
+    }
+    if (history.len() > 0) {
+        s += "\n# 지금까지 나눈 이야기\n"
+        for t in history[-8:] {
+            s += (t.who == "me" ? "사용자: " : "도우미: ") + t.text + "\n"
+        }
+    }
+    return s + "\n# 이번 부탁\n" + ask + "\n"
+}
+
+// ---- 답을 프로젝트에 반영 ----
+
+class Change {
+    function init() {
+        string this.reply = ""
+        Project this.p = null           // 바뀐 것이 없으면 null
+        string this.scene = ""
+        string this.object = ""         // 마지막으로 바꾼 오브젝트
+        list<string> this.problems = []
+    }
+}
+// 태그 안의 이름="값"
+function attr(string tag, string name) -> string {
+    int at = tag.indexOf(name + "=\"")
+    if (at < 0) { return "" }
+    string rest = tag[at + name.len() + 2:]
+    int end = rest.indexOf("\"")
+    return end < 0 ? "" : rest[0:end]
+}
+function sceneFor(Project p, string dir) -> Scene {
+    for s in p.scenes {
+        if (s.name == dir || store.safe(s.name) == dir) { return s }
+    }
+    Scene s = Scene(dir)
+    p.scenes.push(s)
+    return s
+}
+function fileOf(Obj o) -> string { return o.file != "" ? o.file : store.safe(o.name) + ".mika" }
+
+function applyAnswer(string answer, Project now, Catalog cat) -> Change {
+    Change c = Change()
+    int r0 = answer.indexOf("<reply>")
+    int r1 = answer.indexOf("</reply>")
+    if (r0 >= 0 && r1 > r0) { c.reply = answer[r0 + 7:r1].trim() }
+    dict<string:string> texts = {}
+    list<string> order = []
+    string rest = answer
+    while ("<file path=\"" in rest) {
+        rest = rest[rest.indexOf("<file path=\""):]
+        int close = rest.indexOf(">")
+        int end = rest.indexOf("</file>")
+        if (close < 0 || end < close) { return error("닫히지 않은 <file> 태그가 있어요") }
+        string path = attr(rest[0:close], "path").replace("\\", "/")
+        string text = rest[close + 1:end].replace("\r", "").trim() + "\n"
+        if (text.startsWith("\`\`\`")) { text = text[text.indexOf("\n") + 1:].replace("\`\`\`", "").trim() + "\n" }
+        list<string> parts = path.split("/")
+        bool fine = path == "project.mika" || path == "main.mika" || parts.len() == 3 && parts[0] == "scenes" && parts[2].endsWith(".mika") && store.safe(parts[1]) == parts[1] && parts[1] != ".."
+        if (!fine) {
+            c.problems.push("쓸 수 없는 경로예요: ${path}. project.mika 또는 scenes/장면/이름.mika 만 됩니다")
+        } else if (path != "main.mika") {
+            if (!(path in texts)) { order.push(path) }
+            texts[path] = text
+        }
+        rest = rest[end + 7:]
+    }
+    Project p = model.parseProject(model.dump(now)) else return
+    bool changed = order.len() > 0
+    if ("<replace/>" in answer) { p.scenes = [] }
+    if ("project.mika" in texts) {
+        Project next = Project(p.name)
+        var got = store.readProjectFile(next, texts["project.mika"], cat)
+        if (got is error) {
+            c.problems.push(got.message)
+        } else {
+            next.scenes = p.scenes
+            p = next
+        }
+    }
+    dict<string:string> types = model.varTypes(p, expr.Names())
+    for path in order {
+        list<string> parts = path.split("/")
+        if (parts.len() != 3 || parts[2] == "_scene.mika") { continue }
+        Scene s = sceneFor(p, parts[1])
+        Obj o = store.objFromText(texts[path], parts[2], types, cat)
+        if (o.broken != "") { c.problems.push("${path} ${o.brokenLine}번째 줄: ${o.broken}") }
+        if (parts[2] != store.safe(o.name) + ".mika") { o.file = parts[2] }
+        bool found = false
+        for i in (0..s.objects.len() - 1) {
+            if (fileOf(s.objects[i]) == parts[2] || s.objects[i].name == o.name) {
+                if (!found) {
+                    o.seat(s.objects[i])
+                    s.objects[i] = o
+                }
+                found = true
+            }
+        }
+        if (!found) { s.objects.push(o) }
+        c.scene = s.name
+        c.object = o.name
+    }
+    for tag in answer.split("<delete ")[1:] {
+        list<string> parts = attr("<delete " + tag.split(">")[0], "path").split("/")
+        if (parts.len() != 3) { continue }
+        Scene s = sceneFor(p, parts[1])
+        string name = parts[2]
+        s.objects = s.objects.filter(function(Obj o) -> bool { return fileOf(o) != name })
+        changed = true
+    }
+    for tag in answer.split("<background ")[1:] {
+        string head = tag.split(">")[0]
+        string color = attr(head, "color")
+        if (gfx.validColor(color)) {
+            sceneFor(p, attr(head, "scene")).background = color
+            changed = true
+        }
+    }
+    for path in order {
+        if (!path.endsWith("/_scene.mika")) { continue }
+        // 배경과 순서만 받아들인다. 빠진 오브젝트는 지우지 않고 뒤에 둔다
+        Scene s = sceneFor(p, path.split("/")[1])
+        store.Files f = store.filesOf(p, cat)
+        Scene want = Scene(s.name)
+        string dir = "scenes/${path.split("/")[1]}/"
+        store.readScene(want, dir, function(string q) -> string { return q == path ? texts[path] : f.text.get(q, "") }, types, cat)
+        s.background = want.background
+        list<Obj> sorted = []
+        for w in want.objects {
+            Obj o = s.find(w.name)
+            if (o != null) {
+                o.active = w.active
+                sorted.push(o)
+            }
+        }
+        for o in s.objects {
+            bool there = false
+            for q in sorted { there = there || q.name == o.name }
+            if (!there) { sorted.push(o) }
+        }
+        s.objects = sorted
+        model.tidyGroups(s)
+    }
+    if (p.scenes.len() == 0) { return error("장면이 하나도 없어요") }
+    if (changed) { c.p = p }
+    if (!changed && c.reply == "") { return error("답에 <reply>나 <file>이 없어요") }
+    return c
+}
+
+// 검사기를 통과한 뒤 창 없이 3초쯤 돌려 보고 나온 문제까지 모은다
+function inspect(Project p, Catalog cat, string scene) -> list<string> {
+    list<string> bad = model.check(p, cat)
+    if (bad.len() > 0 || model.needsBuild(p)) {
+        return bad
+    }
+    var w = runtime.Runner(p, ".", cat, sound.Sound(false))
+    w.start(scene)
+    for i in (1..180) {
+        w.tick()
+    }
+    w.stopAll()
+    return w.log
+}
+// 블록으로 나타낼 수 없는 코드가 있으면 진짜로 컴파일해 본다
+function compileCheck(Project p, Catalog cat) -> list<string> {
+    list<string> none = []
+    if (!model.needsBuild(p)) { return none }
+    string dir = files.work() + "/ai"
+    dict<string:string> disk = {}
+    store.save(dir, store.filesOf(p, cat), disk) else false
+    string problem = await parallel files.tryBuild(dir, "aibuild")
+    return problem == "" ? none : [problem.replace(".mika\\ai\\", "").replace(".mika/ai/", "")]
+}
+
+// 화면이 멈추지 않도록 async로 부른다
+function work(Job job, Catalog cat, Project now, string prompt, string dir) -> void {
+    string kind = job.by
+    string system = guide(cat)
+    string user = prompt
+    list<string> before = model.check(now, cat)
+    int tries = 0
+    while (!job.cancel) {
+        tries += 1
+        string raw = kind == "api" ? await parallel callApi(system, user, job.model, job.effort) : await parallel callClaude(system, user, dir, job.model, job.effort)
+        if (raw.startsWith("ERR\n")) {
+            job.problem = raw[4:]
+            break
+        }
+        string answer = raw[3:]
+        var got = applyAnswer(answer, now, cat)
+        list<string> bad = []
+        if (got is error) {
+            bad.push(got.message)
+        } else {
+            Change c = got
+            if (c.p == null) {
+                job.reply = c.reply
+                job.ok = true
+                break
+            }
+            bad = c.problems
+            for line in inspect(c.p, cat, c.scene) {
+                if (!(line in before) && bad.len() < 30) {
+                    bad.push(line)
+                }
+            }
+            if (bad.len() == 0) {
+                job.step = "실행해 보는 중"
+                bad = compileCheck(c.p, cat)
+            }
+            if (bad.len() == 0) {
+                job.reply = c.reply
+                job.result = c.p
+                job.scene = c.scene == "" ? job.scene : c.scene
+                job.object = c.object
+                job.ok = true
+                break
+            }
+        }
+        if (tries >= job.tries) {
+            job.problem = "AI가 만든 결과에 문제가 남아서 적용하지 않았어요: " + bad[0]
+            break
+        }
+        job.step = "문제 ${bad.len()}개를 고치는 중"
+        user = prompt + "\n# 방금 한 답\n" + answer + "\n\n# 이 답의 문제\n" + "\n".join(bad) + "\n문제를 모두 고친 전체 답을 같은 형식으로 다시 주세요.\n"
+    }
+    job.done = true
+}

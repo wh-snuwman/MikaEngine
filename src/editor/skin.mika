@@ -1,0 +1,126 @@
+// 블록의 겉모양. 이음매, 안쪽 자리, 머리까지 한 도형으로 그려서 테두리가 끊기지 않는다.
+// 비율은 엔트리 블록을 따랐다: 왼쪽 위의 V자 홈과 아래의 V자 돌기, 둥근 오른쪽 끝, ㄷ자로 감싸는 반복 블록.
+import graphics
+import core.gfx
+from core.gfx import Gfx, Color
+
+function ROW() -> float { return 30.0 }          // 보통 블록의 높이
+function HAT() -> float { return 32.0 }          // 머리 블록에서 다음 블록이 붙는 높이
+function ELSE() -> float { return 28.0 }         // "아니면" 줄
+function FOOT() -> float { return 14.0 }         // 감싸는 블록의 아래 팔
+function INSET() -> float { return 14.0 }        // 안쪽 블록이 들어가는 만큼
+function HATINSET() -> float { return 11.0 }
+function TIP() -> float { return 5.0 }           // 돌기가 튀어나오는 길이
+
+class Form {
+    function init(float w, float h) {
+        float this.w = w
+        float this.h = h                // 첫 줄 높이
+        bool this.hat = false
+        bool this.joins = true          // 위아래로 이어지는 블록
+        int this.bodies = 0
+        float this.midY = 0.0           // "아니면" 줄
+        float this.footY = 0.0          // 아래 팔
+    }
+}
+
+class Skin {
+    function init(Gfx g) {
+        Gfx this.g = g
+        dict<string:Color> this.shades = {}
+        string vs = `#version 330 core
+layout(location = 0) in vec2 a_position;
+layout(location = 1) in vec2 a_texcoord;
+uniform vec2 u_resolution;
+uniform vec4 u_box;
+out vec2 v_p;
+void main() {
+    vec2 p = (a_texcoord - 0.5) * 2.0 * (u_box.zw + 2.0);
+    v_p = p + u_box.zw;
+    vec2 clip = (u_box.xy + p) / u_resolution * 2.0 - 1.0;
+    gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
+}
+`
+        // u_a = (첫 줄 폭, 첫 줄 높이, 머리, 이어짐)  u_b = (아니면 y, 아니면 높이, 안쪽 수, 아래 팔 y)  u_c = (아래 팔 높이, 배율, 테두리 두께)
+        string fs = `#version 330 core
+in vec2 v_p;
+uniform vec4 u_fill;
+uniform vec4 u_line;
+uniform vec4 u_a;
+uniform vec4 u_b;
+uniform vec4 u_c;
+out vec4 o;
+float k;
+float box(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
+float arm(vec2 p, float x, float y, float w, float h) {
+    vec2 c = vec2(w, h) * 0.5;
+    vec2 q = p - vec2(x, y) - c;
+    return box(q, c, q.x > 0.0 ? min(h * 0.5, 15.0 * k) : 4.0 * k);
+}
+// 아래로 뾰족한 V. y는 이음매의 높이이고 위로도 조금 뻗어서 몸통과 겹친다
+float vee(vec2 p, float x, float y) {
+    vec2 q = vec2(abs(p.x - x), p.y - y);
+    float side = (q.x * 5.0 + (q.y - 5.0 * k) * 6.0) / 7.81;
+    return max(side, -q.y - 7.0 * k);
+}
+void main() {
+    k = u_c.y;
+    vec2 p = v_p;
+    float in1 = 28.0 * k;
+    float d;
+    float bottom = u_a.y;
+    float nx = 14.0 * k;
+    if (u_a.z > 0.5) {
+        d = min(length(p - 18.0 * k) - 17.5 * k, arm(p, 14.0 * k, 3.0 * k, u_a.x - 14.0 * k, 29.0 * k));
+        bottom = 32.0 * k;
+        nx = 25.0 * k;
+    } else {
+        d = arm(p, 0.0, 0.0, u_a.x, u_a.y);
+    }
+    if (u_b.z > 0.5) {
+        bottom = u_b.w + u_c.x;
+        d = min(d, box(p - vec2(7.0 * k, bottom * 0.5), vec2(7.0 * k, bottom * 0.5), 4.0 * k));
+        d = min(d, vee(p, in1, u_a.y));
+        if (u_b.z > 1.5) {
+            d = min(d, max(arm(p, 0.0, u_b.x, u_a.x, u_b.y), -vee(p, in1, u_b.x)));
+            d = min(d, vee(p, in1, u_b.x + u_b.y));
+        }
+        d = min(d, max(arm(p, 0.0, u_b.w, u_a.x, u_c.x), -vee(p, in1, u_b.w)));
+    }
+    if (u_a.w > 0.5) {
+        if (u_a.z < 0.5) { d = max(d, -vee(p, nx, 0.0)); }
+        d = min(d, vee(p, nx, bottom));
+    }
+    float a = clamp(0.5 - d, 0.0, 1.0);
+    float inner = clamp(0.5 - d - u_c.z, 0.0, 1.0);
+    vec4 c = mix(u_line, u_fill, inner);
+    o = vec4(c.rgb, c.a * a);
+}
+`
+        int this.shader = graphics.loadShader(vs, fs)
+        if (this.shader < 0) { print("블록 셰이더 오류:", graphics.shaderError()) }
+    }
+    // 밝거나 어두운 같은 계열 색. k > 0 이면 흰색 쪽으로, 아니면 검은색 쪽으로
+    function shade(string hex, float k) -> Color {
+        string key = "${hex}${k}"
+        if (key in this.shades) { return this.shades[key] }
+        Color c = this.g.color(hex)
+        float to = k > 0.0 ? 1.0 : 0.0
+        float m = fabs(k)
+        Color out = Color(c.r + (to - c.r) * m, c.g + (to - c.g) * m, c.b + (to - c.b) * m, c.a)
+        this.shades[key] = out
+        return out
+    }
+    function draw(Form f, float x, float y, Color fill, Color line, float width, float alpha) -> void {
+        float s = this.g.scale
+        float h = (f.bodies > 0 ? f.footY + FOOT() : (f.hat ? 36.0 : f.h)) + TIP()
+        int id = this.shader
+        graphics.setUniform4f(id, "u_box", (x + f.w / 2.0) * s, (y + h / 2.0) * s, f.w * s / 2.0, h * s / 2.0)
+        graphics.setUniform4f(id, "u_a", f.w * s, f.h * s, f.hat ? 1.0 : 0.0, f.joins ? 1.0 : 0.0)
+        graphics.setUniform4f(id, "u_b", f.midY * s, ELSE() * s, float(f.bodies), f.footY * s)
+        graphics.setUniform4f(id, "u_c", FOOT() * s, s, width * s, 0.0)
+        graphics.setUniform4f(id, "u_fill", fill.r, fill.g, fill.b, fill.a * alpha)
+        graphics.setUniform4f(id, "u_line", line.r, line.g, line.b, line.a * alpha)
+        graphics.drawRectWithShader(id, 0.0, 0.0, 1.0, 1.0)
+    }
+}

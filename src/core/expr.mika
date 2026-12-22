@@ -1,0 +1,596 @@
+// 블록 칸에 쓰는 식. 짧은 표기(score + 1)와 Mika 코드(this.vars.score + 1)를 같은 나무(Expr)로 읽고,
+// 다시 어느 쪽으로든 쓴다. 계산은 runtime.mika가 한다.
+
+class Expr {
+    function init(string kind, string name) {
+        // num str bool / var(지역 또는 게임 변수) global field prop / call get / index list / bin neg not
+        string this.kind = kind
+        string this.name = name
+        float this.num = 0.0
+        list<Expr> this.kids = []
+    }
+}
+
+// 글자 틀: "점수: ${score}" 를 조각으로 나눈 것
+class Piece {
+    function init(string text, Expr expr) {
+        string this.text = text
+        Expr this.expr = expr
+    }
+}
+
+class Fn {
+    function init(string name, string args, string ret, string help) {
+        string this.name = name
+        list<string> this.args = args.split()     // num str near
+        string this.ret = ret                                         // num str bool
+        string this.help = help
+    }
+}
+
+class Names {
+    function init() {
+        // 오브젝트의 기본 속성 -> 종류
+        dict<string:string> this.props = {
+            "x": "num", "y": "num", "w": "num", "h": "num", "angle": "num", "dir": "num",
+            "vx": "num", "vy": "num", "onGround": "bool", "visible": "bool"
+        }
+        // 괄호 없이 쓰는 값. 코드에서는 this.mouseX() 처럼 부른다
+        dict<string:string> this.values = {
+            "mouseX": "num", "mouseY": "num", "mouseDown": "bool", "time": "num", "scale": "num"
+        }
+        // 예전 이름
+        dict<string:string> this.old = {
+            "가로위치": "x", "세로위치": "y", "너비": "w", "width": "w", "높이": "h", "height": "h", "각도": "angle",
+            "이동방향": "dir", "가로속도": "vx", "세로속도": "vy", "바닥에닿음": "onGround", "on_ground": "onGround",
+            "마우스x": "mouseX", "mouse_x": "mouseX", "마우스y": "mouseY", "mouse_y": "mouseY",
+            "마우스눌림": "mouseDown", "mouse_down": "mouseDown", "타이머": "time", "timer": "time", "참": "true", "거짓": "false",
+            "닿음": "touching", "키": "key", "무작위": "random", "거리": "distance", "속성": "get", "개수": "count",
+            "절댓값": "abs", "반올림": "round", "내림": "floor", "제곱근": "sqrt", "작은값": "min", "큰값": "max", "사인": "sin", "코사인": "cos"
+        }
+        dict<string:Fn> this.calls = {}
+        for f in [
+            Fn("touching", "near", "bool", "그 오브젝트(#태그, edge, mouse)에 닿아 있는지"),
+            Fn("key", "str", "bool", "키를 누르고 있는지"), Fn("pressed", "str", "bool", "키를 막 눌렀는지"),
+            Fn("distance", "near", "num", "가장 가까운 그 오브젝트까지의 거리"), Fn("angleTo", "near", "num", "그쪽을 보는 각도"),
+            Fn("count", "near", "num", "화면에 있는 개수"), Fn("ray", "num num", "num", "ray(각도, 길이): 그 방향의 벽까지 거리"),
+            Fn("random", "num num", "num", "둘 다 정수면 정수"), Fn("abs", "num", "num", "절댓값"), Fn("round", "num", "num", "반올림"),
+            Fn("floor", "num", "num", "내림"), Fn("ceil", "num", "num", "올림"), Fn("sqrt", "num", "num", "제곱근"),
+            Fn("pow", "num num", "num", "거듭제곱"), Fn("sign", "num", "num", "-1, 0, 1"), Fn("min", "num num", "num", "작은 값"),
+            Fn("max", "num num", "num", "큰 값"), Fn("clamp", "num num num", "num", "clamp(값, 최소, 최대)"),
+            Fn("lerp", "num num num", "num", "lerp(a, b, 0~1)"), Fn("sin", "num", "num", "도 단위"), Fn("cos", "num", "num", "도 단위"),
+            Fn("text", "num", "str", "숫자를 글자로"), Fn("number", "str", "num", "글자를 숫자로"),
+            Fn("loadData", "str num", "num", "loadData(이름, 없을 때 값): 저장해 둔 값")
+        ] {
+            this.calls[f.name] = f
+        }
+    }
+    function reserved(string name) -> bool {
+        return name in this.props || name in this.values || name in this.calls || name in ["true", "false", "this", "vars", "in", "is", "as", "other", "len",
+            "if", "else", "while", "for", "import", "from", "extern", "break", "continue", "try", "error", "default", "throw", "async", "await", "parallel",
+            "class", "function", "return", "var", "int", "float", "string", "bool", "list", "dict", "any", "null", "void", "super", "init", "print",
+            "name", "world", "physics", "tag", "image", "shape", "fixed", "alpha"]
+    }
+}
+
+class Reader {
+    function init(string text, Names names) {
+        list<string> this.kinds = []
+        list<string> this.toks = []
+        int this.pos = 0
+        Names this.names = names
+        string this.src = text
+        int this.depth = 0
+    }
+    function peek() -> string { return this.pos < this.toks.len() ? this.toks[this.pos] : "" }
+    function kind() -> string { return this.pos < this.kinds.len() ? this.kinds[this.pos] : "end" }
+    function isOp(string op) -> bool { return this.kind() == "op" && this.peek() == op }
+    function next(string op) -> bool {
+        if (this.isOp(op)) {
+            this.pos += 1
+            return true
+        }
+        return false
+    }
+    function add(string kind, string tok) -> void {
+        this.kinds.push(kind)
+        this.toks.push(tok)
+    }
+}
+
+function isDigit(string c) -> bool { return c >= "0" && c <= "9" && c.len() == 1 }
+function isNameChar(string c) -> bool {
+    return c >= "a" && c <= "z" || c >= "A" && c <= "Z" || isDigit(c) || c == "_" || c > "~"
+}
+// 영문 이름인지 (Mika 코드의 변수 이름으로 쓸 수 있는지)
+function isIdent(string s) -> bool {
+    if (s == "" || isDigit(s[0])) { return false }
+    for i in (0..s.len() - 1) {
+        if (!isNameChar(s[i]) || s[i] > "~") { return false }
+    }
+    return true
+}
+
+function tokenize(Reader r) -> bool {
+    string s = r.src
+    int n = s.len()
+    int i = 0
+    while (i < n) {
+        string c = s[i]
+        if (c == " " || c == "\t" || c == "\n" || c == "\r") {
+            i += 1
+        } else if (isDigit(c) || c == "." && i + 1 < n && isDigit(s[i + 1])) {
+            int j = i
+            while (j < n && (isDigit(s[j]) || s[j] == "." && s[j:j + 2] != "..")) {
+                j += 1
+            }
+            r.add("num", s[i:j])
+            i = j
+        } else if (c == "\"" || c == "'") {
+            int j = i + 1
+            string text = ""
+            while (j < n && s[j] != c) {
+                if (s[j] == "\\" && j + 1 < n) {
+                    j += 1
+                    text += s[j] == "n" ? "\n" : (s[j] == "t" ? "\t" : s[j])
+                } else if (c == "\"" && s[j] == "$" && j + 1 < n && s[j + 1] == "{") {
+                    return error("식 안의 글자에는 값을 끼울 수 없어요. + 로 이어 주세요")
+                } else {
+                    text += s[j]
+                }
+                j += 1
+            }
+            if (j >= n) {
+                return error("따옴표가 닫히지 않았어요")
+            }
+            r.add("str", text)
+            i = j + 1
+        } else if (isNameChar(c)) {
+            int j = i
+            while (j < n && isNameChar(s[j])) {
+                j += 1
+            }
+            r.add("name", s[i:j])
+            i = j
+        } else {
+            string two = s[i:i + 2]
+            if (two in ["==", "!=", "<=", ">=", "&&", "||"]) {
+                r.add("op", two)
+                i += 2
+            } else if ("+-*/%<>()!,[].".indexOf(c) >= 0) {
+                r.add("op", c)
+                i += 1
+            } else if (c == "=") {
+                return error("같은지 비교할 때는 == 를 써요")
+            } else {
+                return error("쓸 수 없는 글자예요: " + c)
+            }
+        }
+    }
+    return true
+}
+
+function level(string op) -> int {
+    if (op == "||") { return 1 }
+    if (op == "&&") { return 2 }
+    if (op in ["==", "!=", "<", ">", "<=", ">=", "in"]) { return 3 }
+    if (op == "+" || op == "-") { return 4 }
+    if (op == "*" || op == "/" || op == "%") { return 5 }
+    return 0
+}
+
+function readArgs(Reader r) -> list<Expr> {
+    list<Expr> out = []
+    while (!r.isOp(")")) {
+        Expr arg = readLevel(r, 1) else return
+        out.push(arg)
+        if (!r.next(",") && !r.isOp(")")) {
+            return error("괄호가 닫히지 않았어요")
+        }
+    }
+    r.pos += 1
+    return out
+}
+function callNamed(string name, list<Expr> kids, Names names) -> Expr {
+    if (name == "other" || name == "get") {
+        return error("other(\"이름\").x 처럼 써요")
+    }
+    // 코드 변환기가 붙인 변환은 뗀다. int()는 목록 번호에서만 뗄 수 있다
+    if (name == "float" && kids.len() == 1 && kids[0].kind != "str") { return kids[0] }
+    if (name == "string" && kids.len() == 1) { return kids[0] }
+    if (name == "len" || name == "int") {
+        if (kids.len() != 1) { return error("len에는 값이 1개 필요해요") }
+    } else {
+        if (!(name in names.calls)) { return error("모르는 함수예요: " + name) }
+        int want = names.calls[name].args.len()
+        if (kids.len() != want) { return error("${name}에는 값이 ${want}개 필요해요") }
+    }
+    Expr call = Expr("call", name)
+    call.kids = kids
+    return call
+}
+
+function readName(Reader r, string word) -> Expr {
+    string tok = word in r.names.old ? r.names.old[word] : word
+    if (tok == "true" || tok == "false") { return Expr("bool", tok) }
+    bool own = false
+    if (tok == "this") {
+        if (!r.next(".")) { return error("this 뒤에는 .이름이 와야 해요") }
+        tok = r.peek()
+        if (r.kind() != "name") { return error("this 뒤에는 .이름이 와야 해요") }
+        r.pos += 1
+        own = true
+    }
+    if (tok == "vars" && r.next(".")) {
+        string name = r.peek()
+        if (r.kind() != "name") { return error("vars 뒤에는 .이름이 와야 해요") }
+        r.pos += 1
+        return Expr("global", name)
+    }
+    if (r.next("(")) {
+        list<Expr> kids = readArgs(r) else return
+        if (tok in r.names.values && kids.len() == 0) { return Expr("prop", tok) }
+        if (tok == "get" && kids.len() == 2 && kids[1].kind == "str") {
+            string key = kids[1].name in r.names.old ? r.names.old[kids[1].name] : kids[1].name
+            Expr g = Expr("get", key)
+            g.kids.push(kids[0])
+            return g
+        }
+        if (tok == "other") {
+            if (kids.len() != 1 || !r.next(".") || r.kind() != "name") { return error("other(\"이름\").x 처럼 써요") }
+            Expr g = Expr("get", r.peek())
+            r.pos += 1
+            if (!(g.name in r.names.props)) { return error("다른 오브젝트에서는 x y w h vx vy angle dir onGround visible 만 읽을 수 있어요") }
+            g.kids = kids
+            return g
+        }
+        return callNamed(tok, kids, r.names)
+    }
+    if (tok in r.names.props || !own && tok in r.names.values) { return Expr("prop", tok) }
+    return Expr(own ? "field" : "var", tok)
+}
+
+function readPrimary(Reader r) -> Expr {
+    string kind = r.kind()
+    string tok = r.peek()
+    r.pos += 1
+    if (kind == "num") {
+        Expr e = Expr("num", tok)
+        e.num = float(tok) else return
+        return e
+    }
+    if (kind == "str") {
+        return Expr("str", tok)
+    }
+    if (kind == "name") {
+        return readName(r, tok)
+    }
+    if (kind == "op" && tok == "(") {
+        Expr inner = readLevel(r, 1) else return
+        if (!r.next(")")) {
+            return error("괄호가 닫히지 않았어요")
+        }
+        return inner
+    }
+    if (kind == "op" && tok == "[") {
+        Expr e = Expr("list", "")
+        while (!r.isOp("]")) {
+            Expr item = readLevel(r, 1) else return
+            e.kids.push(item)
+            if (!r.next(",") && !r.isOp("]")) { return error("대괄호가 닫히지 않았어요") }
+        }
+        r.pos += 1
+        return e
+    }
+    if (kind == "op" && (tok == "-" || tok == "!")) {
+        Expr e = Expr(tok == "-" ? "neg" : "not", tok)
+        Expr inner = readNested(r) else return
+        e.kids.push(inner)
+        return e
+    }
+    return error(kind == "end" ? "식이 끝나지 않았어요" : "여기에 올 수 없어요: " + tok)
+}
+
+function readNested(Reader r) -> Expr {
+    r.depth += 1
+    if (r.depth > 100) {
+        return error("식이 너무 복잡해요")
+    }
+    Expr e = readPrimary(r) else return
+    while (r.isOp("[") || r.isOp(".")) {
+        if (r.next("[")) {
+            Expr at = Expr("index", "")
+            Expr i = readLevel(r, 1) else return
+            if (!r.next("]")) { return error("대괄호가 닫히지 않았어요") }
+            // 코드의 xs[int(i)] 에서 int()는 떼고 읽는다
+            at.kids = [e, i.kind == "call" && i.name == "int" ? i.kids[0] : i]
+            e = at
+        } else {
+            r.pos += 1
+            string name = r.peek()
+            r.pos += 1
+            if (name != "len" || !r.next("(") || !r.next(")")) { return error("여기에 올 수 없어요: ." + name) }
+            Expr call = Expr("call", "len")
+            call.kids.push(e)
+            e = call
+        }
+    }
+    r.depth -= 1
+    return e
+}
+
+function opAt(Reader r) -> string {
+    return r.kind() == "op" || r.kind() == "name" && r.peek() == "in" ? r.peek() : ""
+}
+function readLevel(Reader r, int least) -> Expr {
+    Expr left = readNested(r) else return
+    while (opAt(r) != "" && level(opAt(r)) >= least) {
+        string op = r.peek()
+        r.pos += 1
+        Expr right = readLevel(r, level(op) + 1) else return
+        Expr both = Expr("bin", op)
+        both.kids.push(left)
+        both.kids.push(right)
+        left = both
+    }
+    return left
+}
+
+function parse(string text, Names names) -> Expr {
+    Reader r = Reader(text, names)
+    tokenize(r) else return
+    if (r.toks.len() == 0) {
+        return error("비어 있어요")
+    }
+    Expr e = readLevel(r, 1) else return
+    if (r.pos < r.toks.len()) {
+        return error("여기에 올 수 없어요: " + r.peek())
+    }
+    if (hasInt(e)) { return error("모르는 함수예요: int (floor를 쓰세요)") }
+    return e
+}
+function hasInt(Expr e) -> bool {
+    if (e.kind == "call" && e.name == "int") { return true }
+    for k in e.kids {
+        if (hasInt(k)) { return true }
+    }
+    return false
+}
+// 쉼표로 나눈 식들
+function parseList(string text, Names names) -> list<Expr> {
+    if (text.trim() == "") {
+        list<Expr> none = []
+        return none
+    }
+    Expr e = parse("[" + text + "]", names) else return
+    return e.kids
+}
+
+function parseText(string text, Names names) -> list<Piece> {
+    list<Piece> out = []
+    string rest = text
+    while (true) {
+        int open = rest.indexOf("$" + "{")
+        if (open < 0) {
+            break
+        }
+        int close = rest[open:].indexOf("}")
+        if (close < 0) {
+            return error("$" + "{ 가 닫히지 않았어요")
+        }
+        if (open > 0) {
+            out.push(Piece(rest[0:open], null))
+        }
+        Expr e = parse(rest[open + 2:open + close], names) else return
+        out.push(Piece("", e))
+        rest = rest[open + close + 1:]
+    }
+    if (rest != "") {
+        out.push(Piece(rest, null))
+    }
+    return out
+}
+
+// ---- 짧은 표기로 쓰기 ----
+
+function quote(string s, string q) -> string {
+    return q + s.replace("\\", "\\\\").replace(q, "\\" + q).replace("\n", "\\n").replace("\t", "\\t") + q
+}
+function short(Expr e, list<string> locals) -> string { return shortAt(e, 0, locals) }
+function shortAt(Expr e, int outer, list<string> locals) -> string {
+    string k = e.kind
+    if (k == "num") {
+        // 코드에서 나눗셈 때문에 붙인 .0은 뗀다
+        return e.name.endsWith(".0") ? e.name[0:e.name.len() - 2] : e.name
+    }
+    if (k == "str") { return quote(e.name, "\"") }
+    if (k == "global") { return e.name in locals ? "vars." + e.name : e.name }
+    if (k == "field") { return "this." + e.name }
+    if (k == "get") { return "other(${shortAt(e.kids[0], 0, locals)}).${e.name}" }
+    if (k == "neg" || k == "not") { return e.name + shortAt(e.kids[0], 6, locals) }
+    if (k == "index") { return "${shortAt(e.kids[0], 7, locals)}[${shortAt(e.kids[1], 0, locals)}]" }
+    if (k == "call" || k == "list") {
+        list<string> parts = []
+        for kid in e.kids { parts.push(shortAt(kid, 0, locals)) }
+        return k == "call" ? "${e.name}(${", ".join(parts)})" : "[${", ".join(parts)}]"
+    }
+    if (k == "bin") {
+        int l = level(e.name)
+        string s = "${shortAt(e.kids[0], l, locals)} ${e.name} ${shortAt(e.kids[1], l + 1, locals)}"
+        return l < outer ? "(" + s + ")" : s
+    }
+    return e.name
+}
+function shortText(list<Piece> pieces, list<string> locals) -> string {
+    string out = ""
+    for p in pieces { out += p.expr == null ? p.text : "$" + "{" + short(p.expr, locals) + "}" }
+    return out
+}
+
+// 식 안에 나오는 변수 이름을 모은다
+function collectVars(Expr e, list<string> out) -> void {
+    if (e == null) {
+        return
+    }
+    if ((e.kind == "var" || e.kind == "global") && !(e.name in out)) {
+        out.push(e.name)
+    }
+    for k in e.kids {
+        collectVars(k, out)
+    }
+}
+// 식 나무에서 이름 바꾸기 (오브젝트 이름은 글자, 변수는 var/global)
+function renameExpr(Expr e, string from_, string to, bool variable) -> void {
+    if (variable && (e.kind == "var" || e.kind == "global") || !variable && e.kind == "str") {
+        if (e.name == from_) { e.name = to }
+    }
+    for k in e.kids { renameExpr(k, from_, to, variable) }
+}
+
+// ---- 종류와 Mika 코드 ----
+
+// 이름마다의 종류: int num str bool list strs, 모르면 ?
+class Scope {
+    function init(Names names, dict<string:string> globals, dict<string:string> fields) {
+        Names this.names = names
+        dict<string:string> this.globals = globals
+        dict<string:string> this.fields = fields
+        list<string> this.locals = []
+        list<string> this.types = []
+        bool this.loose = false         // 직접 쓴 코드가 있어서 모르는 이름을 봐준다
+    }
+    function push(string name, string type) -> void {
+        this.locals.push(name)
+        this.types.push(type)
+    }
+    function drop(int size) -> void {
+        while (this.locals.len() > size) {
+            this.locals.pop()
+            this.types.pop()
+        }
+    }
+    function local(string name) -> string {
+        int i = this.locals.len() - 1
+        while (i >= 0) {
+            if (this.locals[i] == name) { return this.types[i] }
+            i -= 1
+        }
+        return ""
+    }
+    // var: 지역 변수를 먼저 찾고 없으면 게임 변수
+    function typeOfVar(string name) -> string {
+        string t = this.local(name)
+        return t != "" ? t : this.globals.get(name, "?")
+    }
+}
+
+function typeOf(Expr e, Scope s) -> string {
+    string k = e.kind
+    if (k == "num") { return e.name.indexOf(".") >= 0 ? "num" : "int" }
+    if (k == "str" || k == "bool") { return k }
+    if (k == "var") { return s.typeOfVar(e.name) }
+    if (k == "global") { return s.globals.get(e.name, "?") }
+    if (k == "field") { return s.fields.get(e.name, "?") }
+    if (k == "prop") { return e.name in s.names.props ? s.names.props[e.name] : s.names.values.get(e.name, "?") }
+    if (k == "get") { return s.names.props.get(e.name, "?") }
+    if (k == "call") {
+        if (e.name == "len") { return "int" }
+        return e.name in s.names.calls ? s.names.calls[e.name].ret : "?"
+    }
+    if (k == "list") { return e.kids.len() > 0 && typeOf(e.kids[0], s) == "str" ? "strs" : "list" }
+    if (k == "index") {
+        string t = typeOf(e.kids[0], s)
+        return t == "list" ? "num" : (t == "strs" || t == "str" ? "str" : "?")
+    }
+    if (k == "not") { return "bool" }
+    if (k == "neg") { return typeOf(e.kids[0], s) }
+    if (level(e.name) <= 3) { return "bool" }
+    string a = typeOf(e.kids[0], s)
+    string b = typeOf(e.kids[1], s)
+    if (e.name == "+" && (a == "str" || b == "str")) { return "str" }
+    if (a == "?" || b == "?") { return "?" }
+    return a == "int" && b == "int" && e.name != "/" ? "int" : "num"
+}
+
+function isNum(string t) -> bool { return t == "int" || t == "num" || t == "?" }
+
+// Mika 문자열 리터럴. 글자 그대로의 ${ 는 끼워 넣기가 되지 않게 막는다
+function literal(string s) -> string {
+    return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\t", "\\t").replace("$" + "{", "\\$" + "{") + "\""
+}
+
+function code(Expr e, Scope s) -> string { return codeAt(e, 0, s) }
+function codeAt(Expr e, int outer, Scope s) -> string {
+    string k = e.kind
+    if (k == "num") { return e.name.startsWith(".") ? "0" + e.name : (e.name.endsWith(".") ? e.name + "0" : e.name) }
+    if (k == "str") { return literal(e.name) }
+    if (k == "bool") { return e.name }
+    if (k == "var") { return s.local(e.name) == "" && e.name in s.globals ? "this.vars." + e.name : e.name }
+    if (k == "global") { return "this.vars." + e.name }
+    if (k == "field") { return "this." + e.name }
+    if (k == "prop") { return "this." + e.name + (e.name in s.names.values ? "()" : "") }
+    if (k == "get") { return "this.other(${codeAt(e.kids[0], 0, s)}).${e.name}" }
+    if (k == "neg") { return "-" + codeAt(e.kids[0], 6, s) }
+    if (k == "not") { return "!" + boolCode(e.kids[0], 6, s) }
+    if (k == "index") { return "${codeAt(e.kids[0], 7, s)}[${indexCode(e.kids[1], s)}]" }
+    if (k == "list") {
+        list<string> parts = []
+        for kid in e.kids { parts.push(codeAt(kid, 0, s)) }
+        return "[${", ".join(parts)}]"
+    }
+    if (k == "call") {
+        if (e.name == "len") { return codeAt(e.kids[0], 7, s) + ".len()" }
+        list<string> parts = []
+        for kid in e.kids { parts.push(codeAt(kid, 0, s)) }
+        return "this.${e.name}(${", ".join(parts)})"
+    }
+    int l = level(e.name)
+    string out = ""
+    if (l <= 2) {
+        out = "${boolCode(e.kids[0], l, s)} ${e.name} ${boolCode(e.kids[1], l + 1, s)}"
+    } else {
+        string a = typeOf(e.kids[0], s)
+        string b = typeOf(e.kids[1], s)
+        string left = codeAt(e.kids[0], l, s)
+        string right = codeAt(e.kids[1], l + 1, s)
+        if (e.name == "+" && a == "str" && b != "str" && b != "?") { right = textCode(e.kids[1], s) }
+        if (e.name == "+" && b == "str" && a != "str" && a != "?") { left = textCode(e.kids[0], s) }
+        // Mika는 정수끼리 나누면 나머지를 버린다
+        if (e.name == "/" && a == "int" && b == "int") {
+            if (e.kids[1].kind == "num") { right += ".0" } else { left = "float(${codeAt(e.kids[0], 0, s)})" }
+        }
+        out = "${left} ${e.name} ${right}"
+    }
+    return l < outer ? "(" + out + ")" : out
+}
+function boolCode(Expr e, int outer, Scope s) -> string {
+    string t = typeOf(e, s)
+    if (t == "int" || t == "num") {
+        string c = "${codeAt(e, 4, s)} != 0"
+        return outer > 3 ? "(" + c + ")" : c
+    }
+    if (t == "str") { return outer > 3 ? "(${codeAt(e, 4, s)} != \"\")" : "${codeAt(e, 4, s)} != \"\"" }
+    return codeAt(e, outer, s)
+}
+function indexCode(Expr e, Scope s) -> string {
+    return typeOf(e, s) == "int" ? codeAt(e, 0, s) : "int(${codeAt(e, 0, s)})"
+}
+function textCode(Expr e, Scope s) -> string {
+    string t = typeOf(e, s)
+    if (t == "int" || t == "num") { return "this.text(${codeAt(e, 0, s)})" }
+    if (t == "str" || t == "?") { return codeAt(e, 0, s) }
+    return "string(${codeAt(e, 0, s)})"
+}
+// 글자 틀을 Mika 문자열로:  점수 ${score}  ->  "점수 ${this.text(this.vars.score)}"
+function templateCode(list<Piece> pieces, Scope s) -> string {
+    string out = ""
+    for p in pieces {
+        if (p.expr == null) {
+            string lit = literal(p.text)
+            out += lit[1:lit.len() - 1]
+        } else {
+            out += "$" + "{" + textCode(p.expr, s) + "}"
+        }
+    }
+    return "\"" + out + "\""
+}

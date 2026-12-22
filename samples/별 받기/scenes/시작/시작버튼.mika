@@ -1,0 +1,26 @@
+import MikaEngine
+from project import Vars
+
+class StartButton : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("시작버튼", "rect")
+        Vars this.vars = vars
+        this.place(0, -60, 220, 72)
+        this.setColor("#17a673")
+    }
+
+    function label() -> string {
+        return "시작"
+    }
+
+    function scripts() -> void {
+        this.onClick(function() -> void {
+            this.playSound("click")
+            this.goToScene("게임")
+        })
+
+        this.onKey("space", function() -> void {
+            this.goToScene("게임")
+        })
+    }
+}

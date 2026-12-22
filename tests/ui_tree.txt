@@ -1,0 +1,138 @@
+# 오브젝트 그룹, 숨김, 비활성, 잠금과 블록 묶음 끌기. 예제 "점프 게임"에서 시작한다
+wait 10
+shot 30_start
+expect front 점수판,플레이어,깃발,몬스터,별5
+# 여럿 고르고 그룹으로 묶기
+tap object:별5
+ctap object:별4
+ctap object:별3
+wait 2
+expect chosen 별5,별4,별3
+ctrl 71
+expect popup regroup
+ctrl 65
+type 별 묶음
+key 257
+wait 3
+expect groups 별 묶음
+expect group 별 묶음
+expect objects 17
+# 끌어서 그룹에 넣기, 꺼내기
+move object:별2 group:별_묶음
+wait 3
+expect picked 별2
+expect group 별 묶음
+expect chosen 별2
+rtap object:별2
+tap menu:그룹에서 꺼내기
+wait 2
+expect group
+# 그룹 전체를 숨기고, 비활성으로, 잠그기
+tap object:별4
+tap eye:별 묶음
+wait 2
+expect seat 활성,숨김,풀림
+expect drawn 14
+tap lock:별 묶음
+tap active:별 묶음
+wait 2
+expect seat 비활성,숨김,잠금
+shot 31_group
+tap fold:별 묶음
+wait 2
+shot 32_folded
+tap fold:별 묶음
+wait 90
+expect saved yes
+# 비활성 오브젝트는 게임에 나오지 않는다. 숨김은 편집 화면에서만이다
+play
+wait 5
+expect actors 14
+stop
+wait 3
+tap active:별 묶음
+wait 2
+play
+wait 5
+expect actors 17
+stop
+wait 3
+ctrl 90
+wait 3
+expect seat 비활성,숨김,잠금
+expect groups 별 묶음
+# 코드를 고쳐도 자리가 그대로다
+code 7 this.vars.score = 0
+wait 25
+expect groups 별 묶음
+ctrl 90
+wait 5
+# 그룹째 옮기기
+move group:별_묶음 object:점수판
+wait 3
+expect front 점수판,별5,별4,별3,플레이어
+move object:플레이어 object:점수판
+wait 3
+expect picked 플레이어
+expect group
+wait 90
+expect saved yes
+rtap group:별 묶음
+tap menu:그룹 풀기
+wait 2
+expect groups
+expect objects 17
+# 블록은 아래에 붙은 것까지 함께 끌린다
+pick 별
+wait 3
+expect blocks on_touch(add_var[score,1]sound[coin]particles[#ffd43b,16]delete[])
+carry block:sound cat:이벤트
+wait 2
+expect carried 3
+shot 33_trash
+drop
+wait 2
+expect blocks on_touch(add_var[score,1])
+ctrl 90
+wait 3
+pick 몬스터
+wait 3
+carry block:particles in:repeat
+wait 3
+shot 34_drag
+drop
+wait 3
+expect blocks on_start(forever[])on_message()
+expect inner repeat,particles,delete,move_x,repeat,move_x,on_message
+expect synced yes
+ctrl 90
+wait 3
+expect inner repeat,move_x,repeat,move_x,on_message,particles,delete
+wait 90
+expect saved yes
+pick 플레이어
+tap 블록
+tap cat:제어
+wait 5
+shot 35_blocks
+tap cat:동작
+wait 5
+shot 36_motion
+tap cat:데이터
+wait 5
+shot 37_data
+expect problems 0
+# 창이 좁아도 단추가 겹치지 않는다
+resize 1000 1000
+wait 30
+tap 분할
+wait 3
+expect picked 플레이어
+shot 38_narrow
+resize 1480 1300
+wait 30
+tap 블록
+wait 3
+expect picked 플레이어
+shot 39_half
+expect problems 0

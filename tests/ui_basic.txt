@@ -1,0 +1,119 @@
+# 편집기 기본 조작. 예제 "점프 게임"에서 시작한다
+wait 10
+expect picked 플레이어
+expect scripts 5
+expect synced yes
+# 오브젝트 추가: 빈 오브젝트
+tap 오브젝트 추가
+expect popup objects
+shot 2_add
+tap 새로 만들기
+tap 빈 오브젝트
+expect popup
+expect picked 오브젝트
+expect objects 18
+expect scripts 0
+# 팔레트에서 시작 블록, 반복 블록, 움직임 블록을 끌어 넣는다
+tap add:on_start
+wait 2
+expect blocks on_start()
+tap field:find
+type 계속
+wait 3
+move add:forever in:on_start
+expect blocks on_start(forever[])
+key 256
+wait 2
+tap field:find
+ctrl 65
+type 가로로
+wait 3
+move add:move_x in:forever
+wait 3
+expect blocks on_start(forever[])
+expect inner move_x
+expect synced yes
+shot 3_drag
+tap field:find
+ctrl 65
+type 계속
+key 256
+# 되돌리기, 다시하기
+ctrl 90
+wait 3
+expect synced yes
+ctrl 89
+wait 3
+expect synced yes
+# 실행: 오브젝트가 움직인다
+play
+wait 40
+expect moved yes
+shot 4_play
+tap ■  정지
+expect playing no
+# 이름 바꾸기와 숫자 칸. 코드의 이름도 같이 바뀐다
+tap field:name:오브젝트
+ctrl 65
+type 반짝별
+key 257
+wait 3
+expect picked 반짝별
+expect synced yes
+tap field:x:반짝별
+type 123
+key 257
+wait 2
+expect pos 123,0
+# 무대에서 끌어 옮기고 크기 바꾸기
+move body stage
+wait 2
+move handle body
+wait 3
+expect synced yes
+# 변수와 필드 추가. 한글 이름은 영문으로 바뀐다
+tap 변수 추가
+type 체력
+key 257
+wait 2
+expect vars score,hp
+tap 필드 추가
+type speed
+key 257
+wait 2
+expect fields speed
+# 순서 바꾸기, 복제, 삭제
+rtap object:반짝별
+tap menu:복제
+wait 2
+expect objects 19
+expect picked 반짝별2
+rtap object:반짝별2
+tap menu:삭제
+wait 2
+expect objects 18
+# 장면 추가
+tap 장면 추가
+wait 2
+expect scene 장면2
+expect objects 0
+ctrl 90
+wait 90
+expect scene 게임
+expect saved yes
+expect problems 0
+# 실행 중에 최소화했다가 되돌려도 꺼지지 않는다
+play
+wait 5
+minimize on
+wait 20
+minimize off
+wait 20
+expect playing yes
+stop
+minimize on
+wait 10
+minimize off
+wait 10
+expect playing no
+expect saved yes

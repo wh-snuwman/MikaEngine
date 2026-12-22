@@ -1,0 +1,24 @@
+import MikaEngine
+from project import Vars
+
+class Basket : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("바구니", "rect")
+        Vars this.vars = vars
+        this.place(0, -215, 130, 36)
+        this.setColor("#ff922b")
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            while (true) {
+                this.goTo(this.mouseX(), -215)
+                this.tick()
+            }
+        })
+
+        this.onStart(function() -> void {
+            this.keepInside()
+        })
+    }
+}

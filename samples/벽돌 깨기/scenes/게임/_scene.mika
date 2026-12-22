@@ -1,0 +1,15 @@
+import MikaEngine
+from project import Vars
+import "벽돌.mika" as o1
+import "받침대.mika" as o2
+import "공.mika" as o3
+import "안내.mika" as o4
+
+// 먼저 쓴 것이 뒤에 그려진다
+function build(MikaEngine.Game game, Vars vars) -> void {
+    game.background = "#141a26"
+    game.add(function() -> MikaEngine.GameObject { return o1.Brick(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o2.Paddle(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o3.Ball(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o4.Guide(vars) })
+}

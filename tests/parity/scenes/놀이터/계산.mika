@@ -1,0 +1,62 @@
+import MikaEngine
+from project import Vars
+
+class Calc : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("계산", "text")
+        Vars this.vars = vars
+        this.place(-200, 150, 60, 30)
+        this.setColor("#ffffff")
+        string this.out = ""
+        list<float> this.xs = [5, 4]
+    }
+
+    function label() -> string {
+        return "${this.vars.title}: ${this.out} ${this.text(this.vars.score)} ${this.text(this.vars.nums.len())}"
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            float seven = 7
+            this.out = this.text(seven / 2) + " " + this.text(-7 % 3) + " " + this.text(seven * -2.5)
+            this.wait(0.2)
+            this.out = this.text(this.round(2.5)) + this.text(this.floor(-1.2)) + this.text(this.ceil(1.2)) + this.text(this.sqrt(2)) + this.text(this.pow(2, 10))
+            this.wait(0.2)
+            this.out = this.text(this.sin(30)) + " " + this.text(this.cos(60)) + " " + this.text(this.clamp(12, 0, 10)) + " " + this.text(this.lerp(0, 10, 0.25)) + " " + this.text(this.sign(-3))
+            this.wait(0.2)
+            this.out = this.text(this.random(1, 6)) + " " + this.text(this.random(0, 1.5))
+            this.wait(0.2)
+            this.vars.nums.push(9)
+            this.vars.nums[0] = 8
+            this.vars.nums.pop(1)
+            for n in this.vars.nums {
+                this.out += this.text(n) + ","
+            }
+            for word in this.vars.words {
+                this.out += word
+            }
+            this.wait(0.2)
+            this.xs.push(1.5)
+            this.out = this.text(this.xs[0] + this.xs[-1]) + " " + this.text(this.xs.len())
+            if (5 in this.xs && !("q" in this.vars.words)) {
+                this.out += " in"
+            }
+            if (this.vars.title == "미카" && this.vars.title.len() == 2) {
+                this.out += " eq"
+            }
+            this.xs.clear()
+            this.wait(0.2)
+            this.out = "1e6 " + this.text(1234567.5) + " " + this.text(0.1 + 0.2) + " " + this.text(100000) + " " + this.text(-0.05)
+            this.vars.score += 10
+            this.vars.score -= 2.5
+            this.log("점수 ${this.text(this.vars.score)}")
+            this.wait(0.2)
+            this.say("거리 ${this.text(this.distance("벽"))} 각 ${this.text(this.angleTo("벽"))}", 1)
+            this.out = this.text(this.other("주인공").x) + " " + this.text(this.count("적")) + " " + this.text(this.count("#bad"))
+            this.wait(0.2)
+            this.out = this.text(this.number("12.5") + 1) + " " + this.text(this.min(3, 2)) + " " + this.text(this.max(3, 2)) + " " + this.text(this.abs(-4))
+            this.wait(2)
+            this.goToScene("둘째")
+        })
+    }
+}
