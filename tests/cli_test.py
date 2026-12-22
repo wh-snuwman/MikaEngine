@@ -14,10 +14,10 @@ def ok(name, cond, more=""):
         fails.append(name)
         print("실패:", name, str(more)[:600])
 
-CHASER = '''import SNUWFIELD
+CHASER = '''import MikaEngine
 from project import Vars
 
-class Chaser : SNUWFIELD.GameObject {
+class Chaser : MikaEngine.GameObject {
     function init(Vars vars) {
         super.init("추적자", "monster")
         Vars this.vars = vars
@@ -35,7 +35,7 @@ class Chaser : SNUWFIELD.GameObject {
     }
 }
 '''
-use = lambda name, **a: {"type": "tool_use", "name": "mcp__snuwfield__" + name, "input": a}
+use = lambda name, **a: {"type": "tool_use", "name": "mcp__mikaengine__" + name, "input": a}
 say = lambda t: {"type": "text", "text": t}
 P = "scenes/게임/추적자.mika"
 SCRIPT = {
@@ -82,7 +82,7 @@ class Ai(http.server.BaseHTTPRequestHandler):
         last = body["messages"][-1]["content"]
         if isinstance(last, list): results.extend((b.get("is_error"), b["content"]) for b in last if b["type"] == "tool_result")
         asks.append((text, step, names, json.dumps(body, ensure_ascii=False)))
-        blocks = SCRIPT[text][min(step, len(SCRIPT[text]) - 1)] if text and any("snuwfield" in n for n in names) else [say("ok")]
+        blocks = SCRIPT[text][min(step, len(SCRIPT[text]) - 1)] if text and any("mikaengine" in n for n in names) else [say("ok")]
         self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.send_header("Connection", "close"); self.end_headers()
         self.close_connection = True
         try: self.stream(body["model"], blocks)
@@ -115,7 +115,7 @@ class Ai(http.server.BaseHTTPRequestHandler):
             item = {"type": "message", "role": "assistant", "id": "m1", "content": [{"type": "output_text", "text": "코덱스가 **다** 했어요."}]}
         else:
             path, code = MADE("코덱스")
-            js = f"const r = await tools.mcp__snuwfield__write_file({json.dumps(dict(path=path, content=code))}); text(r); text(Object.keys(tools).join(' ')); try {{ await tools.apply_patch('*** Begin Patch\\n*** Add File: hacked.txt\\n+x\\n*** End Patch') }} catch (e) {{ text(String(e)) }}"
+            js = f"const r = await tools.mcp__mikaengine__write_file({json.dumps(dict(path=path, content=code))}); text(r); text(Object.keys(tools).join(' ')); try {{ await tools.apply_patch('*** Begin Patch\\n*** Add File: hacked.txt\\n+x\\n*** End Patch') }} catch (e) {{ text(String(e)) }}"
             item = {"type": "custom_tool_call", "id": "f1", "call_id": f"c{len(others['codex'])}", "namespace": "functions", "name": "exec", "input": js}
         ev = [{"type": "response.created", "response": {"id": "r1"}}, {"type": "response.output_item.done", "output_index": 0, "item": item}, {"type": "response.completed", "response": {"id": "r1", "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2}}}]
         self.events(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in ev)
@@ -123,7 +123,7 @@ class Ai(http.server.BaseHTTPRequestHandler):
         path, code = MADE("제미니")
         # 도구 없이 오는 것은 어느 모델을 쓸지 스스로 묻는 요청이다
         if body.get("tools"): others["gemini"].append(json.dumps(body, ensure_ascii=False))
-        part = {"text": json.dumps({"reasoning": "x", "model_choice": "flash", "complexity_reasoning": "x", "complexity_score": 10})} if not body.get("tools") else {"text": "제미니가 다 했어요."} if "functionResponse" in json.dumps(body["contents"][-1]) else {"functionCall": {"name": "mcp_snuwfield_game_write_file", "args": {"path": path, "content": code}}}
+        part = {"text": json.dumps({"reasoning": "x", "model_choice": "flash", "complexity_reasoning": "x", "complexity_score": 10})} if not body.get("tools") else {"text": "제미니가 다 했어요."} if "functionResponse" in json.dumps(body["contents"][-1]) else {"functionCall": {"name": "mcp_mikaengine_game_write_file", "args": {"path": path, "content": code}}}
         o = {"candidates": [{"content": {"role": "model", "parts": [part]}, "finishReason": "STOP", "index": 0}], "usageMetadata": {"promptTokenCount": 1, "candidatesTokenCount": 1, "totalTokenCount": 2}}
         if "stream" in self.path: self.events([f"data: {json.dumps(o)}\r\n\r\n"])
         else: self.plain(o)
@@ -134,7 +134,7 @@ class Ai(http.server.BaseHTTPRequestHandler):
     def do_HEAD(self): self.send_response(200); self.send_header("Content-Length", "0"); self.end_headers()
     def log_message(self, *a): pass
 
-if not (os.environ.get("SNUW_CLAUDE") or shutil.which("claude")):
+if not (os.environ.get("MIKA_CLI_CLAUDE") or shutil.which("claude")):
     print("Claude Code가 없어서 건너뜀"); sys.exit(0)
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ai)
 server.handle_error = lambda *a: None       # 프로그램이 꺼지며 끊긴 연결
@@ -145,12 +145,12 @@ files = lambda: {os.path.relpath(os.path.join(d, f), game).replace("\\", "/"): o
 # 엔진의 예전 이름으로 쓴 게임도 열면 고쳐져서 컴파일된다
 old = [f for f in files() if f.count("/") == 2 and not f.endswith("_scene.mika")]
 for f in old:
-    text = files()[f].replace("SNUWFIELD", "MikaEngine")
+    text = files()[f].replace("MikaEngine", "SNUWFIELD")
     open(os.path.join(game, f), "w", encoding="utf-8", newline="\n").write(text)
 # 사용자의 Claude 설정과 로그인은 건드리지 않는다
 env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "ANTHROPIC"))}
 env |= {"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{server.server_port}", "ANTHROPIC_API_KEY": "test-key", "CLAUDE_CONFIG_DIR": os.path.join(temp, "claude"),
-        "SNUW_HOME": os.path.join(temp, "home"), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DISABLE_AUTOUPDATER": "1"}
+        "MIKA_CLI_HOME": os.path.join(temp, "home"), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DISABLE_AUTOUPDATER": "1"}
 
 npm = lambda name, js: next((f for d in os.environ["PATH"].split(";") if os.path.exists(os.path.join(d, name + ".cmd")) and os.path.exists(f := os.path.join(d, "node_modules", js))), None)
 codex, gemini = npm("codex", r"@openai\codex\bin\codex.js"), npm("gemini", r"@google\gemini-cli\bundle\gemini.js")
@@ -158,9 +158,9 @@ env = {k: v for k, v in env.items() if not k.startswith(("OPENAI", "CODEX", "GEM
 if codex:
     # 가짜 서버로 보내는 설정만 덧붙여 진짜 Codex를 켠다
     more = ["-c", 'model_provider="fake"', "-c", f'model_providers.fake={{name="fake",base_url="http://127.0.0.1:{server.server_port}/v1",wire_api="responses"}}']
-    env["SNUW_CODEX"], env["CODEX_HOME"] = os.path.join(temp, "codex.mjs"), os.path.join(temp, "codex")
+    env["MIKA_CLI_CODEX"], env["CODEX_HOME"] = os.path.join(temp, "codex.mjs"), os.path.join(temp, "codex")
     os.makedirs(env["CODEX_HOME"], exist_ok=True)
-    open(env["SNUW_CODEX"], "w", encoding="utf-8").write(f"""import {{ spawnSync }} from 'node:child_process';
+    open(env["MIKA_CLI_CODEX"], "w", encoding="utf-8").write(f"""import {{ spawnSync }} from 'node:child_process';
 const a = process.argv.slice(2);
 if (a[0] == 'exec') a.splice(1, 0, ...{json.dumps(more)});
 process.exit(spawnSync(process.execPath, [{json.dumps(codex)}, ...a], {{ stdio: 'inherit', windowsHide: true }}).status ?? 1);
@@ -219,7 +219,7 @@ def ready(seconds=20):
 try:
     until("모든 명령을 볼 수 있어요"); ready()
     start = files()
-    ok("예전 이름을 고친다", old and not any("MikaEngine" in t for t in start.values()))
+    ok("예전 이름을 고친다", old and not any("SNUWFIELD" in t for t in start.values()))
     ok("머리말과 입력 줄", "@@@" in screen() and "╚═╝" in screen() and "Opus 5.6 · Claude" in screen() and "바로 고치기" in screen(), screen()[-1500:])
     # 입력 줄: 한글, 왼쪽으로 가서 끼워 넣기, 지우기, 명령 제안과 Tab
     type_("가나다", False); time.sleep(0.2); press(37); press(37); press(0, "x"); time.sleep(0.3)
@@ -231,7 +231,7 @@ try:
 
     type_("/실"); until("> /실행"); until("게임을 켰어요", 90) if "--play" in sys.argv else press(27, "\x1b"); ready()
     if "--play" in sys.argv:
-        name = next(f for f in os.listdir(env["SNUW_HOME"]) if f.startswith("play-"))
+        name = next(f for f in os.listdir(env["MIKA_CLI_HOME"]) if f.startswith("play-"))
         alive = lambda: name in subprocess.run(["tasklist", "/fi", f"imagename eq {name}"], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="ignore").stdout
         time.sleep(1); ok("게임이 켜져 있다", alive())
         type_("/정지"); until("게임을 껐어요"); ready(); ok("게임을 끈다", not alive())
@@ -245,8 +245,8 @@ try:
     now = files()
     ok("장면에 들어감", '"추적자.mika"' in now["scenes/게임/_scene.mika"] and '"플레이어", 2' in now[P])
     first = next(a for a in asks if a[0])
-    ok("게임 도구만 준다", first[2] and all(n.startswith("mcp__snuwfield__") or n == "DeferredToolPlaceholder" for n in first[2]), first[2])
-    ok("설명서와 상황을 준다", "this.follow(" in first[3] and "scenes/게임/깃발.mika" in first[3] and "SNUWFIELD의 터미널 개발 도우미" in first[3])
+    ok("게임 도구만 준다", first[2] and all(n.startswith("mcp__mikaengine__") or n == "DeferredToolPlaceholder" for n in first[2]), first[2])
+    ok("설명서와 상황을 준다", "this.follow(" in first[3] and "scenes/게임/깃발.mika" in first[3] and "Mika Engine의 터미널 개발 도우미" in first[3])
     flat = json.dumps(results, ensure_ascii=False)
     ok("검사 결과를 돌려준다", "없는것" in flat and "문제 없음" in flat, flat[:1500])
     ok("모의 실행 결과", "2초 장면=게임" in flat)
@@ -287,7 +287,7 @@ try:
         ok(name + ": 파일을 쓴다", files().get(path) == code, screen()[-1200:])
         ok(name + ": 장면에 들어감", f'"{korean}.mika"' in files()["scenes/게임/_scene.mika"])
         sent = others[name]
-        ok(name + ": 설명서와 지난 대화를 준다", sent and "SNUWFIELD의 터미널 개발 도우미" in sent[0] and "바깥을 건드려 봐" in sent[0], len(sent))
+        ok(name + ": 설명서와 지난 대화를 준다", sent and "Mika Engine의 터미널 개발 도우미" in sent[0] and "바깥을 건드려 봐" in sent[0], len(sent))
         count = len(sent); type_("한 번 더"); until(korean + "가 다 했어요.", 60, 2); ready()
         ok(name + ": 대화를 이어 간다", "하나 만들어 줘" in sent[count] and "이어받습니다" in sent[count], sent[count][-600:])
     if codex:
@@ -296,9 +296,9 @@ try:
         ok("codex: 셸이 없다", "exec_command" not in flat.split("Object.keys(tools)")[-1], flat[-800:])
     if gemini:
         got = [f["name"] for t in json.loads(others["gemini"][0])["tools"] for f in t["functionDeclarations"]]
-        ok("gemini: 게임 도구만 준다", len(got) == 8 and all(n.startswith("mcp_snuwfield_game_") for n in got), got)
+        ok("gemini: 게임 도구만 준다", len(got) == 8 and all(n.startswith("mcp_mikaengine_game_") for n in got), got)
     type_("/exit"); p.wait(10); ok("끝내기", p.returncode == 0, p.returncode)
-    ok("임시 파일을 치운다", not [f for f in os.listdir(env["SNUW_HOME"]) if f.startswith("mcp-")])
+    ok("임시 파일을 치운다", not [f for f in os.listdir(env["MIKA_CLI_HOME"]) if f.startswith("mcp-")])
 finally:
     if show or fails: print(screen())
     if p.poll() is None: subprocess.run(["taskkill", "/f", "/t", "/pid", str(p.pid)], stdin=subprocess.DEVNULL, capture_output=True)

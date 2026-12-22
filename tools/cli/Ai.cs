@@ -4,7 +4,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Snuwfield.Cli;
+namespace MikaEngine.Cli;
 
 /// 대화 상대. 사용자가 설치한 공식 프로그램을 불러 쓰고, 로그인과 API 키는 그 프로그램이 알아서 한다.
 abstract class Ai(Engine engine, Tools tools) : IDisposable
@@ -91,7 +91,7 @@ abstract class Ai(Engine engine, Tools tools) : IDisposable
     }
 
     const string Rules = """
-        당신은 2D 게임 엔진 SNUWFIELD의 터미널 개발 도우미입니다. 사용자와 대화하며 열려 있는 게임 하나를 직접 만들고 고칩니다.
+        당신은 2D 게임 엔진 Mika Engine의 터미널 개발 도우미입니다. 사용자와 대화하며 열려 있는 게임 하나를 직접 만들고 고칩니다.
         게임은 Mika 언어로 쓰고, 오브젝트 하나가 파일 하나입니다. 파일은 주어진 도구로만 읽고 씁니다.
 
         # 일하는 방법
@@ -118,7 +118,7 @@ sealed class Codex(Engine engine, Tools tools) : Ai(engine, tools)
     public override string Name => "ChatGPT";
     public override string Program => "Codex";
     public override string Page => "https://developers.openai.com/codex/cli";
-    public override (string Exe, string[] First)? Find() => Npm("SNUW_CODEX", "codex", @"@openai\codex\bin\codex.js");
+    public override (string Exe, string[] First)? Find() => Npm("MIKA_CLI_CODEX", "codex", @"@openai\codex\bin\codex.js");
     public override string[] LoginArgs => ["login"];
     public override async Task<List<(string Id, string Name)>> Models()
     {
@@ -146,13 +146,13 @@ sealed class Codex(Engine engine, Tools tools) : Ai(engine, tools)
         Set("web_search", "disabled");
         Set("project_doc_max_bytes", 0);
         Set("skills.include_instructions", false);
-        Set("mcp_servers.snuwfield.url", Tools.Url);
-        Set("mcp_servers.snuwfield.bearer_token_env_var", "SNUW_TOKEN");
-        Set("mcp_servers.snuwfield.default_tools_approval_mode", "approve");
-        Set("mcp_servers.snuwfield.tool_timeout_sec", 300);
+        Set("mcp_servers.mikaengine.url", Tools.Url);
+        Set("mcp_servers.mikaengine.bearer_token_env_var", "MIKA_CLI_TOKEN");
+        Set("mcp_servers.mikaengine.default_tools_approval_mode", "approve");
+        Set("mcp_servers.mikaengine.tool_timeout_sec", 300);
         if (Session != "") args.Add(Session);
         args.Add("-");
-        string trouble = await Once(Engine.Work, args, new() { ["SNUW_TOKEN"] = Tools.Pass }, text, n =>
+        string trouble = await Once(Engine.Work, args, new() { ["MIKA_CLI_TOKEN"] = Tools.Pass }, text, n =>
         {
             switch ((string?)n["type"])
             {
@@ -183,7 +183,7 @@ sealed class Gemini(Engine engine, Tools tools) : Ai(engine, tools)
     public override string Program => "Gemini CLI";
     public override string Page => "https://geminicli.com";
     public override bool HasEffort => false;
-    public override (string Exe, string[] First)? Find() => Npm("SNUW_GEMINI", "gemini", @"@google\gemini-cli\bundle\gemini.js");
+    public override (string Exe, string[] First)? Find() => Npm("MIKA_CLI_GEMINI", "gemini", @"@google\gemini-cli\bundle\gemini.js");
     public override string LoginHelp => "Gemini CLI는 이제 개인 Google 로그인을 받지 않아요. aistudio.google.com 에서 만든 키를 GEMINI_API_KEY 환경 변수로 직접 넣고 터미널을 새로 열어 주세요. 여기에는 키를 입력하지 마세요.";
     public override async Task<List<(string Id, string Name)>> Models()
     {
@@ -201,16 +201,16 @@ sealed class Gemini(Engine engine, Tools tools) : Ai(engine, tools)
         File.WriteAllText(Path.Combine(folder, @".gemini\settings.json"), new JsonObject
         {
             ["privacy"] = new JsonObject { ["usageStatisticsEnabled"] = false },
-            ["mcpServers"] = new JsonObject { ["snuwfield"] = new JsonObject { ["httpUrl"] = Tools.Url + Tools.Marked, ["headers"] = new JsonObject { ["Authorization"] = "Bearer $SNUW_TOKEN" }, ["trust"] = true } },
-            ["mcp"] = new JsonObject { ["allowed"] = new JsonArray("snuwfield") },
+            ["mcpServers"] = new JsonObject { ["mikaengine"] = new JsonObject { ["httpUrl"] = Tools.Url + Tools.Marked, ["headers"] = new JsonObject { ["Authorization"] = "Bearer $MIKA_CLI_TOKEN" }, ["trust"] = true } },
+            ["mcp"] = new JsonObject { ["allowed"] = new JsonArray("mikaengine") },
         }.ToJsonString());
         // 게임 도구만 허락한다
-        File.WriteAllText(rules, "[[rule]]\ntoolName = \"*\"\ndecision = \"deny\"\npriority = 100\n\n[[rule]]\ntoolName = \"*\"\nmcpName = \"snuwfield\"\ndecision = \"allow\"\npriority = 200\n");
+        File.WriteAllText(rules, "[[rule]]\ntoolName = \"*\"\ndecision = \"deny\"\npriority = 100\n\n[[rule]]\ntoolName = \"*\"\nmcpName = \"mikaengine\"\ndecision = \"allow\"\npriority = 200\n");
         var args = new List<string> { "-m", Model, "-o", "stream-json", "-e", "none", "--admin-policy", rules };
         if (Session != "") args.AddRange(["-r", Session]);
         args.AddRange(["-p", ""]);
         // 믿는 폴더로 두는 것은 방금 만든 이 작업 폴더뿐이다. 그래야 위의 설정을 읽는다
-        string trouble = await Once(folder, args, new() { ["SNUW_TOKEN"] = Tools.Pass, ["GEMINI_SYSTEM_MD"] = await Guide(), ["GEMINI_CLI_TRUST_WORKSPACE"] = "true" }, text, n =>
+        string trouble = await Once(folder, args, new() { ["MIKA_CLI_TOKEN"] = Tools.Pass, ["GEMINI_SYSTEM_MD"] = await Guide(), ["GEMINI_CLI_TRUST_WORKSPACE"] = "true" }, text, n =>
         {
             switch ((string?)n["type"])
             {

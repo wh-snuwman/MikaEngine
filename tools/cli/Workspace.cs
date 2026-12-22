@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Snuwfield.Cli;
+namespace MikaEngine.Cli;
 
 /// 부탁을 잘못 들어준 것이 아니라 AI가 고쳐서 다시 부르면 되는 문제
 sealed class ToolError(string message) : Exception(message);

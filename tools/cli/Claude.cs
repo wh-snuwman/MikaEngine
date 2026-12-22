@@ -4,7 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
 
-namespace Snuwfield.Cli;
+namespace MikaEngine.Cli;
 
 /// 설치된 Claude Code를 대화 상대로 켜 두고 말을 주고받는다. 로그인이나 API 키는 Claude Code가 알아서 한다.
 sealed class Claude(Engine engine, Tools tools) : Ai(engine, tools)
@@ -20,7 +20,7 @@ sealed class Claude(Engine engine, Tools tools) : Ai(engine, tools)
     public override (string Exe, string[] First)? Find()
     {
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        string? set = Environment.GetEnvironmentVariable("SNUW_CLAUDE");
+        string? set = Environment.GetEnvironmentVariable("MIKA_CLI_CLAUDE");
         string? exe = !string.IsNullOrEmpty(set) ? (File.Exists(set) ? set : null)
             : Engine.OnPath("claude.exe") ?? new[] { Path.Combine(home, @".local\bin\claude.exe") }.FirstOrDefault(File.Exists) ?? Engine.OnPath("claude.cmd");
         return exe == null ? null : (exe, []);
@@ -39,7 +39,7 @@ sealed class Claude(Engine engine, Tools tools) : Ai(engine, tools)
         };
         // 기본 도구는 모두 끄고 게임 도구만 준다. 사용자의 다른 설정, 확장, 메모도 읽지 않는다
         foreach (string a in new[] { "-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages",
-            "--tools", "", "--allowedTools", "mcp__snuwfield", "--permission-mode", "dontAsk", "--strict-mcp-config", "--mcp-config", Tools.Config,
+            "--tools", "", "--allowedTools", "mcp__mikaengine", "--permission-mode", "dontAsk", "--strict-mcp-config", "--mcp-config", Tools.Config,
             "--setting-sources", "", "--disable-slash-commands", "--system-prompt-file", guide, "--model", Model, "--effort", Effort }) info.ArgumentList.Add(a);
         if (Session != "") { info.ArgumentList.Add("--resume"); info.ArgumentList.Add(Session); }
         var p = Process.Start(info)!;

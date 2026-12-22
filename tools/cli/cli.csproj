@@ -5,10 +5,10 @@
     <AssemblyName>mikaengine</AssemblyName>
     <Version>0.2.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <RootNamespace>Snuwfield.Cli</RootNamespace>
+    <RootNamespace>MikaEngine.Cli</RootNamespace>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <ApplicationIcon>..\..\src\assets\snuwfield.ico</ApplicationIcon>
+    <ApplicationIcon>..\..\src\assets\cli.ico</ApplicationIcon>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>

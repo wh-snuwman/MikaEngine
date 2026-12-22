@@ -4,10 +4,10 @@ project.mika에 게임 이름, 화면 크기, 모든 오브젝트가 함께 쓰�
 좌표는 가운데가 (0, 0), 오른쪽이 +x, 위쪽이 +y. 960x540 화면은 x -480~480, y -270~270. 게임은 1초에 60틱입니다.
 
 # 오브젝트 파일의 모양
-import SNUWFIELD
+import MikaEngine
 from project import Vars
 
-class Star : SNUWFIELD.GameObject {
+class Star : MikaEngine.GameObject {
     function init(Vars vars) {
         super.init("별", "star")
         Vars this.vars = vars

@@ -776,7 +776,7 @@ function ident(string name) -> string {
 function className(string name) -> string {
     string id = ident(name)
     id = id[0].upper() + id[1:]
-    return id in ["Vars", "SNUWFIELD", "MikaEngine", "GameObject", "Settings"] ? id + "Object" : id
+    return id in ["Vars", "MikaEngine", "SNUWFIELD", "GameObject", "Settings"] ? id + "Object" : id
 }
 function classOf(Obj o) -> string { return o.cls != "" ? o.cls : className(o.name) }
 function freeVar(Project p, Names names, string base) -> string {

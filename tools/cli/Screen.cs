@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace Snuwfield.Cli;
+namespace MikaEngine.Cli;
 
 /// 터미널에 쓰는 모든 것. 글은 위에서부터 쌓이고, 입력 줄은 창 맨 아래에 붙어 있다. 파일이나 다른 프로그램으로 보낼 때는 글만 쓴다.
 static class Screen

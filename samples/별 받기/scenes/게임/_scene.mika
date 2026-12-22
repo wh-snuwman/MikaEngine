@@ -1,4 +1,4 @@
-import SNUWFIELD
+import MikaEngine
 from project import Vars
 import "별.mika" as o1
 import "바구니.mika" as o2
@@ -6,10 +6,10 @@ import "점수판.mika" as o3
 import "목숨판.mika" as o4
 
 // 먼저 쓴 것이 뒤에 그려진다
-function build(SNUWFIELD.Game game, Vars vars) -> void {
+function build(MikaEngine.Game game, Vars vars) -> void {
     game.background = "#1b2540"
-    game.add(function() -> SNUWFIELD.GameObject { return o1.Star(vars) })
-    game.add(function() -> SNUWFIELD.GameObject { return o2.Basket(vars) })
-    game.add(function() -> SNUWFIELD.GameObject { return o3.ScoreBoard(vars) })
-    game.add(function() -> SNUWFIELD.GameObject { return o4.LivesBoard(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o1.Star(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o2.Basket(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o3.ScoreBoard(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o4.LivesBoard(vars) })
 }

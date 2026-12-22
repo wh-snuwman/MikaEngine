@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Snuwfield.Cli;
+namespace MikaEngine.Cli;
 
 /// 터미널에서 AI와 대화하며 게임을 만든다.
 ///   mikaengine [게임 이름이나 폴더] [-c]    대화. -c는 지난 대화 이어 가기
@@ -33,7 +33,7 @@ static class Program
         new("/status", "/상태", "게임과 AI를 한눈에 보기"),
         new("/files", "/파일", "게임 파일 보기"),
         new("/show", "/보기", "파일 내용 보기. /show 플레이어"),
-        new("/edit", "/편집기", "SNUWFIELD 편집기에서 열기", "/편집"),
+        new("/edit", "/편집기", "Mika Engine 편집기에서 열기", "/편집"),
         new("/folder", "/폴더", "게임 폴더 열기"),
         new("/build", "/빌드", "exe 파일로 만들기", "/내보내기"),
         new("/open", "/열기", "다른 게임 열기"),
@@ -170,12 +170,12 @@ static class Program
     static string Where => work.Folder.StartsWith(engine.Root) ? Path.GetRelativePath(engine.Root, work.Folder) : work.Folder;
     static readonly string[] full =
     [
-        "███╗   ███╗██╗██╗  ██╗ █████╗ ███████╗███╗   ██╗ ██████╗ ██╗███╗   ██╗███████╗",
-        "████╗ ████║██║██║ ██╔╝██╔══██╗██╔════╝████╗  ██║██╔════╝ ██║████╗  ██║██╔════╝",
-        "██╔████╔██║██║█████╔╝ ███████║█████╗  ██╔██╗ ██║██║  ███╗██║██╔██╗ ██║█████╗  ",
-        "██║╚██╔╝██║██║██╔═██╗ ██╔══██║██╔══╝  ██║╚██╗██║██║   ██║██║██║╚██╗██║██╔══╝  ",
-        "██║ ╚═╝ ██║██║██║  ██╗██║  ██║███████╗██║ ╚████║╚██████╔╝██║██║ ╚████║███████╗",
-        "╚═╝     ╚═╝╚═╝╚═╝  ╚═╝╚═╝  ╚═╝╚══════╝╚═╝  ╚═══╝ ╚═════╝ ╚═╝╚═╝  ╚═══╝╚══════╝",
+        "███╗   ███╗██╗██╗  ██╗ █████╗    ███████╗███╗   ██╗ ██████╗ ██╗███╗   ██╗███████╗",
+        "████╗ ████║██║██║ ██╔╝██╔══██╗   ██╔════╝████╗  ██║██╔════╝ ██║████╗  ██║██╔════╝",
+        "██╔████╔██║██║█████╔╝ ███████║   █████╗  ██╔██╗ ██║██║  ███╗██║██╔██╗ ██║█████╗  ",
+        "██║╚██╔╝██║██║██╔═██╗ ██╔══██║   ██╔══╝  ██║╚██╗██║██║   ██║██║██║╚██╗██║██╔══╝  ",
+        "██║ ╚═╝ ██║██║██║  ██╗██║  ██║   ███████╗██║ ╚████║╚██████╔╝██║██║ ╚████║███████╗",
+        "╚═╝     ╚═╝╚═╝╚═╝  ╚═╝╚═╝  ╚═╝   ╚══════╝╚═╝  ╚═══╝ ╚═════╝ ╚═╝╚═╝  ╚═══╝╚══════╝",
     ];
     static readonly string[] small =
     [
@@ -202,7 +202,7 @@ static class Program
             for (int i = 0; i < Math.Max(icons.Count, side.Length); i++)
                 Screen.Line("  " + (left > 0 ? Screen.Pad(i < icons.Count ? icons[i] : "", left) : "") + (i >= above && i - above < side.Length ? side[i - above] : ""));
         }
-        else Screen.Line("  " + Screen.Bold(Screen.Fade("MikaEngine CLI")) + Screen.Dim(version));
+        else Screen.Line("  " + Screen.Bold(Screen.Fade("Mika Engine CLI")) + Screen.Dim(version));
         Screen.Line();
         Screen.Line("  " + Screen.Dim(new string('─', Math.Min(wide - 4, 60))));
         Screen.Line(Screen.Fit("  " + $"{(ai.ModelName == "" ? ai.Program : ai.ModelName)} · {ai.Name}   " + Screen.Bold(work.Name) + Screen.Dim("  " + Where), wide));
@@ -226,10 +226,10 @@ static class Program
         foreach (string l in all) Screen.Line(l);
     }
     static List<string> icons = [];
-    /// 아이콘을 글자로 바꾸고 주요 색도 거기서 가져온다. src\assets\mika.png 를 바꾸면 둘 다 따라 바뀐다
+    /// 아이콘을 글자로 바꾸고 주요 색도 거기서 가져온다. src\assets\cli.png 를 바꾸면 둘 다 따라 바뀐다
     static void Dress()
     {
-        string file = Path.Combine(engine.Root, @"src\assets\mika.png");
+        string file = Path.Combine(engine.Root, @"src\assets\cli.png");
         if (!Screen.Keys || !File.Exists(file)) return;
         try
         {
@@ -267,7 +267,7 @@ static class Program
             if (!File.Exists(Path.Combine(at, "project.mika"))) continue;
             var found = new Workspace(at);
             // 엔진의 예전 이름으로 쓴 파일은 컴파일되지 않으므로 열 때 지금 이름으로 맞춘다
-            if (found.Files().Values.Any(t => t.Contains("import MikaEngine"))) await engine.Check(found, default);
+            if (found.Files().Values.Any(t => t.Contains("import SNUWFIELD"))) await engine.Check(found, default);
             return found;
         }
         throw new InvalidOperationException($"'{game}' 게임이 없어요. 새로 만들려면 mikaengine 을 켜고 '+ 새 게임'이나 /new 이름 을 쓰세요.");

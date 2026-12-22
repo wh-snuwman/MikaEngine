@@ -2,12 +2,12 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
-    <AssemblyName>snuwtest</AssemblyName>
-    <RootNamespace>Snuwfield.Tester</RootNamespace>
+    <AssemblyName>mikatest</AssemblyName>
+    <RootNamespace>MikaEngine.Tester</RootNamespace>
     <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <ApplicationIcon>..\..\src\assets\snuwfield.ico</ApplicationIcon>
+    <ApplicationIcon>..\..\src\assets\engine.ico</ApplicationIcon>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>

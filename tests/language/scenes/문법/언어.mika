@@ -1,9 +1,9 @@
-import SNUWFIELD
+import MikaEngine
 from project import Vars
 import json
 extern function abs(int) -> int
 
-class Lang : SNUWFIELD.GameObject {
+class Lang : MikaEngine.GameObject {
     function init(Vars vars) {
         super.init("언어", "rect")
         Vars this.vars = vars

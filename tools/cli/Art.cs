@@ -1,9 +1,9 @@
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace Snuwfield.Cli;
+namespace MikaEngine.Cli;
 
-/// 이미지를 글자 그림으로 바꾼다. 아이콘은 src\assets\mika.png 를 켤 때마다 바꿔 그리므로 파일만 갈아 끼우면 된다.
+/// 이미지를 글자 그림으로 바꾼다. 아이콘은 src\assets\cli.png 를 켤 때마다 바꿔 그리므로 파일만 갈아 끼우면 된다.
 ///   mikaengine --art 그림 [--size 칸수] [--style ascii|braille|block]
 sealed class Art
 {

@@ -3,7 +3,7 @@ using System.IO;
 using System.Net;
 using System.Net.Sockets;
 
-namespace Snuwfield.Tester;
+namespace MikaEngine.Tester;
 
 /// 여러 시험을 숨은 데스크톱에서 한꺼번에 돌린다
 sealed class Runner(string root)
@@ -20,7 +20,7 @@ sealed class Runner(string root)
     public async Task Go(IReadOnlyList<Run> runs, Action<Run> changed, CancellationToken stop)
     {
         using var desktop = new HiddenDesktop();
-        string temp = Path.Combine(Path.GetTempPath(), "snuwtest-" + Guid.NewGuid().ToString("N")[..8]);
+        string temp = Path.Combine(Path.GetTempPath(), "mikatest-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(temp);
         using var server = runs.Any(r => r.Test.Id == "ai") ? FakeAi() : null;
         // 진짜 Claude는 부르지 않는다

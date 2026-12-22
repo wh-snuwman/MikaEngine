@@ -1,7 +1,7 @@
-import SNUWFIELD
+import MikaEngine
 from project import Vars
 
-class MovingPlatform : SNUWFIELD.GameObject {
+class MovingPlatform : MikaEngine.GameObject {
     function init(Vars vars) {
         super.init("움직이는발판", "rect")
         Vars this.vars = vars

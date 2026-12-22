@@ -80,12 +80,12 @@ function openFolder(string folder, Catalog cat) -> Project {
 
 class Editor {
     function init(bool quiet) {
-        Gfx this.g = Gfx(1460, 880, "SNUWFIELD", quiet)
+        Gfx this.g = Gfx(1460, 880, "Mika Engine", quiet)
         // 게임을 무대에 끼워 넣으려면 내 창 번호가 필요하다. 잠깐 하나뿐인 제목을 붙여 찾는다
         string tag = "MikaEditor${time.now()}"
         graphics.setWindowTitle(tag)
         int this.window = FindWindowExA(0, 0, "GLFW30", tag)
-        graphics.setWindowTitle("SNUWFIELD")
+        graphics.setWindowTitle("Mika Engine")
         bool this.embed = !quiet
         UI this.ui = UI(this.g)
         if (!quiet) { this.ui.ime.window = this.window }
@@ -772,7 +772,7 @@ class Editor {
         float k = this.g.scale
         return "${int(this.sx * k)} ${int(this.sy * k)} ${int(this.sw * k)} ${int(this.sh * k)}"
     }
-    function childWindow() -> int { return this.runParent == 0 ? 0 : FindWindowExA(this.runParent, 0, "GLFW30", "SNUWPlay${this.runParent}") }
+    function childWindow() -> int { return this.runParent == 0 ? 0 : FindWindowExA(this.runParent, 0, "GLFW30", "MikaPlay${this.runParent}") }
     function pollRun() -> void {
         if (this.runDone == "") { return }
         string text = file.read(".mika/play.log") else ""
@@ -1150,7 +1150,7 @@ class Editor {
 
     // ---- 파일 메뉴 ----
 
-    function retitle() -> void { graphics.setWindowTitle("${this.p.name} - SNUWFIELD") }
+    function retitle() -> void { graphics.setWindowTitle("${this.p.name} - Mika Engine") }
     function showFolder() -> void {
         this.save()
         if (!this.ui.fake) { files.shell("explorer ${files.quoted(this.folder)}") }
@@ -1175,10 +1175,10 @@ class Editor {
             this.openPopup("rename", x, y)
             this.ui.startEdit("fresh", this.fresh)
         }
-        if (got == 8) { this.choose_("import", "불러올 프로젝트", "SNUWFIELD 프로젝트|*.snuw;project.mika|모든 파일|*.*", "") }
+        if (got == 8) { this.choose_("import", "불러올 프로젝트", "Mika Engine 프로젝트|*.mikaproj;*.snuw;project.mika|모든 파일|*.*", "") }
         if (got == 9) {
             this.saveNow()
-            this.choose_("export", "프로젝트 내보내기", "SNUWFIELD 프로젝트|*.snuw", files.safeName(this.p.name) + ".snuw")
+            this.choose_("export", "프로젝트 내보내기", "Mika Engine 프로젝트|*.mikaproj", files.safeName(this.p.name) + ".mikaproj")
         }
         if (got == 10) { this.export() }
         if (got == 11) { this.showFolder() }
@@ -1252,7 +1252,7 @@ class Editor {
         this.say(ok ? "내보냈어요: " + path : "내보내지 못했어요: " + path)
         this.print_(ok ? "info" : "problem", (ok ? "프로젝트를 내보냈어요: " : "프로젝트를 내보내지 못했어요: ") + path)
     }
-    // 바깥 파일 하나를 들여온다: 프로젝트(.snuw, project.mika), 그림, 오브젝트(.mika)
+    // 바깥 파일 하나를 들여온다: 프로젝트(.mikaproj, project.mika), 그림, 오브젝트(.mika)
     function addSource(string path) -> void {
         if (!files.isImage(path.lower())) {
             this.say("소스로 넣을 수 있는 것은 그림이에요")
@@ -1264,7 +1264,7 @@ class Editor {
     function bring(string path) -> void {
         string name = path.split("/")[-1]
         string low = name.lower()
-        if (low.endsWith(".snuw") || low.endsWith(".zip") || low == "project.mika") {
+        if (low.endsWith(".mikaproj") || low.endsWith(".snuw") || low.endsWith(".zip") || low == "project.mika") {
             this.importProject(path)
         } else if (files.isImage(low)) {
             this.importImage(path)
@@ -3603,10 +3603,10 @@ class Editor {
         } else if (what == "openProject") {
             this.openPopup("open", cx, 120.0)
         } else if (what == "import") {
-            this.choose_("import", "불러올 프로젝트", "SNUWFIELD 프로젝트|*.snuw;project.mika|모든 파일|*.*", "")
+            this.choose_("import", "불러올 프로젝트", "Mika Engine 프로젝트|*.mikaproj;*.snuw;project.mika|모든 파일|*.*", "")
         } else if (what == "export") {
             this.saveNow()
-            this.choose_("export", "프로젝트 내보내기", "SNUWFIELD 프로젝트|*.snuw", files.safeName(this.p.name) + ".snuw")
+            this.choose_("export", "프로젝트 내보내기", "Mika Engine 프로젝트|*.mikaproj", files.safeName(this.p.name) + ".mikaproj")
         } else if (what == "saveCopy") {
             this.saveCopy()
         } else if (what == "showFolder") {

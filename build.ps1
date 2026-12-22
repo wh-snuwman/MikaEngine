@@ -29,8 +29,8 @@ function Copy-AsWindowApp($from, $to) {
 }
 # 엔진이 켜져 있으면 덮어쓸 수 없으므로 쓰던 파일은 bin으로 비켜 둔다. 켜 둔 엔진은 그대로 돌고, 다시 열면 새 것이다
 Remove-Item "$PSScriptRoot\bin\old-*.exe" -ErrorAction SilentlyContinue
-$app = "$PSScriptRoot\SNUWFIELD.exe"
-$old = "$PSScriptRoot\Mika Engine.exe"   # 예전 이름
+$app = "$PSScriptRoot\Mika Engine.exe"
+$old = "$PSScriptRoot\SNUWFIELD.exe"   # 예전 이름
 if (Test-Path $old) { Move-Item $old "$PSScriptRoot\bin\old-$([guid]::NewGuid().ToString('N').Substring(0, 8)).exe" }
 if (Test-Path $app) { Move-Item $app "$PSScriptRoot\bin\old-$([guid]::NewGuid().ToString('N').Substring(0, 8)).exe" }
 Copy-AsWindowApp "$PSScriptRoot\bin\editor.exe" $app
@@ -38,7 +38,7 @@ Remove-Item "$PSScriptRoot\bin\old-*.exe" -ErrorAction SilentlyContinue
 # C#으로 만든 도구를 소스가 바뀌었을 때만 다시 만든다. tools\<이름> -> bin\<이름>\<파일>.exe
 function Publish-Tool($name, $file) {
     $exe = "$PSScriptRoot\bin\$name\$file.exe"
-    $newest = (Get-ChildItem "tools\$name", tools\tester\Native.cs -File | Sort-Object LastWriteTime | Select-Object -Last 1).LastWriteTime
+    $newest = (Get-ChildItem "tools\$name", tools\tester\Native.cs, src\assets\*.ico -File | Sort-Object LastWriteTime | Select-Object -Last 1).LastWriteTime
     if (-not (Test-Path $exe) -or (Get-Item $exe).LastWriteTime -lt $newest) {
         dotnet publish "tools\$name" -c Release -v q -o "bin\$name" | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "tools\$name 빌드 실패 (.NET SDK 10 이상이 필요해요)" }
@@ -59,12 +59,12 @@ if ($LASTEXITCODE -ne 0) { throw "설명서를 만들지 못했어요" }
 [IO.File]::WriteAllText("$PSScriptRoot\docs\PROJECT_FORMAT.md", $guide + "`n")
 if ($Test) {
     # 테스트 프로그램(tools\tester). 시험 창은 숨은 데스크톱에서 돌아서 화면을 가리지 않는다
-    $tester = Publish-Tool "tester" "snuwtest"
-    $window = "$PSScriptRoot\SNUWFIELD Test.exe"
+    $tester = Publish-Tool "tester" "mikatest"
+    $window = "$PSScriptRoot\Mika Engine Test.exe"
     if (-not (Test-Path $window) -or (Get-Item $window).LastWriteTime -lt (Get-Item $tester).LastWriteTime) {
-        try { Copy-AsWindowApp $tester $window } catch { Write-Host "SNUWFIELD Test.exe가 켜져 있어 바꾸지 못했어요" }
+        try { Copy-AsWindowApp $tester $window } catch { Write-Host "Mika Engine Test.exe가 켜져 있어 바꾸지 못했어요" }
     }
     & $tester --cli | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "시험 실패" }
 }
-Write-Host "완료: SNUWFIELD.exe"
+Write-Host "완료: Mika Engine.exe"

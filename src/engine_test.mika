@@ -90,7 +90,7 @@ function run(Runner w, int ticks) -> void {
 }
 
 // 엔진의 예전 이름으로 쓴 파일은 지금 이름으로 바뀐다
-t.same("예전 엔진 이름", store.modern("import MikaEngine\nclass A : MikaEngine.GameObject {"), "import SNUWFIELD\nclass A : SNUWFIELD.GameObject {")
+t.same("예전 엔진 이름", store.modern("import SNUWFIELD\nclass A : SNUWFIELD.GameObject {"), "import MikaEngine\nclass A : MikaEngine.GameObject {")
 
 // 예제: 문제 없이 검사되고, 저장하고 읽어도 같고, 5초 동안 오류 없이 돈다
 for name in ["samples/점프 게임", "samples/별 받기", "samples/벽돌 깨기", "tests/parity"] {
@@ -140,7 +140,7 @@ for bad in ["1 +", "(1", "nothing(1)", "random(1)", "a = 1", "\"열린", "1 2", 
 
 // 코드 -> 블록 -> 코드: 사람이 아무렇게나 쓴 코드도 뜻이 남는다
 function objText(string scripts, string more) -> string {
-    return "import SNUWFIELD\nfrom project import Vars\n\nclass Player : SNUWFIELD.GameObject {\n    function init(Vars vars) {\n        super.init(\"플레이어\", \"rect\")\n        Vars this.vars = vars\n        this.place(0, 0, 60, 60)\n        this.setColor(\"#ffffff\")\n        float this.hp = 3\n    }\n\n    function scripts() -> void {\n        this.onStart(function() -> void {\n${scripts}\n        })\n    }\n${more}}\n"
+    return "import MikaEngine\nfrom project import Vars\n\nclass Player : MikaEngine.GameObject {\n    function init(Vars vars) {\n        super.init(\"플레이어\", \"rect\")\n        Vars this.vars = vars\n        this.place(0, 0, 60, 60)\n        this.setColor(\"#ffffff\")\n        float this.hp = 3\n    }\n\n    function scripts() -> void {\n        this.onStart(function() -> void {\n${scripts}\n        })\n    }\n${more}}\n"
 }
 dict<string:string> types = {"score": "num", "title": "str", "nums": "list"}
 function ops(list<model.Block> bs) -> string {

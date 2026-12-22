@@ -5,7 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Snuwfield.Cli;
+namespace MikaEngine.Cli;
 
 /// AI가 쓰는 도구. 이 프로그램 안에서 도는 MCP 서버로 내준다. 이것 말고는 아무 도구도 주지 않는다.
 sealed class Tools : IDisposable
@@ -32,7 +32,7 @@ sealed class Tools : IDisposable
         http.Start();
         Url = $"http://127.0.0.1:{port}/mcp";
         Config = Path.Combine(engine.Work, $"mcp-{Environment.ProcessId}.json");
-        File.WriteAllText(Config, new JsonObject { ["mcpServers"] = new JsonObject { ["snuwfield"] = new JsonObject {
+        File.WriteAllText(Config, new JsonObject { ["mcpServers"] = new JsonObject { ["mikaengine"] = new JsonObject {
             ["type"] = "http", ["url"] = Url, ["headers"] = new JsonObject { ["Authorization"] = "Bearer " + Pass } } } }.ToJsonString());
         _ = Listen();
     }
@@ -81,7 +81,7 @@ sealed class Tools : IDisposable
         "initialize" => new JsonObject
         {
             ["protocolVersion"] = (string?)p?["protocolVersion"] ?? "2025-06-18", ["capabilities"] = new JsonObject { ["tools"] = new JsonObject() },
-            ["serverInfo"] = new JsonObject { ["name"] = "snuwfield", ["version"] = "1.0" },
+            ["serverInfo"] = new JsonObject { ["name"] = "mikaengine", ["version"] = "1.0" },
         },
         "ping" => new JsonObject(),
         "tools/list" => new JsonObject { ["tools"] = List(mark) },

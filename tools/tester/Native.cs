@@ -5,12 +5,12 @@ using System.IO;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 
-namespace Snuwfield.Tester;
+namespace MikaEngine.Tester;
 
 /// 화면에 나타나지 않는 윈도우 데스크톱. 여기서 띄운 창은 보이지도, 최소화되지도, 입력을 뺏지도 않는다.
 sealed class HiddenDesktop : IDisposable
 {
-    public readonly string Name = "SnuwTest" + Guid.NewGuid().ToString("N")[..8];
+    public readonly string Name = "MikaTest" + Guid.NewGuid().ToString("N")[..8];
     readonly IntPtr handle;
     readonly IntPtr job;
 

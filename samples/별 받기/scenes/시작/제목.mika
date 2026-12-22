@@ -1,7 +1,7 @@
-import SNUWFIELD
+import MikaEngine
 from project import Vars
 
-class Jemok : SNUWFIELD.GameObject {
+class Jemok : MikaEngine.GameObject {
     function init(Vars vars) {
         super.init("제목", "text")
         Vars this.vars = vars

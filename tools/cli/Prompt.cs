@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Snuwfield.Cli;
+namespace MikaEngine.Cli;
 
 /// 명령 하나. 영어 이름과 한글 이름을 모두 쓸 수 있다
 sealed record Order(string Name, string Hangul, string Help, params string[] More)

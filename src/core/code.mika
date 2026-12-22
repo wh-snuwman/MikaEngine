@@ -333,13 +333,13 @@ class Writer {
     function num(float v) -> string { return "${model.numValue(v)}" }
     function object() -> string {
         Obj o = this.o
-        this.line(0, "import SNUWFIELD")
+        this.line(0, "import MikaEngine")
         this.line(0, "from project import Vars")
         list<list<Block>> parts = zones(o)
         for b in parts[0] { this.outside(b) }
         if (o.header != "") { this.raw(0, o.header) }
         this.line(0, "")
-        this.line(0, "class ${model.classOf(o)} : SNUWFIELD.GameObject {")
+        this.line(0, "class ${model.classOf(o)} : MikaEngine.GameObject {")
         this.line(1, "function init(Vars vars) {")
         this.line(2, "super.init(${expr.literal(o.name)}, ${expr.literal(o.shape)})")
         this.line(2, "Vars this.vars = vars")
@@ -1861,7 +1861,7 @@ class Parser {
             if (!found && this.is_(start, "class") && this.is_(start + 2, ":")) {
                 int k = start + 3
                 while (!this.is_(k, "{") && this.toks[k].kind != "nl" && this.toks[k].kind != "end") { k += 1 }
-                if (this.is_(k, "{") && this.source(start + 3, k).trim() in ["SNUWFIELD.GameObject", "MikaEngine.GameObject", "GameObject"]) {
+                if (this.is_(k, "{") && this.source(start + 3, k).trim() in ["MikaEngine.GameObject", "MikaEngine.GameObject", "GameObject"]) {
                     found = true
                     string cls = this.toks[start + 1].text
                     this.pos = k + 1
@@ -1875,7 +1875,7 @@ class Parser {
                 this.fail("짝이 맞지 않는 괄호예요: " + this.tok().text) else return
             }
             string text = this.source(start, end)
-            if (text in ["import SNUWFIELD", "import MikaEngine", "from project import Vars"]) {
+            if (text in ["import MikaEngine", "import SNUWFIELD", "from project import Vars"]) {
                 this.pos = end
                 continue
             }
@@ -1884,14 +1884,14 @@ class Parser {
             if (!found && around[-1].op == "comment") {
                 int k = this.pos
                 while (this.toks[k].kind == "nl") { k += 1 }
-                if (this.is_(k, "class") && this.is_(k + 2, ":") && this.toks[k + 3].text in ["SNUWFIELD", "MikaEngine", "GameObject"]) {
+                if (this.is_(k, "class") && this.is_(k + 2, ":") && this.toks[k + 3].text in ["MikaEngine", "SNUWFIELD", "GameObject"]) {
                     o.header = text
                     around.pop()
                 }
             }
         }
         if (!found) {
-            this.fail("class 이름 : SNUWFIELD.GameObject 가 필요해요") else return
+            this.fail("class 이름 : MikaEngine.GameObject 가 필요해요") else return
         }
         for b in o.scripts { around.push(b) }
         o.scripts = around

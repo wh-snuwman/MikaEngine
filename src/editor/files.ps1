@@ -22,7 +22,7 @@ if ($Mode -eq "pack") {
     if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp }
     $zip = [IO.Compression.ZipFile]::Open($tmp, "Create", [Text.Encoding]::UTF8)
     foreach ($f in Get-ChildItem -LiteralPath $root -Recurse -File) {
-        if ($f.Extension -in ".exe", ".o", ".obj", ".pdb", ".snuw") { continue }
+        if ($f.Extension -in ".exe", ".o", ".obj", ".pdb", ".mikaproj", ".snuw") { continue }
         $name = $f.FullName.Substring($root.Length + 1).Replace("\", "/")
         [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f.FullName, $name) | Out-Null
     }

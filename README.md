@@ -1,10 +1,10 @@
-# SNUWFIELD
+# Mika Engine
 
 블록과 Mika 코드를 오가며 만드는 2D 게임 엔진. 편집기, 실행기, 빌드한 게임이 모두 Mika로 작성되어 있다.
 
 ## 실행
 
-`SNUWFIELD.exe`를 연다. 없으면 먼저 빌드한다(PATH에 `mika` 필요).
+`Mika Engine.exe`를 연다. 없으면 먼저 빌드한다(PATH에 `mika` 필요).
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build.ps1
@@ -25,7 +25,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | Tab | 코드 제안 넣기 |
 | Shift+휠 | 옆으로 스크롤 |
 
-## MikaEngine CLI
+## Mika Engine CLI
 
 터미널에서 AI와 이야기하며 게임을 만든다. AI는 열려 있는 게임의 파일만 읽고 쓰며, 스스로 검사하고 모의 실행하고 화면을 본다. AI는 Claude(Claude Code), ChatGPT(Codex CLI), Gemini(Gemini CLI) 가운데 고른다. 설치된 공식 프로그램으로 연결하므로 로그인과 키는 그 프로그램의 것을 그대로 쓴다. Gemini CLI는 `GEMINI_API_KEY` 환경 변수가 필요하다.
 
@@ -38,11 +38,11 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 
 `/`를 치면 명령이 나오고 위아래 화살표로 고른다. 모든 명령은 한글로도 쓴다: `/실행`, `/되돌리기`, `/인공지능`, `/모델`, `/화면`, `/상태` 등. Shift+Tab은 파일을 고치지 않는 계획 모드를 켜고 끈다. 편집기에서 같은 게임을 열어 두면 바뀐 것이 바로 보인다.
 
-처음 화면의 아이콘과 주요 색은 `src/assets/mika.png`에서 뽑는다. 파일만 바꾸면 따라 바뀐다. 다른 그림은 `mikaengine --art 그림 --size 40 --style ascii`로 바꿔 볼 수 있다(`braille`, `block`도 된다).
+처음 화면의 아이콘과 주요 색은 `src/assets/cli.png`에서 뽑는다. 엔진 아이콘은 `src/assets/engine.png`다. 그림을 바꾼 뒤 `tools/icons.ps1`과 `build.ps1`을 돌리면 창과 실행 파일의 아이콘도 바뀐다. 다른 그림은 `mikaengine --art 그림 --size 40 --style ascii`로 바꿔 볼 수 있다(`braille`, `block`도 된다).
 
 ## 상단 메뉴
 
-- 파일: 새 프로젝트, 열기, 예제, 저장, 사본, 불러오기, 내보내기, exe 빌드. 내보낸 `.snuw`는 프로젝트를 통째로 묶은 파일(zip)이고, 불러오면 `projects`에 새 폴더로 풀린다.
+- 파일: 새 프로젝트, 열기, 예제, 저장, 사본, 불러오기, 내보내기, exe 빌드. 내보낸 `.mikaproj`는 프로젝트를 통째로 묶은 파일(zip)이고, 불러오면 `projects`에 새 폴더로 풀린다.
 - 편집: 되돌리기, 다시 하기, 복제, 삭제, 그룹, 블록 정리
 - 오브젝트: 오브젝트 추가 창
 - 설정: 저장, 화면, 블록, 코드, 무대, 실행, AI, 프로젝트, 단축키. 바로 적용되고 `settings.json`에 남는다. 항목은 `src/editor/settings.mika`의 표에 있다.
@@ -108,12 +108,12 @@ bin\editor.exe --check "projects/게임 이름"
 
 ## 폴더
 
-- `src/SNUWFIELD.mika` 게임이 `import SNUWFIELD`으로 쓰는 모듈
+- `src/MikaEngine.mika` 게임이 `import MikaEngine`으로 쓰는 모듈
 - `src/core` 그리기, 식, 블록 목록, 프로젝트, 블록과 코드 변환(`code.mika`), 저장(`store.mika`), 실행기, 소리
 - `src/editor` 편집기, 블록 화면, 코드 편집기, AI 도우미
 - `samples` 예제 3개, `projects` 만든 게임
 
-블록 추가: `src/core/blocks.mika`의 목록에 한 줄, `src/SNUWFIELD.mika`와 `src/core/runtime.mika`에 동작을 쓴다. 팔레트, 검사기, AI 설명서에는 저절로 들어간다.
+블록 추가: `src/core/blocks.mika`의 목록에 한 줄, `src/MikaEngine.mika`와 `src/core/runtime.mika`에 동작을 쓴다. 팔레트, 검사기, AI 설명서에는 저절로 들어간다.
 
 ## 시험
 

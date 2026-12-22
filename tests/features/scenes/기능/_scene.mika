@@ -1,4 +1,4 @@
-import SNUWFIELD
+import MikaEngine
 from project import Vars
 import "탐정.mika" as o1
 import "상태.mika" as o2
@@ -11,16 +11,16 @@ import "화살.mika" as o8
 import "값.mika" as o9
 import "위성.mika" as o10
 
-function build(SNUWFIELD.Game game, Vars vars) -> void {
+function build(MikaEngine.Game game, Vars vars) -> void {
     game.background = "#202020"
-    game.add(function() -> SNUWFIELD.GameObject { return o1.Seeker(vars) })
-    game.add(function() -> SNUWFIELD.GameObject { return o2.Brain(vars) })
-    game.add(function() -> SNUWFIELD.GameObject { return o3.Jumper(vars) })
-    game.add(function() -> SNUWFIELD.GameObject { return o4.Ledge(vars) })
-    game.add(function() -> SNUWFIELD.GameObject { return o5.Floor(vars) })
-    game.add(function() -> SNUWFIELD.GameObject { return o6.Block2(vars) })
-    game.add(function() -> SNUWFIELD.GameObject { return o7.Goal(vars) })
-    game.addInactive(function() -> SNUWFIELD.GameObject { return o8.Arrow(vars) })
-    game.add(function() -> SNUWFIELD.GameObject { return o9.Values(vars) })
-    game.add(function() -> SNUWFIELD.GameObject { return o10.Moon(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o1.Seeker(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o2.Brain(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o3.Jumper(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o4.Ledge(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o5.Floor(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o6.Block2(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o7.Goal(vars) })
+    game.addInactive(function() -> MikaEngine.GameObject { return o8.Arrow(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o9.Values(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o10.Moon(vars) })
 }

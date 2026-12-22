@@ -1,6 +1,6 @@
 using System.IO;
 
-namespace Snuwfield.Tester;
+namespace MikaEngine.Tester;
 
 /// 시험 하나. Script가 있으면 편집기를 눌러 보는 화면 시험이고, 없으면 글로 결과를 내는 프로그램이다.
 sealed record Case(string Id, string Name, string? Script, string Sample, string Exe, string Args, bool Alone)
@@ -43,6 +43,6 @@ sealed record Case(string Id, string Name, string? Script, string Sample, string
         foreach (string from in new[] { AppContext.BaseDirectory, Environment.CurrentDirectory })
             for (var d = new DirectoryInfo(from); d != null; d = d.Parent)
                 if (File.Exists(Path.Combine(d.FullName, @"src\main.mika")) && Directory.Exists(Path.Combine(d.FullName, "tests"))) return d.FullName;
-        throw new InvalidOperationException("엔진 폴더를 찾을 수 없어요. SNUWFIELD 폴더 안에서 실행해 주세요.");
+        throw new InvalidOperationException("엔진 폴더를 찾을 수 없어요. Mika Engine 폴더 안에서 실행해 주세요.");
     }
 }

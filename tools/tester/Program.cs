@@ -2,11 +2,11 @@ using System.IO;
 using System.Text;
 using System.Windows;
 
-namespace Snuwfield.Tester;
+namespace MikaEngine.Tester;
 
-/// SNUWFIELD 테스트 프로그램.  인자가 없으면 창, --cli면 글로만.
-///   snuwtest --cli [시험 이름 ...] [--jobs 수] [--repeat 수] [--shots 폴더]
-///   snuwtest --picture 파일.png 반복 초   화면 밖에서 전부 돌리며 그 시간의 창 모습을 저장하고, 다 돌면 끝난다
+/// Mika Engine 테스트 프로그램.  인자가 없으면 창, --cli면 글로만.
+///   mikatest --cli [시험 이름 ...] [--jobs 수] [--repeat 수] [--shots 폴더]
+///   mikatest --picture 파일.png 반복 초   화면 밖에서 전부 돌리며 그 시간의 창 모습을 저장하고, 다 돌면 끝난다
 static class Program
 {
     [STAThread]
@@ -16,7 +16,7 @@ static class Program
         try { root = Case.FindRoot(); }
         catch (InvalidOperationException e)
         {
-            if (args.Contains("--cli")) Console.Error.WriteLine(e.Message); else MessageBox.Show(e.Message, "SNUWFIELD Test");
+            if (args.Contains("--cli")) Console.Error.WriteLine(e.Message); else MessageBox.Show(e.Message, "Mika Engine Test");
             return 2;
         }
         if (args.Contains("--cli")) return Cli(root, args).GetAwaiter().GetResult();

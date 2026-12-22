@@ -1,4 +1,4 @@
-// SNUWFIELD 편집기.   실행: mika src/main.mika   (엔진 폴더에서)
+// Mika Engine 편집기.   실행: mika src/main.mika   (엔진 폴더에서)
 //   인자: 프로젝트 폴더,  --test 파일 (자동 시험)
 //         --new, --sync, --run (창 없이 쓰는 명령. editor/outside.mika)
 //         --guide (프로젝트 형식과 블록 설명 출력),  --check 폴더 (프로젝트 검사)

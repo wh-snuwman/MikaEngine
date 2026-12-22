@@ -1,7 +1,7 @@
-import SNUWFIELD
+import MikaEngine
 
-function settings() -> SNUWFIELD.Settings {
-    return SNUWFIELD.Settings("벽돌 깨기", 960, 540)
+function settings() -> MikaEngine.Settings {
+    return MikaEngine.Settings("벽돌 깨기", 960, 540)
 }
 
 // 모든 오브젝트가 함께 쓰는 변수. 코드에서는 this.vars.이름

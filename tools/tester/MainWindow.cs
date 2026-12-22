@@ -8,7 +8,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
-namespace Snuwfield.Tester;
+namespace MikaEngine.Tester;
 
 /// 모든 시험의 화면을 한 창에 바둑판으로 보여 준다
 sealed class MainWindow : Window
@@ -37,7 +37,7 @@ sealed class MainWindow : Window
     {
         this.root = root;
         runner = new Runner(root);
-        Title = "SNUWFIELD Test";
+        Title = "Mika Engine Test";
         (Width, Height, MinWidth, MinHeight) = (1440, 900, 900, 560);
         (Background, Foreground, FontFamily) = (bg, ink, new("Malgun Gothic, Segoe UI"));
         WindowStartupLocation = WindowStartupLocation.CenterScreen;

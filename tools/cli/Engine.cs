@@ -1,22 +1,22 @@
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Text;
-using Snuwfield.Tester;
+using MikaEngine.Tester;
 
-namespace Snuwfield.Cli;
+namespace MikaEngine.Cli;
 
 /// 엔진 프로그램을 불러 검사하고, 돌려 보고, 만든다
 sealed class Engine
 {
     public readonly string Root = FindRoot();
     readonly string exe;
-    public string Work => Environment.GetEnvironmentVariable("SNUW_HOME") is { Length: > 0 } set ? set : Path.Combine(Root, @".mika\cli");
+    public string Work => Environment.GetEnvironmentVariable("MIKA_CLI_HOME") is { Length: > 0 } set ? set : Path.Combine(Root, @".mika\cli");
 
     public Engine()
     {
         // 개발 중에는 bin\editor.exe가 더 새것일 수 있다
-        exe = new[] { "SNUWFIELD.exe", @"bin\editor.exe" }.Select(f => Path.Combine(Root, f)).Where(File.Exists).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault()
-            ?? throw new InvalidOperationException("SNUWFIELD.exe가 없어요. build.ps1로 먼저 만들어 주세요.");
+        exe = new[] { "Mika Engine.exe", @"bin\editor.exe" }.Select(f => Path.Combine(Root, f)).Where(File.Exists).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault()
+            ?? throw new InvalidOperationException("Mika Engine.exe가 없어요. build.ps1로 먼저 만들어 주세요.");
         Directory.CreateDirectory(Work);
         foreach (string old in Directory.GetFiles(Work, "play-*.exe")) try { File.Delete(old); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
@@ -24,8 +24,8 @@ sealed class Engine
     {
         foreach (string from in new[] { AppContext.BaseDirectory, Environment.CurrentDirectory })
             for (var d = new DirectoryInfo(from); d != null; d = d.Parent)
-                if (File.Exists(Path.Combine(d.FullName, @"src\SNUWFIELD.mika"))) return d.FullName;
-        throw new InvalidOperationException("엔진 폴더를 찾을 수 없어요. SNUWFIELD 폴더 안에 두고 실행해 주세요.");
+                if (File.Exists(Path.Combine(d.FullName, @"src\MikaEngine.mika"))) return d.FullName;
+        throw new InvalidOperationException("엔진 폴더를 찾을 수 없어요. Mika Engine 폴더 안에 두고 실행해 주세요.");
     }
 
     public static async Task<(int Code, string Text)> Run(string file, string folder, int seconds, CancellationToken stop, Dictionary<string, string>? env, params string[] args)
@@ -73,7 +73,7 @@ sealed class Engine
     /// 보이지 않는 데스크톱에서 게임을 돌리고 그때의 화면을 PNG로 가져온다
     public Task<byte[]> Look(Workspace w, double seconds, string[] keys, CancellationToken stop) => Task.Run(() =>
     {
-        string temp = Path.Combine(Path.GetTempPath(), "snuw-look-" + Guid.NewGuid().ToString("N")[..8]);
+        string temp = Path.Combine(Path.GetTempPath(), "mika-look-" + Guid.NewGuid().ToString("N")[..8]);
         try
         {
             // 편집기가 저장하더라도 진짜 게임은 바뀌지 않게 사본으로 돌린다
