@@ -8,6 +8,7 @@ import core.store
 import editor.ai
 import editor.editor
 import editor.autotest
+import editor.view
 
 list<string> args = os.args()
 if (args.len() > 0 && args[0] == "--guide") {
@@ -46,10 +47,15 @@ if (!app.g.ok) {
 if (script == "") { graphics.maximizeWindow() }
 app.start(folder)
 var test = autotest.Script(script)
+var shown = view.View()
 while (!graphics.shouldClose() && !app.quit) {
     graphics.pollEvents()
     if (script != "") {
         test.step(app)
+        if (shown.on) {
+            shown.frame(app, test)
+            continue
+        }
     }
     app.frame()
     graphics.swapBuffers()

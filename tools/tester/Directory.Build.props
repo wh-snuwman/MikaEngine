@@ -1,0 +1,7 @@
+<Project>
+  <!-- 중간 산출물도 git이 보지 않는 bin 아래에 둔다 -->
+  <PropertyGroup>
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)..\..\bin\tester\obj\</BaseIntermediateOutputPath>
+    <BaseOutputPath>$(MSBuildThisFileDirectory)..\..\bin\tester\out\</BaseOutputPath>
+  </PropertyGroup>
+</Project>

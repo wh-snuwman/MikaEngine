@@ -120,6 +120,7 @@ void main() {
         return out
     }
     function draw(Form f, float x, float y, Color fill, Color line, float width, float alpha) -> void {
+        if (this.g.still) { return }
         float s = this.g.scale
         float h = (f.bodies > 0 ? f.footY + f.footH : (f.hat ? 36.0 : f.h)) + TIP()
         int id = this.shader

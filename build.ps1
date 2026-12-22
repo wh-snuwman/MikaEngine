@@ -41,5 +41,19 @@ New-Item -ItemType Directory docs -Force | Out-Null
 $guide = (& .\bin\editor.exe --guide) -join "`n"
 if ($LASTEXITCODE -ne 0) { throw "설명서를 만들지 못했어요" }
 [IO.File]::WriteAllText("$PSScriptRoot\docs\PROJECT_FORMAT.md", $guide + "`n")
-if ($Test) { & "$PSScriptRoot\tests\all.ps1"; if ($LASTEXITCODE -ne 0) { throw "시험 실패" } }
+if ($Test) {
+    # 테스트 프로그램(tools\tester). 시험 창은 숨은 데스크톱에서 돌아서 화면을 가리지 않는다
+    $tester = "$PSScriptRoot\bin\tester\snuwtest.exe"
+    $newest = (Get-ChildItem tools\tester -File | Sort-Object LastWriteTime | Select-Object -Last 1).LastWriteTime
+    if (-not (Test-Path $tester) -or (Get-Item $tester).LastWriteTime -lt $newest) {
+        dotnet publish tools\tester -c Release -v q -o bin\tester | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "테스트 프로그램 빌드 실패 (.NET SDK 10 이상이 필요해요)" }
+    }
+    $window = "$PSScriptRoot\SNUWFIELD Test.exe"
+    if (-not (Test-Path $window) -or (Get-Item $window).LastWriteTime -lt (Get-Item $tester).LastWriteTime) {
+        try { Copy-AsWindowApp $tester $window } catch { Write-Host "SNUWFIELD Test.exe가 켜져 있어 바꾸지 못했어요" }
+    }
+    & $tester --cli | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "시험 실패" }
+}
 Write-Host "완료: SNUWFIELD.exe"

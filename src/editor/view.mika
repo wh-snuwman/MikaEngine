@@ -1,0 +1,60 @@
+// 테스트 프로그램(tools/tester)에 화면을 내주는 창구. 시험 창은 숨은 데스크톱에 있어서 밖에서는 찍을 수 없다.
+// 클릭과 계산은 매 프레임 하고, 그리기는 1초에 한 번만 해서 파일로 내준다. (환경 변수 MIKA_VIEW=1 일 때만)
+//   .mika/view.raw = 아래 줄부터 BGRA,  .mika/view.txt = 너비 높이 몇 번째
+import graphics
+from editor.editor import Editor
+from editor.autotest import Script
+
+extern function glReadPixels(int, int, int, int, int, int, string) -> int
+extern function _open(string, int, int) -> int
+extern function _lseek(int, int, int) -> int
+extern function _write(int, string, int) -> int
+extern function _flushall() -> int
+
+class View {
+    function init() {
+        string on = os.env("MIKA_VIEW") else ""
+        bool this.on = on == "1"
+        int this.file = -1
+        int this.count = 0
+        string this.box = "................"
+        int this.idle = 0
+        float this.last = 0.0
+        float this.tick = 0.0
+    }
+    function give() -> void {
+        int w = graphics.windowWidth()
+        int h = graphics.windowHeight()
+        if (w < 1 || h < 1) { return }
+        // 문자열을 C가 채우는 그릇으로 쓴다
+        while (this.box.len() < w * h * 4) { this.box += this.box }
+        // 쓰기 | 만들기 | 바이너리 | 되도록 메모리에만
+        if (this.file < 0) { this.file = _open(".mika/view.raw", 1 + 256 + 32768 + 4096, 384) }
+        if (this.file < 0) { return }
+        glReadPixels(0, 0, w, h, 32993, 5121, this.box)
+        _lseek(this.file, 0, 0)
+        _write(this.file, this.box, w * h * 4)
+        this.count += 1
+        file.write(".mika/view.txt", "${w} ${h} ${this.count}") else false
+    }
+    // 한 프레임. 그림은 1초에 한 번이나 시험이 화면을 찍을 때만 새로 그린다
+    function frame(Editor e, Script test) -> void {
+        float now = time.now()
+        bool look = test.look || now - this.last >= 1.0
+        // 오래 기다리는 동안은 네 번에 한 번만 계산한다. 여러 시험이 같이 돌 때 CPU를 아낀다
+        this.idle = look || test.wait < 5 || this.idle == 3 ? 0 : this.idle + 1
+        e.g.still = !look
+        if (this.idle == 0) { e.frame() }
+        if (look) {
+            this.last = now
+            test.look = false
+            this.give()
+            _flushall()     // 모아 둔 시험 기록도 같이 내보낸다
+            graphics.swapBuffers()
+        }
+        // 시험의 '기다리기'가 실제 화면과 같은 시간이 되도록 초당 60번으로 맞춘다
+        this.tick = maxFloat(this.tick + 1.0 / 60.0, time.now() - 0.1)
+        float rest = this.tick - time.now()
+        time.sleep(rest > 0.0005 ? rest : 0.0005)
+    }
+}

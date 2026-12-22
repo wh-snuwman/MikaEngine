@@ -25,6 +25,7 @@ class Script {
         int this.phase = 0
         bool this.carry = false
         bool this.failed = false
+        bool this.look = false          // 다음 프레임은 꼭 그린다 (화면을 찍기 전)
         float this.since = 0.0
         string trace = os.env("MIKA_TRACE") else ""
         bool this.trace = trace == "1"
@@ -395,8 +396,13 @@ store.Files want = store.filesOf(e.p, e.cat)
             // 바깥의 캡처 스크립트가 파일을 만들 때까지 멈춰 있는다
             string flag = ".mika/shot.txt"
             if (this.phase == 0) {
-                file.write(flag, w[1]) else false
+                this.look = true
                 this.phase = 1
+                return
+            }
+            if (this.phase == 1) {
+                file.write(flag, w[1]) else false
+                this.phase = 2
                 return
             }
             if (file.exists(flag)) {

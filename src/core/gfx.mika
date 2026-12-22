@@ -116,6 +116,7 @@ class Gfx {
         int this.shape = -1
         int this.picture = -1
         float this.time = 0.0
+        bool this.still = false         // 계산만 하고 그리지는 않는 프레임 (시험용)
         if (this.ok) {
             this.loadShaders()
         }
@@ -310,6 +311,7 @@ void main() {
 
     function begin(string background) -> void {
         this.time = time.now()
+        if (this.still) { return }
         Color c = this.color(background)
         graphics.clear(c.r, c.g, c.b, 1.0)
         graphics.setUniform1f(this.shape, "u_time", this.time)
@@ -317,7 +319,7 @@ void main() {
 
     // 가운데 좌표, 전체 크기. deg는 반시계 방향 각도
     function shapeAt(int kind, float cx, float cy, float w, float h, float deg, Color fill, float alpha, float option, Color line, float lineWidth) -> void {
-        if (w <= 0.0 || h <= 0.0 || alpha <= 0.0) {
+        if (this.still || w <= 0.0 || h <= 0.0 || alpha <= 0.0) {
             return
         }
         float s = this.scale
@@ -372,7 +374,7 @@ void main() {
     }
     // 그림을 cols x rows 칸으로 나눠 cell번(왼쪽 위부터 0)만 그린다
     function imageCell(int handle, float cx, float cy, float w, float h, float deg, float alpha, bool flip, int cols, int rows, int cell) -> void {
-        if (handle < 0 || w <= 0.0 || h <= 0.0) {
+        if (this.still || handle < 0 || w <= 0.0 || h <= 0.0) {
             return
         }
         float s = this.scale
@@ -430,7 +432,7 @@ void main() {
         this.textColor(s, x, y, size, true, this.color(hex), 1.0)
     }
     function textColor(string s, float x, float y, float size, bool bold, Color c, float alpha) -> void {
-        if (s == "") {
+        if (this.still || s == "") {
             return
         }
         float k = this.scale
@@ -469,6 +471,7 @@ void main() {
         return w
     }
     function mono(string s, float x, float y, float size, string hex) -> void {
+        if (this.still) { return }
         float k = this.scale
         Color c = this.color(hex)
         for r in this.runs(s) {
