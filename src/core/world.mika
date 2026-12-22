@@ -1,5 +1,5 @@
 // 게임 세계: 오브젝트(Actor), 물리, 카메라, 효과, 이벤트.
-// 편집기의 즉시 실행기(runtime.mika)와 컴파일된 게임(MikaEngine.mika)이 이 파일 하나를 함께 쓴다.
+// 편집기의 즉시 실행기(runtime.mika)와 컴파일된 게임(SNUWFIELD.mika)이 이 파일 하나를 함께 쓴다.
 import core.gfx
 import core.blocks
 from core.gfx import Gfx, Color

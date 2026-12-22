@@ -1,4 +1,4 @@
-import MikaEngine
+import SNUWFIELD
 from project import Vars
 import "구름.mika" as o1
 import "구름2.mika" as o2
@@ -19,23 +19,23 @@ import "플레이어.mika" as o16
 import "점수판.mika" as o17
 
 // 먼저 쓴 것이 뒤에 그려진다
-function build(MikaEngine.Game game, Vars vars) -> void {
+function build(SNUWFIELD.Game game, Vars vars) -> void {
     game.background = "#cfeeff"
-    game.add(function() -> MikaEngine.GameObject { return o1.Cloud(vars) })
-    game.add(function() -> MikaEngine.GameObject { return o2.Cloud2(vars) })
-    game.add(function() -> MikaEngine.GameObject { return o3.Ground(vars) })
-    game.add(function() -> MikaEngine.GameObject { return o4.Platform1(vars) })
-    game.add(function() -> MikaEngine.GameObject { return o5.Platform2(vars) })
-    game.add(function() -> MikaEngine.GameObject { return o6.MovingPlatform(vars) })
-    game.add(function() -> MikaEngine.GameObject { return o7.Platform3(vars) })
-    game.add(function() -> MikaEngine.GameObject { return o8.Spike(vars) })
-    game.add(function() -> MikaEngine.GameObject { return o9.Star(vars) })
-    game.add(function() -> MikaEngine.GameObject { return o10.Star2(vars) })
-    game.add(function() -> MikaEngine.GameObject { return o11.Star3(vars) })
-    game.add(function() -> MikaEngine.GameObject { return o12.Star4(vars) })
-    game.add(function() -> MikaEngine.GameObject { return o13.Star5(vars) })
-    game.add(function() -> MikaEngine.GameObject { return o14.Monster(vars) })
-    game.add(function() -> MikaEngine.GameObject { return o15.Flag(vars) })
-    game.add(function() -> MikaEngine.GameObject { return o16.Player(vars) })
-    game.add(function() -> MikaEngine.GameObject { return o17.ScoreBoard(vars) })
+    game.add(function() -> SNUWFIELD.GameObject { return o1.Cloud(vars) })
+    game.add(function() -> SNUWFIELD.GameObject { return o2.Cloud2(vars) })
+    game.add(function() -> SNUWFIELD.GameObject { return o3.Ground(vars) })
+    game.add(function() -> SNUWFIELD.GameObject { return o4.Platform1(vars) })
+    game.add(function() -> SNUWFIELD.GameObject { return o5.Platform2(vars) })
+    game.add(function() -> SNUWFIELD.GameObject { return o6.MovingPlatform(vars) })
+    game.add(function() -> SNUWFIELD.GameObject { return o7.Platform3(vars) })
+    game.add(function() -> SNUWFIELD.GameObject { return o8.Spike(vars) })
+    game.add(function() -> SNUWFIELD.GameObject { return o9.Star(vars) })
+    game.add(function() -> SNUWFIELD.GameObject { return o10.Star2(vars) })
+    game.add(function() -> SNUWFIELD.GameObject { return o11.Star3(vars) })
+    game.add(function() -> SNUWFIELD.GameObject { return o12.Star4(vars) })
+    game.add(function() -> SNUWFIELD.GameObject { return o13.Star5(vars) })
+    game.add(function() -> SNUWFIELD.GameObject { return o14.Monster(vars) })
+    game.add(function() -> SNUWFIELD.GameObject { return o15.Flag(vars) })
+    game.add(function() -> SNUWFIELD.GameObject { return o16.Player(vars) })
+    game.add(function() -> SNUWFIELD.GameObject { return o17.ScoreBoard(vars) })
 }

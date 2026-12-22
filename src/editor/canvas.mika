@@ -9,6 +9,9 @@ from core.blocks import Catalog, Spec, Param
 from core.model import Block, Obj, Project, Scene
 from editor.ui import UI
 from editor.skin import Skin, Form
+import editor.reporter
+import core.expr
+from core.expr import Expr, Names
 
 // 블록이 들어갈 수 있는 자리. owner의 part번째 묶음에서 index번째. part가 3이면 떼어 둔 묶음의 머리 위
 class Slot {
@@ -49,6 +52,48 @@ class Bit {
         int this.param = param          // -1이면 글자
         string this.look = look         // word pill hex pick color note
         float this.w = w
+        reporter.Node this.node = null     // 값 블록이 든 칸
+        string this.mode = "expr"          // expr text args
+        int this.sub = -1                  // args의 몇 번째
+    }
+}
+// 값 블록의 조각 하나가 화면에 있는 자리
+class Hole {
+    function init(Block block, int param, string mode, list<int> path, string want, float x, float y, float w, float h) {
+        Block this.block = block
+        int this.param = param
+        string this.mode = mode
+        list<int> this.path = path
+        string this.want = want
+        float this.x = x
+        float this.y = y
+        float this.w = w
+        float this.h = h
+    }
+}
+// 누른 값 블록. from_이 없으면 목록이나 매개변수에서 꺼낸 것
+class Pull {
+    function init(Expr e, Hole from_) {
+        Expr this.e = e
+        Hole this.from_ = from_
+    }
+}
+// 블록 목록의 한 줄: 블록, 값 블록, 단추, 분류 이름
+class Item {
+    function init(string cat, string kind) {
+        string this.cat = cat
+        string this.kind = kind      // block value make
+        Block this.block = null
+        Spec this.spec = null
+        string this.expr = ""
+        string this.help = ""
+    }
+}
+class Spot_ {
+    function init(reporter.Node node, float x, float mid) {
+        reporter.Node this.node = node
+        float this.x = x
+        float this.mid = mid
     }
 }
 class Line_ {
@@ -117,6 +162,19 @@ class Canvas {
         Block this.menuBlock = null     // 오른쪽 단추
         Block this.codeBlock = null     // 코드 블록을 고치고 싶다
         float this.size = 13.0
+        gfx.Rect this.seen = null       // 블록 화면의 자리
+        list<blocks.Reporter> this.values = blocks.reporters()
+        // 값 블록
+        Names this.names = Names()
+        dict<string:reporter.Node> this.nodes = {}
+        list<Hole> this.holes = []
+        Pull this.pull = null           // 누르기만 한 값 블록
+        Pull this.carried = null        // 끌고 있는 값 블록
+        list<int> this.askPath = []
+        string this.askMode = "expr"
+        string this.askKind = ""
+        bool this.askFunc = false       // 함수 만들기 창
+        Block this.askDef = null        // 고칠 함수. 없으면 새로 만든다
         // 설정에서 정하는 것
         bool this.chain = true          // 끌 때 아래 블록도 함께
         float this.near = 26.0          // 이만큼 가까우면 붙는다
@@ -137,9 +195,11 @@ class Canvas {
         if (b.op == "loose") { return this.stackHeight(b.body, b.id, 0) }
         Spec s = this.cat.find(b.op)
         if (this.isCode(b)) { return maxFloat(float(minInt(b.args[0].split("\n").len(), 12)) * 17.0 + 13.0, skin.ROW()) }
-        if (s == null || s.bodies == 0) { return skin.ROW() }
+        if (s == null) { return skin.ROW() }
         if (s.hat) { return skin.HAT() + this.stackHeight(b.body, b.id, 0) }
-        float h = skin.ROW() + this.stackHeight(b.body, b.id, 0) + skin.FOOT()
+        float row = this.rowOf(b, s)
+        if (s.bodies == 0) { return row }
+        float h = row + this.stackHeight(b.body, b.id, 0) + skin.FOOT()
         if (s.bodies == 2) { h += skin.ELSE() + this.stackHeight(b.other, b.id, 1) }
         return h
     }
@@ -166,36 +226,124 @@ class Canvas {
         if (kind == "comment") { return "note" }
         return kind in ["num", "any", "text", "word", "args", "name", "params", "list"] ? "pill" : "pick"
     }
-    function measure(Block b, Spec s) -> Line_ {
-        Line_ out = Line_()
-        string rest = s.label
-        while (rest != "") {
-            int open = rest.indexOf("{")
-            string word = (open < 0 ? rest : rest[0:open]).trim()
-            if (word != "") { out.bits.push(Bit(word, -1, "word", this.g.textWidth(word, this.size, false))) }
-            if (open < 0) { break }
-            int n = int(rest[open + 1:open + 2]) else 0
-            rest = rest[open + 3:]
-            string look = this.lookOf(s.params[n].kind)
-            if (look == "color") {
-                out.bits.push(Bit("", n, look, 26.0))
-                continue
+    // 칸의 식을 값 블록 조각으로. 값 블록이 아니면 null
+    function nodeOf(string raw, string mode, string want) -> reporter.Node {
+        string key = "${mode} ${want} ${raw}"
+        if (key in this.nodes) { return this.nodes[key] }
+        Expr e = reporter.read(raw, mode, this.names)
+        if (e == null) { return null }
+        if (this.nodes.len() > 800) { this.nodes = {} }
+        reporter.Node n = reporter.build(e, [], want, this.g, this.size)
+        this.nodes[key] = n
+        return n
+    }
+    // 값 칸 하나. 값 블록이나 값이면 조각 나무를 붙인다
+    function slotBit(string raw, int param, string kind) -> Bit {
+        if (kind in ["num", "any", "cond", "list", "text"]) {
+            string mode = kind == "text" ? "text" : "expr"
+            reporter.Node n = this.nodeOf(raw, mode, kind)
+            if (n != null && (kind != "list" || n.look == "rep")) {
+                Bit bit = Bit("", param, "tree", maxFloat(n.w, 30.0))
+                bit.node = n
+                bit.mode = mode
+                return bit
             }
-            string shown = this.g.monoFit(n < b.args.len() ? this.argLabel(s.params[n], b.args[n]) : "", this.size, 260.0)
-            float pad = look == "pill" ? 16.0 : (look == "cond" ? 26.0 : (look == "pick" ? 27.0 : 4.0))
-            out.bits.push(Bit(shown, n, look, maxFloat(this.g.monoWidth(shown, this.size) + pad, 30.0)))
+        }
+        return null
+    }
+    function defOf(string name) -> Block {
+        if (this.obj == null) { return null }
+        for d in this.obj.scripts {
+            if (d.op == "def" && d.args.len() > 1 && d.args[0] == name) { return d }
+        }
+        return null
+    }
+    function word(Line_ out, string text) -> void { out.bits.push(Bit(text, -1, "word", this.g.textWidth(text, this.size, false))) }
+    // 함수 블록: 이름과 매개변수
+    function defLine(Block b) -> Line_ {
+        Line_ out = Line_()
+        this.word(out, "함수")
+        out.bits.push(Bit(b.args[0], 0, "fname", this.g.monoWidth(b.args[0], this.size) + 16.0))
+        model.ParamList ps = model.readParams(b.args[1])
+        for i in (0..ps.names.len() - 1) {
+            Bit chip = Bit(ps.names[i], 1, "chip", this.g.monoWidth(ps.names[i], this.size) + 20.0)
+            chip.mode = ps.types[i]
+            out.bits.push(chip)
+        }
+        return out
+    }
+    // 함수 실행 블록: 매개변수마다 칸 하나. 함수가 없으면 null
+    function callLine(Block b) -> Line_ {
+        Block d = this.defOf(b.args[0])
+        if (d == null) { return null }
+        model.ParamList ps = model.readParams(d.args[1])
+        Expr given = reporter.read(b.args[1], "args", this.names)
+        if (!ps.ok || given == null || given.kids.len() != ps.names.len()) { return null }
+        Line_ out = Line_()
+        this.word(out, b.args[0])
+        for i in (0..ps.names.len() - 1) {
+            this.word(out, ps.names[i])
+            string want = ps.types[i] == "bool" ? "cond" : (ps.types[i] == "num" ? "num" : "any")
+            reporter.Node n = reporter.build(given.kids[i], [i], want, this.g, this.size)
+            Bit bit = Bit("", 1, "tree", maxFloat(n.w, 30.0))
+            bit.node = n
+            bit.mode = "args"
+            bit.sub = i
+            out.bits.push(bit)
+        }
+        this.word(out, "실행")
+        return out
+    }
+    function measure(Block b, Spec s) -> Line_ {
+        Line_ out = null
+        if (b.op == "def" && b.args.len() > 1) { out = this.defLine(b) }
+        if (b.op == "call" && b.args.len() > 1) { out = this.callLine(b) }
+        if (out == null) {
+            out = Line_()
+            string rest = s.label
+            while (rest != "") {
+                int open = rest.indexOf("{")
+                string text = (open < 0 ? rest : rest[0:open]).trim()
+                if (text != "") { this.word(out, text) }
+                if (open < 0) { break }
+                int n = int(rest[open + 1:open + 2]) else 0
+                rest = rest[open + 3:]
+                string look = this.lookOf(s.params[n].kind)
+                if (look == "color") {
+                    out.bits.push(Bit("", n, look, 26.0))
+                    continue
+                }
+                Bit slot = n < b.args.len() ? this.slotBit(b.args[n], n, s.params[n].kind) : null
+                if (slot != null) {
+                    out.bits.push(slot)
+                    continue
+                }
+                string shown = this.g.monoFit(n < b.args.len() ? this.argLabel(s.params[n], b.args[n]) : "", this.size, 260.0)
+                float pad = look == "pill" ? 16.0 : (look == "cond" ? 26.0 : (look == "pick" ? 27.0 : 4.0))
+                out.bits.push(Bit(shown, n, look, maxFloat(this.g.monoWidth(shown, this.size) + pad, 30.0)))
+            }
         }
         float w = s.hat ? 41.0 : 11.0
         for bit in out.bits { w += bit.w + 6.0 }
         out.w = maxFloat(w + 7.0, s.hat ? 110.0 : 78.0)
         return out
     }
+    // 첫 줄의 높이. 값 블록이 겹겹이면 커진다
+    function rowOf(Block b, Spec s) -> float {
+        if (s.hat) { return skin.ROW() }
+        float tall = 20.0
+        for bit in this.measure(b, s).bits {
+            if (bit.node != null) { tall = maxFloat(tall, bit.node.h) }
+        }
+        return maxFloat(skin.ROW(), tall + 10.0)
+    }
     function formOf(Block b, Spec s, float w) -> Form {
-        Form f = Form(w, skin.ROW())
+        float row = this.rowOf(b, s)
+        Form f = Form(w, row)
         f.hat = s.hat
         f.bodies = s.hat ? 0 : s.bodies
         if (f.bodies > 0) {
-            f.footY = skin.ROW() + this.stackHeight(b.body, b.id, 0)
+            f.footY = row + this.stackHeight(b.body, b.id, 0)
             f.midY = f.footY
             if (f.bodies == 2) { f.footY += skin.ELSE() + this.stackHeight(b.other, b.id, 1) }
         }
@@ -242,8 +390,10 @@ class Canvas {
     // 첫 줄의 글자와 칸. 칸 위에 마우스가 있으면 true
     function row(Block b, Spec s, Line_ line, float x, float y, bool live) -> bool {
         float cx = x + (s.hat ? 41.0 : 11.0)
+        float high = s.hat ? skin.ROW() : this.rowOf(b, s)
         float top = y + (s.hat ? 3.0 : 0.0)
-        float ty = top + 8.0
+        float mid = top + high / 2.0 - 1.0
+        float ty = mid - 7.0
         bool onArg = false
         for bit in line.bits {
             if (bit.param < 0) {
@@ -251,9 +401,19 @@ class Canvas {
                 cx += bit.w + 6.0
                 continue
             }
-            float fy = top + 5.0
-            bool over = live && this.hover && this.drag.len() == 0 && this.ui.over(cx, fy - 1.0, bit.w, 22.0)
+            float fy = mid - 10.0
+            float tall = bit.node == null ? 20.0 : bit.node.h
+            bool over = live && this.hover && this.drag.len() == 0 && this.carried == null && this.ui.over(cx, mid - tall / 2.0 - 1.0, bit.w, tall + 2.0)
             if (live) { this.ui.spot("arg:${b.op}:${bit.param}", cx, fy, bit.w, 20.0) }
+            if (bit.node != null) {
+                this.tree(bit.node, cx, mid, bit.w, b, bit, live)
+                if (over) {
+                    onArg = true
+                    if (this.ui.pressed) { this.press(b, bit, bit.node, cx, mid) }
+                }
+                cx += bit.w + 6.0
+                continue
+            }
             string back = over ? "#d6e6ff" : "#ffffff"
             gfx.Color c = this.g.color(back)
             if (bit.look == "pill") {
@@ -264,28 +424,229 @@ class Canvas {
                 this.g.mono(bit.text, cx + (bit.w - this.g.monoWidth(bit.text, this.size)) / 2.0, ty - 0.5, this.size, "#1b2430")
             } else if (bit.look == "color") {
                 this.g.frame(cx, fy, bit.w, 20.0, 10.0, bit.param < b.args.len() ? b.args[bit.param] : "#888888", "#ffffff", over ? 3.0 : 2.0)
-            } else if (bit.look == "pick") {
+            } else if (bit.look == "pick" || bit.look == "fname") {
                 this.g.rectAlpha(cx, fy, bit.w, 20.0, 4.0, "#000000", over ? 0.42 : 0.26)
                 this.g.mono(bit.text, cx + 8.0, ty - 0.5, this.size, "#ffffff")
                 gfx.Color w = this.g.color("#ffffff")
-                this.g.shapeAt(2, cx + bit.w - 10.5, fy + 10.5, 7.0, 5.0, 180.0, w, 0.85, 0.0, w, 0.0)
+                if (bit.look == "pick") { this.g.shapeAt(2, cx + bit.w - 10.5, fy + 10.5, 7.0, 5.0, 180.0, w, 0.85, 0.0, w, 0.0) }
+            } else if (bit.look == "chip") {
+                this.chip(bit.text, bit.mode == "bool", cx, mid, bit.w, over)
+                if (live) { this.ui.spot("param:" + bit.text, cx, fy, bit.w, 20.0) }
             } else {
                 this.g.mono(bit.text, cx, ty - 0.5, this.size, over ? "#ffffff" : "#c3ccd8")
             }
             if (over) {
                 onArg = true
                 if (this.ui.pressed) {
-                    this.askBlock = b
-                    this.askParam = bit.param
-                    this.askX = cx
-                    this.askY = top + skin.ROW()
                     this.selected = b.id
+                    if (bit.look == "chip") {
+                        this.pull = Pull(Expr("var", bit.text), null)
+                        this.pressX = this.ui.mx
+                        this.pressY = this.ui.my
+                    } else if (bit.look == "fname") {
+                        this.askFunc = true
+                        this.askDef = b
+                    } else {
+                        this.ask(b, bit.param, "expr", [], s.params[bit.param].kind, cx, top + high)
+                    }
                 }
             }
             cx += bit.w + 6.0
         }
         return onArg
     }
+    function ask(Block b, int param, string mode, list<int> path, string kind, float x, float y) -> void {
+        this.askBlock = b
+        this.askParam = param
+        this.askMode = mode
+        this.askPath = path
+        this.askKind = kind
+        this.askX = x
+        this.askY = y
+        this.selected = b.id
+    }
+    function kindOf(reporter.Node n) -> string {
+        if (n.look == "pick") { return n.pick }
+        return n.want
+    }
+    // 마우스 아래의 가장 안쪽 조각. path, 화면 자리
+    function hit(reporter.Node n, float x, float mid) -> Spot_ {
+        if (!this.ui.over(x, mid - n.h / 2.0, n.w, n.h)) { return null }
+        float cx = x + (n.logic ? 12.0 : 9.0)
+        for p in n.parts {
+            if (p.kid != null) {
+                Spot_ got = this.hit(p.kid, cx, mid)
+                if (got != null) { return got }
+            }
+            cx += p.w + 4.0
+        }
+        return Spot_(n, x, mid)
+    }
+    // 값 블록이 든 칸을 눌렀다: 값 블록이면 끌 준비, 아니면 바로 고친다
+    function press(Block b, Bit bit, reporter.Node root, float x, float mid) -> void {
+        this.selected = b.id
+        Spot_ got = this.hit(root, x + (bit.w - root.w) / 2.0, mid)
+        reporter.Node n = got == null ? root : got.node
+        float nx = got == null ? x : got.x
+        list<int> path = bit.mode == "args" && n.path.len() == 0 ? [bit.sub] : n.path
+        if (n.look == "rep") {
+            Expr whole = reporter.read(b.args[bit.param], bit.mode, this.names)
+            Expr e = whole == null ? null : reporter.at(whole, path)
+            if (e != null) {
+                this.pull = Pull(e, Hole(b, bit.param, bit.mode, path, n.want, nx, mid - n.h / 2.0, n.w, n.h))
+                this.pressX = this.ui.mx
+                this.pressY = this.ui.my
+                this.grabX = this.ui.mx - nx
+                this.grabY = this.ui.my - (mid - n.h / 2.0)
+                return
+            }
+        }
+        this.ask(b, bit.param, bit.mode, path, this.kindOf(n), nx, mid + n.h / 2.0 + 4.0)
+    }
+    function chip(string text, bool logic, float x, float mid, float w, bool over) -> void {
+        gfx.Color c = this.g.color(over ? "#e983d8" : "#c149b0")
+        gfx.Color edge = this.g.color("#8f2f83")
+        if (logic) {
+            this.g.shapeAt(12, x + w / 2.0, mid, w, 20.0, 0.0, c, 1.0, 1.0, edge, 0.0)
+        } else {
+            this.g.frame(x, mid - 10.0, w, 20.0, 10.0, over ? "#d566c4" : "#c149b0", "#8f2f83", 1.0)
+        }
+        this.g.mono(text, x + (w - this.g.monoWidth(text, this.size)) / 2.0, mid - 7.5, this.size, "#ffffff")
+    }
+    // 조각 나무를 그리고, 값 블록을 놓을 수 있는 자리를 적어 둔다
+    function tree(reporter.Node n, float x, float mid, float room, Block b, Bit bit, bool live) -> void {
+        if (this.ghost) { return }
+        float left = x + (room - n.w) / 2.0
+        float top = mid - n.h / 2.0
+        if (live && n.want != "none" && b != null) {
+            list<int> path = bit.mode == "args" && n.path.len() == 0 ? [bit.sub] : n.path
+            this.holes.push(Hole(b, bit.param, bit.mode, path, n.want, left, top, n.w, n.h))
+        }
+        if (n.look == "rep") {
+            gfx.Color fill = this.g.color(n.logic ? this.cat.colors["판단"] : this.cat.colors["연산"])
+            gfx.Color edge = this.g.color(n.logic ? "#303b91" : "#8a4610")
+            if (n.logic) {
+                this.g.shapeAt(12, left + n.w / 2.0, mid, n.w + 2.0, n.h + 2.0, 0.0, edge, 1.0, 0.0, edge, 0.0)
+                this.g.shapeAt(12, left + n.w / 2.0, mid, n.w, n.h, 0.0, fill, 1.0, 0.0, fill, 0.0)
+            } else {
+                this.g.frame(left, top, n.w, n.h, minFloat(n.h / 2.0, 12.0), this.cat.colors["연산"], "#8a4610", 1.0)
+            }
+            float cx = left + (n.logic ? 12.0 : 9.0)
+            for p in n.parts {
+                if (p.kid == null) {
+                    this.g.text(p.word, cx, mid - 8.0, this.size, "#ffffff")
+                } else {
+                    this.tree(p.kid, cx, mid, p.w, b, bit, live)
+                }
+                cx += p.w + 4.0
+            }
+            return
+        }
+        float ty = mid - 7.5
+        if (n.look == "hole") {
+            gfx.Color dark = this.g.color("#000000")
+            this.g.shapeAt(12, left + n.w / 2.0, mid, n.w, 18.0, 0.0, dark, 0.35, 0.0, dark, 0.0)
+        } else if (n.look == "var") {
+            this.chip(n.text, false, left, mid, n.w, false)
+        } else if (n.look == "pick") {
+            this.g.rectAlpha(left, mid - 10.0, n.w, 20.0, 4.0, "#000000", 0.28)
+            this.g.mono(n.text, left + 8.0, ty, this.size, "#ffffff")
+            gfx.Color w = this.g.color("#ffffff")
+            this.g.shapeAt(2, left + n.w - 10.5, mid + 0.5, 7.0, 5.0, 180.0, w, 0.85, 0.0, w, 0.0)
+        } else if (n.logic) {
+            gfx.Color white = this.g.color("#ffffff")
+            this.g.shapeAt(12, left + n.w / 2.0, mid, n.w, 20.0, 0.0, white, 1.0, 0.0, white, 0.0)
+            this.g.mono(n.text, left + (n.w - this.g.monoWidth(n.text, this.size)) / 2.0, ty, this.size, "#1b2430")
+        } else {
+            this.g.rect(left, mid - 10.0, n.w, 20.0, 10.0, "#ffffff")
+            this.g.mono(n.text, left + (n.w - this.g.monoWidth(n.text, this.size)) / 2.0, ty, this.size, "#1b2430")
+        }
+    }
+
+    // ---- 값 블록 끌기 ----
+
+    function holeAt(reporter.Node moving) -> Hole {
+        Hole best = null
+        Pull c = this.carried
+        for h in this.holes {
+            if (!this.ui.over(h.x - 3.0, h.y - 3.0, h.w + 6.0, h.h + 6.0) || !reporter.fits(h.want, c.e)) { continue }
+            Hole from_ = c.from_
+            if (from_ != null && from_.block.id == h.block.id && from_.param == h.param && this.within(from_.path, h.path)) { continue }
+            if (best == null || h.w * h.h < best.w * best.h) { best = h }
+        }
+        return best
+    }
+    // path가 top 아래(또는 같은 곳)인가
+    function within(list<int> top, list<int> path) -> bool {
+        if (path.len() < top.len()) { return false }
+        for i in (0..top.len() - 1) {
+            if (i < top.len() && path[i] != top[i]) { return false }
+        }
+        return true
+    }
+    function locals() -> list<string> {
+        list<string> out = []
+        if (this.obj != null) { this.localsOf(this.obj.scripts, out) }
+        return out
+    }
+    function localsOf(list<Block> bs, list<string> out) -> void {
+        for b in bs {
+            if (b.op in ["local", "for_range", "for_each"] && b.args.len() > 0) { out.push(b.args[0]) }
+            if (b.op == "def" && b.args.len() > 1) {
+                for n in model.readParams(b.args[1]).names { out.push(n) }
+            }
+            this.localsOf(b.body, out)
+            this.localsOf(b.other, out)
+        }
+    }
+    // 칸의 path 자리에 식을 넣는다
+    function fill(Hole h, Expr value) -> void {
+        if (h.path.len() == 0 && h.mode != "args") {
+            h.block.args[h.param] = reporter.write(value, h.mode, this.locals())
+        } else {
+            Expr whole = reporter.read(h.block.args[h.param], h.mode, this.names)
+            if (whole == null) { return }
+            h.block.args[h.param] = reporter.write(reporter.put(whole, h.path, value), h.mode, this.locals())
+        }
+        this.changed = true
+    }
+    // 누른 값 블록을 끌고, 놓는다. 블록 목록 위에 놓으면 지운다
+    function valueDrag(float px, float pw, float x, float y, float w, float h) -> void {
+        if (this.pull != null) {
+            bool moved = fabs(this.ui.mx - this.pressX) + fabs(this.ui.my - this.pressY) > 5.0
+            if (moved && this.ui.down) {
+                this.carried = this.pull
+                this.pull = null
+            } else if (!this.ui.down) {
+                Hole from_ = this.pull.from_
+                if (from_ != null) { this.ask(from_.block, from_.param, from_.mode, from_.path, from_.want, from_.x, from_.y + from_.h + 4.0) }
+                this.pull = null
+            }
+            return
+        }
+        if (this.carried == null) { return }
+        Pull c = this.carried
+        reporter.Node n = reporter.build(c.e, [], "any", this.g, this.size)
+        bool inside = this.ui.over(x, y, w, h)
+        Hole target = inside ? this.holeAt(n) : null
+        bool trash = !inside && this.ui.over(px, y, pw, h)
+        if (trash && c.from_ != null) {
+            this.g.rectAlpha(px, y, pw, h, 0.0, "#2a1519", 0.86)
+            this.g.textCenter("여기에 놓으면 삭제", px, y, pw, h, 14.0, true, "#ff9aa2")
+        }
+        if (target != null) { this.g.frame(target.x - 3.0, target.y - 3.0, target.w + 6.0, target.h + 6.0, 8.0, "#ffffff", "#ffd43b", 2.0) }
+        float bx = this.ui.mx - (c.from_ == null ? n.w / 2.0 : this.grabX)
+        float mid = this.ui.my - (c.from_ == null ? 0.0 : this.grabY - n.h / 2.0)
+        Bit bit = Bit("", 0, "tree", n.w)
+        this.tree(n, bx, mid, n.w, null, bit, false)
+        if (this.ui.down) { return }
+        this.carried = null
+        if (target == null && !(trash && c.from_ != null)) { return }
+        Hole from_ = c.from_
+        if (from_ != null) { this.fill(from_, reporter.empty(from_.want)) }
+        if (target != null) { this.fill(target, c.e) }
+    }
+
     function grab(Block b, float x, float y, bool hot, bool onArg) -> void {
         if (hot && this.ui.rightPressed) {
             this.menuBlock = b
@@ -335,7 +696,7 @@ class Canvas {
     // 마우스가 이 블록의 몸통 위에 있는지 (안에 든 블록은 빼고)
     function touches(Spec s, Form f, float w, float x, float y, float h) -> bool {
         UI u = this.ui
-        if (u.over(x, y, w, s.hat ? skin.HAT() : skin.ROW())) { return true }
+        if (u.over(x, y, w, s.hat ? skin.HAT() : f.h)) { return true }
         if (f.bodies == 0) { return false }
         return u.over(x, y, skin.INSET(), h) || u.over(x, y + f.footY, w, skin.FOOT()) || f.bodies == 2 && u.over(x, y + f.midY, w, skin.ELSE())
     }
@@ -352,12 +713,17 @@ class Canvas {
                 Form f = this.formOf(b, s, w)
                 if (this.touches(s, f, w, x, y, h)) { return true }
                 float ix = x + (s.hat ? skin.HATINSET() : skin.INSET())
-                if (s.bodies > 0 && this.covers(b.body, ix, y + (s.hat ? skin.HAT() : skin.ROW()))) { return true }
+                if (s.bodies > 0 && this.covers(b.body, ix, y + (s.hat ? skin.HAT() : f.h))) { return true }
                 if (f.bodies == 2 && this.covers(b.other, ix, y + f.midY + skin.ELSE())) { return true }
             }
             y += h + 1.0
         }
         return false
+    }
+    // 자동 시험이 누를 자리. 보이는 블록만 적는다
+    function blockSpot(string op, float x, float y, float h) -> void {
+        gfx.Rect v = this.seen
+        if (v != null && x + 2.0 >= v.x && x + 10.0 <= v.x + v.w && y + 10.0 >= v.y && y + 10.0 + h <= v.y + v.h) { this.ui.spot("block:" + op, x + 2.0, y + 10.0, 8.0, h) }
     }
     // Mika 코드를 그대로 담은 블록
     function codeRow(Block b, float x, float y, bool live) -> float {
@@ -373,7 +739,7 @@ class Canvas {
             return h
         }
         if (live) {
-            this.ui.spot("block:" + b.op, x + 2.0, y + 10.0, 8.0, 14.0)
+            this.blockSpot(b.op, x, y, 14.0)
             this.widest = maxFloat(this.widest, x + w - this.origin)
         }
         string edge = this.cat.colors["함수"]
@@ -403,11 +769,11 @@ class Canvas {
         Line_ line = this.measure(b, s)
         Form f = this.formOf(b, s, line.w)
         float h = this.heightOf(b)
-        float head = s.hat ? skin.HAT() : skin.ROW()
+        float head = s.hat ? skin.HAT() : f.h
         bool hot = live && this.hover && this.drag.len() == 0 && this.touches(s, f, line.w, x, y, h)
         if (live) {
             this.widest = maxFloat(this.widest, x + line.w - this.origin)
-            this.ui.spot("block:" + b.op, x + 2.0, y + 10.0, 8.0, 12.0)
+            this.blockSpot(b.op, x, y, 12.0)
         }
         this.paint(f, x, y, b.op == "comment" ? "#38424f" : this.cat.colors[s.cat], live && b.id == this.selected, hot)
         if (!this.ghost) {
@@ -615,17 +981,92 @@ class Canvas {
         if (!(s.op in this.samples)) { this.samples[s.op] = model.newBlock(s) }
         return this.samples[s.op]
     }
+    // 블록 목록의 줄들: 분류 차례대로
+    function items(string word) -> list<Item> {
+        list<Item> out = []
+        for name in this.cat.cats {
+            if (name == "함수") {
+                Item make = Item(name, "make")
+                make.help = "이름과 매개변수를 정해 새 함수를 만든다"
+                if (word == "" || word in "함수 만들기") { out.push(make) }
+                this.callItems(out, name, word)
+            }
+            for s in this.cat.all {
+                if (s.cat != name || s.op == "def" || s.op == "call") { continue }
+                if (word != "" && !(word in this.shortLabel(s).lower() || word in s.method.lower() || word in s.op || word in s.cat)) { continue }
+                Item it = Item(name, "block")
+                it.spec = s
+                it.block = this.sample(s)
+                it.help = s.method == "" ? s.help : "${s.method}  ${s.help}"
+                out.push(it)
+            }
+            for r in this.values {
+                if (r.cat != name || word != "" && !(word in r.expr.lower() || word in r.help || word in r.cat)) { continue }
+                this.valueItem(out, name, r.expr, r.help)
+            }
+            if (name == "데이터" && this.p != null && this.obj != null) {
+                for v in this.p.varNames {
+                    if (word == "" || word in v.lower()) { this.valueItem(out, name, v, "게임 변수") }
+                }
+                for v in this.obj.fieldNames {
+                    if (word == "" || word in v.lower()) { this.valueItem(out, name, "this." + v, "이 오브젝트의 필드") }
+                }
+            }
+        }
+        return out
+    }
+    function valueItem(list<Item> out, string cat, string text, string help) -> void {
+        Item it = Item(cat, "value")
+        it.expr = text
+        it.help = help
+        out.push(it)
+    }
+    // 만든 함수마다 실행 블록 하나
+    function callItems(list<Item> out, string cat, string word) -> void {
+        if (this.obj == null) { return }
+        Spec s = this.cat.find("call")
+        for d in this.obj.scripts {
+            if (d.op != "def" || d.args.len() < 2 || word != "" && !(word in d.args[0].lower())) { continue }
+            list<string> given = []
+            for t in model.readParams(d.args[1]).types { given.push(t == "bool" ? "false" : (t == "str" ? "\"\"" : "0")) }
+            Block b = Block("call")
+            b.args = [d.args[0], ", ".join(given)]
+            Item it = Item(cat, "block")
+            it.spec = s
+            it.block = b
+            it.help = "함수 ${d.args[0]}을(를) 부른다"
+            out.push(it)
+        }
+    }
+    function itemHeight(Item it) -> float {
+        if (it.kind == "block") { return this.heightOf(it.block) }
+        if (it.kind == "make") { return 30.0 }
+        reporter.Node n = this.nodeOf(it.expr, "expr", "any")
+        return n == null ? 20.0 : n.h
+    }
     // 목록 전체를 위에서부터 훑으며 name 분류가 시작하는 높이를 찾는다
-    function topOf(list<Spec> shown, string name) -> float {
+    function topOf(list<Item> shown, string name) -> float {
         float to = 0.0
         string last = ""
-        for s in shown {
-            if (s.cat == name) { return to }
-            if (s.cat != last) { to += 30.0 }
-            last = s.cat
-            to += this.heightOf(this.sample(s)) + 11.0
+        for it in shown {
+            if (it.cat == name) { return to }
+            if (it.cat != last) { to += 30.0 }
+            last = it.cat
+            to += this.itemHeight(it) + 11.0
         }
         return to
+    }
+    // 새로 꺼낸 값 블록의 대상을 이 장면의 다른 오브젝트로
+    function sampleValue(string text) -> Expr {
+        if ("\"mouse\"" in text && (text.startsWith("touching") || text.startsWith("count"))) {
+            for o in this.scene.objects {
+                if (o.name != this.obj.name) {
+                    text = text.replace("mouse", o.name)
+                    break
+                }
+            }
+        }
+        return reporter.read(text, "expr", this.names)
     }
     function palette(float x, float y, float w, float h) -> void {
         var t = this.ui.t
@@ -634,10 +1075,7 @@ class Canvas {
         string word = this.find.trim().lower()
         float top = y + 42.0
         float vh = h - 42.0
-        list<Spec> shown = []
-        for s in this.cat.all {
-            if (word == "" || word in this.shortLabel(s).lower() || word in s.method.lower() || word in s.op || word in s.cat) { shown.push(s) }
-        }
+        list<Item> shown = this.items(word)
         float content = this.topOf(shown, "") + 20.0
         float strip = 50.0
         float at = this.ui.scroll("palette", x, top, w, vh, content)
@@ -645,11 +1083,11 @@ class Canvas {
         string now = ""
         float by = top - at
         string last = ""
-        for s in shown {
-            if (s.cat != last) { by += 30.0 }
-            last = s.cat
-            by += this.heightOf(this.sample(s)) + 11.0
-            if (now == "" && by > top + 24.0) { now = s.cat }
+        for it in shown {
+            if (it.cat != last) { by += 30.0 }
+            last = it.cat
+            by += this.itemHeight(it) + 11.0
+            if (now == "" && by > top + 24.0) { now = it.cat }
         }
         this.g.rect(x, top, strip, vh, 0.0, t.bg)
         float cell = minFloat(48.0, vh / float(this.cat.cats.len()))
@@ -673,27 +1111,58 @@ class Canvas {
         float bx = x + strip + 10.0
         float right = x + w - 9.0
         bool open = this.obj != null && this.obj.broken == ""
+        bool free = this.drag.len() == 0 && this.held == null && this.carried == null && this.pull == null
         this.peek = null
-        for s in shown {
-            if (s.cat != last) {
-                this.g.text(s.cat, bx, by + 10.0, 12.0, t.dim)
+        for it in shown {
+            if (it.cat != last) {
+                this.g.text(it.cat, bx, by + 10.0, 12.0, t.dim)
                 by += 30.0
-                last = s.cat
+                last = it.cat
             }
-            Block b = this.sample(s)
-            float bh = this.heightOf(b)
+            float bh = this.itemHeight(it)
             if (by > top - bh - 8.0 && by < top + vh) {
-                bool hot = this.drag.len() == 0 && this.held == null && this.ui.over(x + strip, by, w - strip - 8.0, bh)
-                this.block(b, bx, by, false)
-                this.ui.spot("add:" + s.op, bx + 2.0, by + 10.0, 8.0, 12.0)
-                if (hot) {
-                    if (bx + this.widthOf(b) > right && by >= top) {
-                        this.peek = b
-                        this.peekX = bx
-                        this.peekY = by
+                bool hot = free && this.ui.over(x + strip, by, w - strip - 8.0, bh)
+                if (it.kind == "make") {
+                    this.ui.spot("newfunc", bx, by, 130.0, bh)
+                    this.g.frame(bx, by, 130.0, bh, 8.0, hot ? t.soft : t.edit, t.line, 1.0)
+                    this.g.textCenter("+ 함수 만들기", bx, by, 130.0, bh, 13.0, false, open ? t.ink : t.faint)
+                    if (hot && this.ui.pressed && open) {
+                        this.askFunc = true
+                        this.askDef = null
                     }
-                    this.ui.tip = s.method == "" ? s.help : "${s.method}  ${s.help}"
-                    if (this.ui.pressed && open) { this.hold(this.fresh(s), bx, by, true) }
+                } else if (it.kind == "value") {
+                    reporter.Node n = this.nodeOf(it.expr, "expr", "any")
+                    if (n != null) {
+                        this.tree(n, bx, by + bh / 2.0, n.w, null, Bit("", 0, "tree", n.w), false)
+                        this.ui.spot("value:" + it.expr, bx, by, minFloat(n.w, 60.0), bh)
+                        if (hot) {
+                            this.ui.tip = it.help
+                            if (this.ui.pressed && open) {
+                                Expr made = this.sampleValue(it.expr)
+                                if (made != null) {
+                                    this.pull = Pull(made, null)
+                                    this.pressX = this.ui.mx
+                                    this.pressY = this.ui.my
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Block b = it.block
+                    this.block(b, bx, by, false)
+                    this.ui.spot(b.op == "call" ? "add:call:" + b.args[0] : "add:" + it.spec.op, bx + 2.0, by + 10.0, 8.0, 12.0)
+                    if (hot) {
+                        if (bx + this.widthOf(b) > right && by >= top) {
+                            this.peek = b
+                            this.peekX = bx
+                            this.peekY = by
+                        }
+                        this.ui.tip = it.help
+                        if (this.ui.pressed && open) {
+                            Block made = b.op == "call" ? model.copyBlock(b) : this.fresh(it.spec)
+                            this.hold(made, bx, by, true)
+                        }
+                    }
                 }
             }
             by += bh + 11.0
@@ -709,7 +1178,7 @@ class Canvas {
         for b in bs {
             if (b.id == id) { return y }
             Spec s = this.cat.find(b.op)
-            float head = b.op == "loose" ? 0.0 : (s != null && s.hat ? skin.HAT() : skin.ROW())
+            float head = b.op == "loose" ? 0.0 : (s != null && s.hat ? skin.HAT() : (s == null ? skin.ROW() : this.rowOf(b, s)))
             float at = this.yOf(b.body, id, y + head)
             if (at < 0.0 && b.other.len() > 0) { at = this.yOf(b.other, id, y + head + this.stackHeight(b.body, b.id, 0) + skin.ELSE()) }
             if (at >= 0.0) { return at }
@@ -765,6 +1234,7 @@ class Canvas {
         var t = this.ui.t
         this.g.rect(x, y, w, h, 0.0, t.edit)
         this.slots = []
+        this.holes = []
         this.shift = 0.0
         if (this.obj == null) {
             this.g.textCenter("왼쪽에서 오브젝트를 고르거나 추가하세요", x, y, w, h, 13.0, false, t.dim)
@@ -833,6 +1303,7 @@ class Canvas {
         this.origin = x - this.side
         this.viewX = x - this.side
         this.viewY = y - at
+        this.seen = gfx.Rect(x, y, w, h)
         float cx = x + 16.0 - this.side
         // 고른 묶음을 맨 위에 그린다
         list<Unit> order = []
@@ -849,7 +1320,7 @@ class Canvas {
         }
         for i in (0..order.len() - 1) {
             Unit u = order[i]
-            this.hover = front < 0 || front == i
+            this.hover = (front < 0 || front == i) && this.ui.over(x, y, w, h)
             this.shift = u.shift
             float ux = this.viewX + u.x
             float uy = this.viewY + u.y
@@ -878,7 +1349,7 @@ class Canvas {
         this.ui.scrollBar("scripts", x + w - 7.0, y, h, at, content)
         if (wide > w + 1.0) { this.g.rectAlpha(x + (w - bar) * this.side / (wide - w), y + h - 7.0, bar, 5.0, 2.0, "#8d99a9", this.slide ? 0.7 : 0.35) }
         if (this.ui.grabbed != null || !this.ui.over(x, y, w, h)) { return }
-        if (this.ui.pressed && this.held == null && this.askBlock == null) {
+        if (this.ui.pressed && this.held == null && this.askBlock == null && this.pull == null && !this.askFunc) {
             this.selected = 0
             this.pan = true
         }
@@ -994,6 +1465,10 @@ class Canvas {
     }
     // 끌기 처리와 끌려가는 블록. 모든 것을 그린 뒤에 부른다
     function dragging(float px, float pw, float x, float y, float w, float h) -> void {
+        if (this.pull != null || this.carried != null) {
+            this.valueDrag(px, pw, x, y, w, h)
+            return
+        }
         if (this.held != null) {
             bool moved = fabs(this.ui.mx - this.pressX) + fabs(this.ui.my - this.pressY) > 5.0
             if (moved && this.ui.down) {

@@ -1,7 +1,7 @@
-import MikaEngine
+import SNUWFIELD
 from project import Vars
 
-class Spike : MikaEngine.GameObject {
+class Spike : SNUWFIELD.GameObject {
     function init(Vars vars) {
         super.init("가시", "spike")
         Vars this.vars = vars

@@ -1,7 +1,7 @@
-import MikaEngine
+import SNUWFIELD
 from project import Vars
 
-class Wall : MikaEngine.GameObject {
+class Wall : SNUWFIELD.GameObject {
     function init(Vars vars) {
         super.init("벽", "brick")
         Vars this.vars = vars

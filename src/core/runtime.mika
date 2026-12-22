@@ -1,5 +1,5 @@
 // 즉시 실행기: 블록만으로 된 게임을 컴파일하지 않고 편집기 안에서 바로 돌린다.
-// 물리와 동작은 world.mika를 쓰므로 컴파일된 게임(MikaEngine.mika)과 똑같이 움직인다.
+// 물리와 동작은 world.mika를 쓰므로 컴파일된 게임(SNUWFIELD.mika)과 똑같이 움직인다.
 import core.gfx
 import core.expr
 import core.blocks

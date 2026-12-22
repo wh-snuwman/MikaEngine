@@ -1,0 +1,218 @@
+// 값 블록(연산, 판단). 칸의 식을 나무로 읽어 블록 속의 블록으로 그리고, 고친 나무는 다시 식으로 쓴다.
+import core.expr
+import core.gfx
+from core.expr import Expr, Names
+from core.gfx import Gfx
+
+// look: rep(값 블록) lit(글자, 숫자) var(변수) pick(고르는 칸) hole(빈 판단 칸)
+class Node {
+    function init(string look, string text, bool logic) {
+        string this.look = look
+        string this.text = text
+        bool this.logic = logic             // 육각형
+        list<Part> this.parts = []
+        list<int> this.path = []
+        string this.pick = ""               // near key
+        string this.want = "num"            // 이 자리에 넣을 수 있는 것
+        float this.w = 0.0
+        float this.h = 20.0
+    }
+}
+class Part {
+    function init(string word, Node kid) {
+        string this.word = word
+        Node this.kid = kid
+        float this.w = 0.0
+    }
+}
+
+function templates() -> dict<string:string> {
+    return {
+        "&&": "{0} 그리고 {1}", "||": "{0} 또는 {1}", "==": "{0} = {1}", "!=": "{0} ≠ {1}", "<=": "{0} ≤ {1}", ">=": "{0} ≥ {1}",
+        "<": "{0} < {1}", ">": "{0} > {1}", "+": "{0} + {1}", "-": "{0} - {1}", "*": "{0} × {1}", "/": "{0} ÷ {1}", "%": "{0} 나머지 {1}", "in": "{0} 이 {1} 안에",
+        "touching": "{0} 에 닿았는가", "key": "{0} 키를 누르고 있는가", "pressed": "{0} 키를 눌렀는가", "distance": "{0} 까지 거리", "angleTo": "{0} 쪽 각도",
+        "count": "{0} 개수", "ray": "각도 {0} 길이 {1} 벽 거리", "random": "무작위 {0} ~ {1}", "abs": "{0} 의 절댓값", "round": "{0} 반올림",
+        "floor": "{0} 내림", "ceil": "{0} 올림", "sqrt": "{0} 의 제곱근", "pow": "{0} 의 {1} 제곱", "sign": "{0} 의 부호", "min": "{0} 와 {1} 중 작은 값",
+        "max": "{0} 와 {1} 중 큰 값", "clamp": "{0} 을 {1} ~ {2} 로", "lerp": "{0} ~ {1} 사이 {2}", "sin": "sin {0}", "cos": "cos {0}",
+        "text": "글자로 {0}", "number": "숫자로 {0}", "loadData": "저장값 {0} 없으면 {1}", "len": "{0} 의 길이"
+    }
+}
+function words() -> dict<string:string> {
+    return {"onGround": "바닥에 닿았는가", "visible": "보이는가", "mouseDown": "마우스를 눌렀는가", "mouseX": "마우스 x", "mouseY": "마우스 y", "time": "타이머", "scale": "배율"}
+}
+
+function isBool(Expr e) -> bool {
+    if (e.kind == "bool" || e.kind == "not") { return true }
+    if (e.kind == "bin") { return e.name in ["&&", "||", "==", "!=", "<", ">", "<=", ">=", "in"] }
+    if (e.kind == "call") { return e.name in ["touching", "key", "pressed"] }
+    return e.name in ["onGround", "visible", "mouseDown"] && (e.kind == "prop" || e.kind == "get")
+}
+// 값 블록으로 그리는 식인가. 아니면 한 칸으로 그린다
+function isBlock(Expr e) -> bool {
+    if (e.kind in ["bin", "not", "call", "get", "index"]) { return true }
+    if (e.kind == "neg") { return e.kids[0].kind != "num" }
+    return e.kind == "prop" && e.name in words()
+}
+// want 자리에 e를 넣을 수 있는가
+function fits(string want, Expr e) -> bool {
+    if (e.kind == "var" || e.kind == "global" || e.kind == "field" || e.kind == "index") { return true }
+    if (want == "cond") { return isBool(e) }
+    if (want == "num" || want == "list") { return !isBool(e) }
+    return true
+}
+
+function leafNode(string look, string text, bool logic, Gfx g, float size) -> Node {
+    Node n = Node(look, text, logic)
+    float tw = g.monoWidth(text, size)
+    n.w = look == "hole" ? 34.0 : maxFloat(tw + (look == "pick" ? 26.0 : 14.0), 24.0)
+    return n
+}
+
+// 식 나무를 조각으로 만든다. want: cond num any text list
+function build(Expr e, list<int> path, string want, Gfx g, float size) -> Node {
+    Node n = null
+    if (e.kind == "num" || e.kind == "str") {
+        n = leafNode("lit", e.kind == "num" ? expr.short(e, []) : e.name, false, g, size)
+    } else if (e.kind == "neg" && e.kids[0].kind == "num") {
+        n = leafNode("lit", "-" + expr.short(e.kids[0], []), false, g, size)
+    } else if (e.kind == "bool") {
+        n = e.name == "false" ? leafNode("hole", "", true, g, size) : leafNode("lit", "참", true, g, size)
+    } else if (e.kind == "var" || e.kind == "global" || e.kind == "field") {
+        n = leafNode("var", e.kind == "field" ? "this." + e.name : e.name, false, g, size)
+    } else if (e.kind == "prop" && !(e.name in words())) {
+        n = leafNode("var", e.name, false, g, size)
+    } else if (e.kind == "list") {
+        n = leafNode("lit", expr.short(e, []), false, g, size)
+    } else {
+        n = Node("rep", "", isBool(e))
+        dict<string:string> names = words()
+        if (e.kind == "prop") {
+            n.parts.push(Part(names[e.name], null))
+        } else if (e.kind == "neg") {
+            n.parts.push(Part("-", null))
+            n.parts.push(Part("", build(e.kids[0], under(path, 0), "num", g, size)))
+        } else if (e.kind == "not") {
+            n.parts.push(Part("", build(e.kids[0], under(path, 0), "cond", g, size)))
+            n.parts.push(Part("이 아니다", null))
+        } else if (e.kind == "get") {
+            n.parts.push(Part("", chooser(e.kids[0], under(path, 0), "near", g, size)))
+            n.parts.push(Part("의 " + e.name, null))
+        } else if (e.kind == "index") {
+            n.parts.push(Part("", build(e.kids[0], under(path, 0), "list", g, size)))
+            n.parts.push(Part("의", null))
+            n.parts.push(Part("", build(e.kids[1], under(path, 1), "num", g, size)))
+            n.parts.push(Part("번째", null))
+        } else {
+            dict<string:string> all = templates()
+            string shape = all.get(e.name, "")
+            if (shape == "") {
+                shape = e.name
+                for i in (0..e.kids.len() - 1) { shape += " {${i}}" }
+            }
+            while (shape != "") {
+                int open = shape.indexOf("{")
+                string word = (open < 0 ? shape : shape[0:open]).trim()
+                if (word != "") { n.parts.push(Part(word, null)) }
+                if (open < 0) { break }
+                int i = int(shape[open + 1:open + 2]) else 0
+                shape = shape[open + 3:]
+                if (i >= e.kids.len()) { continue }
+                Expr kid = e.kids[i]
+                string what = ""
+                if (e.name in ["touching", "distance", "angleTo", "count"]) { what = "near" }
+                if (e.name in ["key", "pressed"]) { what = "key" }
+                if (what != "" && kid.kind == "str") {
+                    n.parts.push(Part("", chooser(kid, under(path, i), what, g, size)))
+                } else {
+                    string inner = e.kind == "bin" ? (e.name == "&&" || e.name == "||" ? "cond" : "num") : (e.name == "len" ? "list" : "num")
+                    if (e.name == "number" || e.name == "loadData" && i == 0 || e.name == "==" || e.name == "!=") { inner = "any" }
+                    n.parts.push(Part("", build(kid, under(path, i), inner, g, size)))
+                }
+            }
+        }
+        float w = n.logic ? 24.0 : 18.0
+        float tall = 0.0
+        for i in (0..n.parts.len() - 1) {
+            Part p = n.parts[i]
+            p.w = p.kid == null ? g.textWidth(p.word, size, false) : p.kid.w
+            w += p.w + (i > 0 ? 4.0 : 0.0)
+            if (p.kid != null && p.kid.look == "rep") { tall = maxFloat(tall, p.kid.h) }
+        }
+        n.w = w
+        n.h = tall > 0.0 ? tall + 4.0 : 20.0
+    }
+    n.path = path
+    n.want = want
+    return n
+}
+function chooser(Expr e, list<int> path, string what, Gfx g, float size) -> Node {
+    if (e.kind != "str") { return build(e, path, "any", g, size) }
+    string shown = e.name
+    if (what == "near") { shown = e.name == "mouse" ? "마우스" : (e.name == "edge" ? "화면 끝" : e.name) }
+    Node n = leafNode("pick", shown, false, g, size)
+    n.pick = what
+    n.path = path
+    n.want = "none"
+    return n
+}
+function under(list<int> path, int i) -> list<int> {
+    list<int> out = []
+    for k in path { out.push(k) }
+    out.push(i)
+    return out
+}
+
+// ---- 칸의 글과 나무 ----
+
+// 칸의 글을 나무로 읽는다. 못 읽거나 값 블록으로 다룰 수 없으면 null
+function read(string raw, string mode, Names names) -> Expr {
+    if (mode == "args") {
+        var got = expr.parseList(raw, names)
+        if (got is error) { return null }
+        Expr all = Expr("list", "")
+        list<Expr> es = got
+        all.kids = es
+        return all
+    }
+    if (mode == "text") {
+        var parts = expr.parseText(raw, names)
+        if (parts is error) { return null }
+        list<expr.Piece> ps = parts
+        return ps.len() == 1 && ps[0].expr != null ? ps[0].expr : null
+    }
+    var got = expr.parse(raw, names)
+    if (got is error) { return null }
+    Expr e = got
+    return e
+}
+function write(Expr root, string mode, list<string> locals) -> string {
+    if (mode == "args") {
+        list<string> out = []
+        for k in root.kids { out.push(expr.short(k, locals)) }
+        return ", ".join(out)
+    }
+    if (mode == "text") { return "$" + "{" + expr.short(root, locals) + "}" }
+    return expr.short(root, locals)
+}
+function at(Expr root, list<int> path) -> Expr {
+    Expr e = root
+    for i in path {
+        if (e == null || i >= e.kids.len()) { return null }
+        e = e.kids[i]
+    }
+    return e
+}
+// path 자리를 value로 바꾼 뿌리를 준다
+function put(Expr root, list<int> path, Expr value) -> Expr {
+    if (path.len() == 0) { return value }
+    Expr up = at(root, path[0:path.len() - 1])
+    if (up != null && path[-1] < up.kids.len()) { up.kids[path[-1]] = value }
+    return root
+}
+// 꺼낸 자리에 남는 값
+function empty(string want) -> Expr {
+    if (want == "cond") { return Expr("bool", "false") }
+    if (want == "text") { return Expr("str", "") }
+    Expr zero = Expr("num", "0")
+    return zero
+}

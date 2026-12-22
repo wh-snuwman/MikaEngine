@@ -1,10 +1,10 @@
 """가짜 Claude API. 첫 답은 일부러 틀린 코드를 넣어 고치기 요청까지 시험한다.  python fake_ai.py 포트"""
 import json, sys, time, http.server
 calls = 0
-FILE = '''import MikaEngine
+FILE = '''import SNUWFIELD
 from project import Vars
 
-class Chaser : MikaEngine.GameObject {
+class Chaser : SNUWFIELD.GameObject {
     function init(Vars vars) {
         super.init("추적자", "monster")
         Vars this.vars = vars
@@ -29,7 +29,7 @@ class H(http.server.BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         user, system = body["messages"][0]["content"], body["system"][0]["text"]
         ok = self.path == "/v1/messages" and self.headers["x-api-key"] == "test-key" and body["model"] == "claude-opus-5-6" \
-            and "추적자" in user and '<file path="scenes/게임/플레이어.mika">' in user and "this.follow(" in system and "import MikaEngine" in system
+            and "추적자" in user and '<file path="scenes/게임/플레이어.mika">' in user and "this.follow(" in system and "import SNUWFIELD" in system
         if calls == 2:
             ok = ok and "이 답의 문제" in user and "추적자" in user.split("# 이 답의 문제")[1]
         line = 'this.follow("없는것", 2' if calls == 1 else 'this.follow("플레이어", 2)'

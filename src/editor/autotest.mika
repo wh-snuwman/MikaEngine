@@ -5,6 +5,7 @@
 //   bring 파일 (불러오기) | exportto 파일 (내보내기)
 //   wait 프레임 | wheel x y 양 | shot 이름 | pick 오브젝트 | play | stop | expect 항목 값
 import core.model
+from core.model import Block
 from editor.editor import Editor
 import core.store
 import core.blocks
@@ -111,6 +112,14 @@ class Script {
         if (what == "selected") {
             var at = e.canvas.locate(e.canvas.selected)
             return at == null ? "" : at.parent[at.index].op
+        }
+        if (what.startsWith("args:")) {
+            list<Block> all = []
+            code.flat(e.obj().scripts, all)
+            for b in all {
+                if (b.op == what[5:]) { return ", ".join(b.args) }
+            }
+            return "없음"
         }
         if (what == "moved") {
             for a in e.world.group(e.picked) { return fabs(a.x - e.obj().x) > 20.0 ? "yes" : "no" }
@@ -381,8 +390,8 @@ store.Files want = store.filesOf(e.p, e.cat)
             }
             this.phase = 0
         } else if (op == "expect") {
-            string want = w.len() > 2 ? line[line.indexOf(w[2]):] : ""
-            if (w.len() > 2 && w[2] in w[1]) { want = " ".join(w[2:]) }
+            int after = line.indexOf(w[1]) + w[1].len()
+            string want = w.len() > 2 ? line[after:].trim() : ""
             this.check(w[1], this.value(e, w[1]), want)
         } else {
             this.check("명령", op, "아는 명령")

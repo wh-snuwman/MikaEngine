@@ -1,5 +1,5 @@
-// SNUWFIELD: 게임 코드가 import 하는 모듈.  import MikaEngine
-//   class Player : MikaEngine.GameObject { ... }
+// SNUWFIELD: 게임 코드가 import 하는 모듈.  import SNUWFIELD
+//   class Player : SNUWFIELD.GameObject { ... }
 // 움직임, 물리, 화면 함수는 core/world.mika의 Actor에 있고, 여기에는 이벤트와 기다리기가 있다.
 import graphics
 import core.gfx
@@ -261,7 +261,7 @@ function run(Game game) -> void {
         i += args[i].startsWith("--") ? 2 : 1
     }
     bool inside = embed.len() == 5
-    string title = inside ? "MikaPlay${embed[0]}" : game.title
+    string title = inside ? "SNUWPlay${embed[0]}" : game.title
     var g = gfx.Gfx(game.width, game.height, title, inside)
     if (!g.ok) {
         game.note("창을 열 수 없어요. 그래픽 드라이버(OpenGL 3.3)를 확인해 주세요.")

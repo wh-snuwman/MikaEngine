@@ -1,0 +1,76 @@
+# 연산·판단 블록을 칸에 끼우고, 함수를 만들어 매개변수를 바꾼다
+wait 10
+tap top:파일
+tap menu:새 프로젝트
+wait 10
+press N
+wait 5
+tap cat:제어
+wait 5
+tap add:if
+wait 5
+tap cat:판단
+wait 5
+move value:onGround arg:if:0
+wait 5
+expect args:if onGround
+move value:x_==_0 arg:if:0
+wait 5
+expect args:if x == 0
+shot v1_judge
+tap cat:제어
+wait 5
+tap add:repeat
+wait 5
+tap cat:연산
+wait 5
+move value:0_+_0 arg:repeat:0
+wait 5
+expect args:repeat 0 + 0
+shot v2_math
+tap cat:함수
+wait 5
+tap newfunc
+wait 5
+expect popup func
+tap fn.add:num
+wait 5
+tap fn.add:bool
+wait 5
+shot v3_dialog
+tap fn.ok
+wait 5
+expect args:def myFunction, float value1, bool flag2
+tap cat:함수
+wait 5
+tap add:call:myFunction
+wait 5
+expect args:call myFunction, 0, false
+shot v4_func
+rtap block:def
+wait 5
+tap menu:함수_편집...
+wait 5
+expect popup func
+tap field:fn.p0
+wait 3
+tap field:fn.p0
+wait 3
+ctrl 65
+type power
+wait 3
+tap fn.drop:1
+wait 5
+tap field:fn.name
+wait 3
+ctrl 65
+type attack
+wait 3
+tap fn.ok
+wait 5
+expect args:def attack, float power
+expect args:call attack, 0
+wait 60
+expect saved yes
+expect log 0
+shot v5_renamed

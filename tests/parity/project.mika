@@ -1,7 +1,7 @@
-import MikaEngine
+import SNUWFIELD
 
-function settings() -> MikaEngine.Settings {
-    return MikaEngine.Settings("같은 결과", 960, 540)
+function settings() -> SNUWFIELD.Settings {
+    return SNUWFIELD.Settings("같은 결과", 960, 540)
 }
 
 class Vars {

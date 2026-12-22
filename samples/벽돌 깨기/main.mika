@@ -1,9 +1,9 @@
 // SNUWFIELD가 관리하는 파일이라 고쳐도 다시 쓰인다.  빌드: build.bat
-import MikaEngine
+import SNUWFIELD
 import project
 import "scenes/게임/_scene.mika" as scene1
 
-class Main : MikaEngine.Game {
+class Main : SNUWFIELD.Game {
     function init() {
         super.init(project.settings())
         project.Vars this.vars = project.Vars()
@@ -17,4 +17,4 @@ class Main : MikaEngine.Game {
     }
 }
 
-MikaEngine.run(Main())
+SNUWFIELD.run(Main())

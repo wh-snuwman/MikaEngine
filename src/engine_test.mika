@@ -107,7 +107,7 @@ for bad in ["1 +", "(1", "nothing(1)", "random(1)", "a = 1", "\"열린", "1 2", 
 
 // 코드 -> 블록 -> 코드: 사람이 아무렇게나 쓴 코드도 뜻이 남는다
 function objText(string scripts, string more) -> string {
-    return "import MikaEngine\nfrom project import Vars\n\nclass Player : MikaEngine.GameObject {\n    function init(Vars vars) {\n        super.init(\"플레이어\", \"rect\")\n        Vars this.vars = vars\n        this.place(0, 0, 60, 60)\n        this.setColor(\"#ffffff\")\n        float this.hp = 3\n    }\n\n    function scripts() -> void {\n        this.onStart(function() -> void {\n${scripts}\n        })\n    }\n${more}}\n"
+    return "import SNUWFIELD\nfrom project import Vars\n\nclass Player : SNUWFIELD.GameObject {\n    function init(Vars vars) {\n        super.init(\"플레이어\", \"rect\")\n        Vars this.vars = vars\n        this.place(0, 0, 60, 60)\n        this.setColor(\"#ffffff\")\n        float this.hp = 3\n    }\n\n    function scripts() -> void {\n        this.onStart(function() -> void {\n${scripts}\n        })\n    }\n${more}}\n"
 }
 dict<string:string> types = {"score": "num", "title": "str"}
 function ops(list<model.Block> bs) -> string {
@@ -282,6 +282,13 @@ for b in km.all {
     t.ok("겹치는 단축키 ${id} ${b.action}", !(id in seen))
     t.ok("모르는 키 ${id} ${b.action}", b.keys.split("+")[-1] != "0")
     seen[id] = true
+}
+
+// 값 블록의 식은 모두 읽힌다
+expr.Names vnames = expr.Names()
+for r in blocks.reporters() {
+    var e = expr.parse(r.expr, vnames)
+    t.ok("값 블록 ${r.expr}", !(e is error))
 }
 
 // 소스 저장소

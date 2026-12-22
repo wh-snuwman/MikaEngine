@@ -55,7 +55,7 @@ function projectCode(Project p) -> string {
     dict<string:string> none = {}
     expr.Scope scope = expr.Scope(names, none, none)
     dict<string:string> types = {"num": "float", "str": "string", "bool": "bool", "list": "list<float>", "strs": "list<string>"}
-    string s = "import MikaEngine\n\nfunction settings() -> MikaEngine.Settings {\n    return MikaEngine.Settings(${expr.literal(p.name)}, ${p.width}, ${p.height})\n}\n\n"
+    string s = "import SNUWFIELD\n\nfunction settings() -> SNUWFIELD.Settings {\n    return SNUWFIELD.Settings(${expr.literal(p.name)}, ${p.width}, ${p.height})\n}\n\n"
     s += "// 모든 오브젝트가 함께 쓰는 변수. 코드에서는 this.vars.이름\nclass Vars {\n    function init() {\n"
     for n in p.varNames {
         var e = expr.parse(p.vars[n], names)
@@ -72,10 +72,10 @@ function mainCode(Project p) -> string {
         imports += "import ${expr.literal("scenes/${safe(s.name)}/_scene.mika")} as scene${i}\n"
         cases += "        ${i > 1 ? "} else " : ""}if (name == ${expr.literal(s.name)}) {\n            scene${i}.build(this, this.vars)\n"
     }
-    return "// SNUWFIELD가 관리하는 파일이라 고쳐도 다시 쓰인다.  빌드: build.bat\nimport MikaEngine\nimport project\n${imports}\n"
-        + "class Main : MikaEngine.Game {\n    function init() {\n        super.init(project.settings())\n        project.Vars this.vars = project.Vars()\n    }\n"
+    return "// SNUWFIELD가 관리하는 파일이라 고쳐도 다시 쓰인다.  빌드: build.bat\nimport SNUWFIELD\nimport project\n${imports}\n"
+        + "class Main : SNUWFIELD.Game {\n    function init() {\n        super.init(project.settings())\n        project.Vars this.vars = project.Vars()\n    }\n"
         + "    function first() -> string { return ${expr.literal(p.scenes[0].name)} }\n    function resetVars() -> void { this.vars = project.Vars() }\n"
-        + "    function build(string name) -> void {\n${cases}        }\n    }\n}\n\nMikaEngine.run(Main())\n"
+        + "    function build(string name) -> void {\n${cases}        }\n    }\n}\n\nSNUWFIELD.run(Main())\n"
 }
 
 // 편집기에서만 쓰는 상태는 줄 끝 설명으로 남긴다:  // 그룹: 적 | 숨김 | 잠금
@@ -117,9 +117,9 @@ function filesOf(Project p, Catalog cat) -> Files {
             out.objs[path] = o
             paths.push(path)
             imports += "import ${expr.literal(path[dir.len():])} as o${n}\n"
-            adds += "    game.${o.active ? "add" : "addInactive"}(function() -> MikaEngine.GameObject { return o${n}.${model.classOf(o)}(vars) })${seatNote(o)}\n"
+            adds += "    game.${o.active ? "add" : "addInactive"}(function() -> SNUWFIELD.GameObject { return o${n}.${model.classOf(o)}(vars) })${seatNote(o)}\n"
         }
-        out.put(dir + "_scene.mika", "import MikaEngine\nfrom project import Vars\n${imports}\n// 먼저 쓴 것이 뒤에 그려진다\nfunction build(MikaEngine.Game game, Vars vars) -> void {\n    game.background = ${expr.literal(s.background)}\n${adds}}\n")
+        out.put(dir + "_scene.mika", "import SNUWFIELD\nfrom project import Vars\n${imports}\n// 먼저 쓴 것이 뒤에 그려진다\nfunction build(SNUWFIELD.Game game, Vars vars) -> void {\n    game.background = ${expr.literal(s.background)}\n${adds}}\n")
     }
     out.put("main.mika", mainCode(p))
     return out
@@ -138,7 +138,7 @@ function readProjectFile(Project p, string text, Catalog cat) -> bool {
     int i = 0
     bool found = false
     while (i < ps.toks.len()) {
-        if (ps.is_(i, "MikaEngine") && ps.is_(i + 1, ".") && ps.is_(i + 2, "Settings") && ps.is_(i + 3, "(")) {
+        if ((ps.is_(i, "SNUWFIELD") || ps.is_(i, "MikaEngine")) && ps.is_(i + 1, ".") && ps.is_(i + 2, "Settings") && ps.is_(i + 3, "(")) {
             list<int> at = ps.commas(i + 4, ps.close(i + 3))
             if (at.len() == 4) {
                 p.name = ps.plain(at[0], at[1] - 1) else p.name
@@ -156,7 +156,7 @@ function readProjectFile(Project p, string text, Catalog cat) -> bool {
         }
         i += 1
     }
-    if (!found) { return error("project.mika에 MikaEngine.Settings(\"이름\", 너비, 높이)가 필요해요") }
+    if (!found) { return error("project.mika에 SNUWFIELD.Settings(\"이름\", 너비, 높이)가 필요해요") }
     for n in box.fieldNames { p.setVar(n, box.fields[n]) }
     return true
 }

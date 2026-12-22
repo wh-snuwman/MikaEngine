@@ -1,7 +1,7 @@
-import MikaEngine
+import SNUWFIELD
 from project import Vars
 
-class StartButton : MikaEngine.GameObject {
+class StartButton : SNUWFIELD.GameObject {
     function init(Vars vars) {
         super.init("시작버튼", "rect")
         Vars this.vars = vars

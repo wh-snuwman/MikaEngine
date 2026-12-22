@@ -1,9 +1,9 @@
-import MikaEngine
+import SNUWFIELD
 import project
 import "scenes/놀이터/_scene.mika" as scene1
 import "scenes/둘째/_scene.mika" as scene2
 
-class Main : MikaEngine.Game {
+class Main : SNUWFIELD.Game {
     function init() {
         super.init(project.settings())
         project.Vars this.vars = project.Vars()
@@ -19,4 +19,4 @@ class Main : MikaEngine.Game {
     }
 }
 
-MikaEngine.run(Main())
+SNUWFIELD.run(Main())

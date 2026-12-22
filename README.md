@@ -93,12 +93,12 @@ bin\editor.exe --check "projects/게임 이름"
 
 ## 폴더
 
-- `src/MikaEngine.mika` 게임이 `import MikaEngine`으로 쓰는 모듈
+- `src/SNUWFIELD.mika` 게임이 `import SNUWFIELD`으로 쓰는 모듈
 - `src/core` 그리기, 식, 블록 목록, 프로젝트, 블록과 코드 변환(`code.mika`), 저장(`store.mika`), 실행기, 소리
 - `src/editor` 편집기, 블록 화면, 코드 편집기, AI 도우미
 - `samples` 예제 3개, `projects` 만든 게임
 
-블록 추가: `src/core/blocks.mika`의 목록에 한 줄, `src/MikaEngine.mika`와 `src/core/runtime.mika`에 동작을 쓴다. 팔레트, 검사기, AI 설명서에는 저절로 들어간다.
+블록 추가: `src/core/blocks.mika`의 목록에 한 줄, `src/SNUWFIELD.mika`와 `src/core/runtime.mika`에 동작을 쓴다. 팔레트, 검사기, AI 설명서에는 저절로 들어간다.
 
 ## 시험
 
