@@ -151,6 +151,8 @@ dict<string:string> cases = {
     "            for i in (1..3) { this.moveX(i) }": "on_start(for_range(move_x))",
     "            if (this.x > 3) {\n                this.x = 0\n            }\n            else if (this.key(\"space\")) { this.hide() }\n            else { this.show() }": "on_start(if(set_prop|elif(hide) else(show)))",
     "            if (this.x > 3) {\n                this.hide()\n            } else {\n                if (this.y > 3) {\n                    this.show()\n                }\n            }": "on_start(if(hide|else(if(show))))",
+    "            if (this.x > 3) {\n                this.hide()\n            } // 끝\n            // 둘째\n            else if (this.y > 3) {\n                this.show()\n            }\n\n            // 셋째\n            // 넷째\n            else {\n                this.hide()\n            }\n            // 뒤": "on_start(if(hide comment|elif(comment show) else(comment comment hide)) comment)",
+    "            try {\n                this.x = 1\n            } // 끝\n            // 나눗셈\n            error (DivisionByZeroError e) {\n                print(e.message)\n            }\n            // 나머지\n            default {\n                print(\"?\")\n            }\n            // 뒤": "on_start(m_try(set_prop comment|m_catch(comment m_do) m_default(comment m_do)) comment)",
     "            int n = 3\n            print(n)\n            this.hp -= 1": "on_start(m_let m_do add_var)",
     "            var q = this.other(\"적\")\n            this.vars.score += q.x": "on_start(m_let add_var)",
     "            this.say(\"체력 \${this.hp} \${this.vars.title}\", 2) // 말하기": "on_start(say comment)",

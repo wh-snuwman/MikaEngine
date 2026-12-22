@@ -991,8 +991,9 @@ class Parser {
             this.pos = p + 2
             b.body = this.blockList() else return
             while (true) {
-                int k = this.pos
-                while (this.toks[k].kind == "nl" || this.toks[k].kind == "comment") { k += 1 }
+                list<Block> notes = []
+                int k = this.armAt(["error", "default"], b.other.len() > 0 ? b.other[-1].body : b.body, notes)
+                if (k < 0) { break }
                 Block c = Block("m_default")
                 if (this.is_(k, "error") && this.is_(k + 1, "(")) {
                     int stop = this.close(k + 1)
@@ -1002,12 +1003,14 @@ class Parser {
                 } else if (this.is_(k, "default")) {
                     this.pos = k + 1
                 } else {
-                    break
+                    return error("블록이 아니에요")
                 }
                 if (!this.next("{")) { return error("블록이 아니에요") }
                 int size = this.scope.locals.len()
                 if (c.op == "m_catch" && c.args[0].split().len() == 2) { this.scope.push(c.args[0].split()[1], "?") }
-                c.body = this.blockList() else return
+                list<Block> inside = this.blockList() else return
+                for one in inside { notes.push(one) }
+                c.body = notes
                 this.scope.drop(size)
                 this.mark(c, k)
                 b.other.push(c)
@@ -1326,6 +1329,23 @@ class Parser {
         r.args = [this.short(to), value]
         return r
     }
+    // } 뒤로 이어지는 칸(else, error, default)의 자리. 없으면 -1.
+    // 그 사이의 설명은, 닫는 괄호와 같은 줄이면 앞 칸의 끝에, 아니면 이어지는 칸의 처음에 둔다
+    function armAt(list<string> words, list<Block> above, list<Block> notes) -> int {
+        int k = this.pos
+        while (this.toks[k].kind == "nl" || this.toks[k].kind == "comment") { k += 1 }
+        if (this.toks[k].kind != "name" || !(this.toks[k].text in words)) { return -1 }
+        bool same = true
+        while (this.pos < k) {
+            if (this.tok().kind == "comment") {
+                this.comment(same ? above : notes)
+            } else {
+                same = false
+                this.pos += 1
+            }
+        }
+        return k
+    }
     function readIf() -> Block {
         int p = this.pos
         if (!this.is_(p + 1, "(")) { return error("블록이 아니에요") }
@@ -1338,9 +1358,9 @@ class Parser {
         b.body = this.blockList() else return
         // else if 와 else 는 아래로 이어지는 칸이다
         while (true) {
-            int k = this.pos
-            while (this.toks[k].kind == "nl") { k += 1 }
-            if (!this.is_(k, "else")) { break }
+            list<Block> notes = []
+            int k = this.armAt(["else"], b.other.len() > 0 ? b.other[-1].body : b.body, notes)
+            if (k < 0) { break }
             Block arm = Block("else")
             this.pos = k + 1
             if (this.is_(k + 1, "if")) {
@@ -1353,7 +1373,9 @@ class Parser {
                 this.pos = shut + 1
             }
             if (!this.next("{")) { return error("블록이 아니에요") }
-            arm.body = this.blockList() else return
+            list<Block> inside = this.blockList() else return
+            for one in inside { notes.push(one) }
+            arm.body = notes
             this.mark(arm, k)
             b.other.push(arm)
             if (arm.op == "else") { break }
