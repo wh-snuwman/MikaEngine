@@ -292,24 +292,6 @@ t.ok("복제 개수", w.actors.len() == 4)
 run(w, 30)
 t.ok("복제본 삭제", w.actors.len() == 1 && w.scripts.len() == 0)
 
-// 물리: 떨어져 바닥에 서고, 벽에 막히고, 점프한다
-w = open(`[{"name":"바닥","shape":"rect","y":-100,"w":800,"h":40,"physics":"solid"},{"name":"벽","x":200,"w":40,"h":400,"physics":"solid"},{"name":"p","w":40,"h":40,"physics":"body","scripts":[{"op":"on_start","body":[{"op":"platformer","args":[5,15]}]}]}]`)
-run(w, 60)
-var p = w.actors[2]
-t.ok("바닥에 선다", p.onGround && fabs(p.y - (-60.0)) < 0.1)
-w.input.held["right"] = true
-run(w, 100)
-t.ok("벽에 막힌다", fabs(p.x - 160.0) < 0.1)
-w.input.held["right"] = false
-w.input.pressed.push("space")
-float top = p.y
-for i in (1..80) {
-    w.tick()
-    top = maxFloat(top, p.y)
-}
-t.ok("점프 높이", top - -60.0 > 125.0 && top - -60.0 < 145.0)
-t.ok("다시 착지", p.onGround)
-
 // 튕기기
 w = open(`[{"name":"b","w":20,"h":20,"scripts":[{"op":"on_start","body":[{"op":"set_dir","args":[30]},{"op":"forever","body":[{"op":"move","args":[9]},{"op":"bounce","args":["edge"]}]}]}]}]`)
 bool inside = true
@@ -451,6 +433,13 @@ lw.folder = ".mika/shelf"
 lw.start("")
 run(lw, 3)
 t.ok("소스 로드", "b.png" in lw.loaded && lw.log.len() == 1)
+
+function imageFlaws(string body) -> string {
+    Project q = model.parseProject("{\"scenes\":[{\"name\":\"s\",\"objects\":[{\"name\":\"o\",\"shape\":\"image\",\"image\":\"몬스터\",\"scripts\":[{\"op\":\"on_start\",\"body\":[${body}]}]}]}]}") else null
+    return "\n".join(model.check(q, blocks.Catalog()))
+}
+t.ok("로드 안 한 소스는 오류", "로드하지 않았어요" in imageFlaws("") && "로드하지 않았어요" in imageFlaws("{\"op\":\"load_source\",\"args\":[\"다른 것\"]}"))
+t.same("로드한 소스", imageFlaws("{\"op\":\"load_source\",\"args\":[\"몬스터\"]}") + imageFlaws("{\"op\":\"load_all\",\"args\":[]}"), "")
 
 print("통과 ${t.pass}, 실패 ${t.fail}")
 os.exit(t.fail == 0 ? 0 : 1)

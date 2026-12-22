@@ -42,7 +42,7 @@ class Star : MikaEngine.GameObject {
 }
 - super.init(이름, 모양). 이름은 장면 안에서 겹치지 않는 화면 이름(한글 가능)이고 파일 이름과 같게 합니다. 클래스 이름은 영문입니다.
 - 모양: rect circle triangle star heart jelly(주인공) monster(적) coin cloud spike flag brick, text(글자. 높이가 글자 크기), image(this.image = "소스 이름". 그 소스를 this.loadSource("이름")이나 this.loadAllSources()로 먼저 로드해야 게임에 보입니다)
-- init에서 더 쓸 수 있는 것: this.angle, this.setAlpha(0~100), this.physics = "none"|"body"(중력)|"mover"(벽에 막힘)|"solid"(벽)|"oneway"(아래에서 통과하는 발판), this.visible = false, this.fixed = true(카메라와 상관없이 화면에 고정. 점수판에 쓴다)
+- init에서 더 쓸 수 있는 것: this.angle, this.setAlpha(0~100), this.physics = "none"|"body"(중력)|"mover"(벽에 막힘)|"solid"(벽)|"oneway"(아래에서 통과하는 발판)|"box"(밀 수 있고 쌓이는 상자), this.visible = false, this.fixed = true(카메라와 상관없이 화면에 고정. 점수판에 쓴다)
 - label()은 보이는 글입니다. 값이 바뀌면 저절로 바뀝니다. 없으면 생략합니다. 숫자는 this.text(값)으로 글자로 바꿉니다.
 
 # 이벤트 (scripts() 안에서 등록)
@@ -107,7 +107,7 @@ class Star : MikaEngine.GameObject {
 - this.passThrough(이름): 그 이름이나 #태그의 벽에는 막히지 않는다
 - this.setVelocity(float, float): 프레임마다 움직이는 양
 - this.addVelocity(float, float): 밀기, 넉백
-- this.setPhysics(string): none, body(중력), mover(벽에 막힘), solid(벽), oneway(아래에서 통과하는 발판)
+- this.setPhysics(string): none, body(중력), mover(벽에 막힘), solid(벽), oneway(아래에서 통과하는 발판), box(밀 수 있고 쌓이는 상자)
 - this.setGravity(float): 1이 보통, 0이면 뜬다
 - this.setBounciness(float): 0 안 튀김, 1 그대로 튀김
 - this.setFriction(float): 0~1. 땅에서 가로 속도가 줄어드는 비율
@@ -159,5 +159,6 @@ class Star : MikaEngine.GameObject {
 - Mika에는 기본 인자, 함수 오버로딩, 한글 변수 이름이 없습니다. 글과 숫자는 바로 더할 수 없으니 this.text()로 바꿉니다. return; 뒤에 코드가 이어지면 세미콜론을 붙입니다.
 - 주인공 조작은 onStart에서 this.usePlatformer(속도, 점프) (physics "body")나 this.useArrowKeys(속도)를 한 번 부르는 것이 좋습니다. 점프 15는 약 140 높이라서 발판 사이는 110 이하로 합니다.
 - 계속 나오는 것(총알, 적)은 원본을 this.visible = false로 두고 this.spawn("총알", x, y)로 만듭니다. 만들어진 것의 행동은 onClone에 쓰고, 화면을 벗어나면 this.destroy()를 부릅니다.
+- 벽과 발판은 this.angle로 기울이면 비탈이 되고, 약 50도까지 걸어 올라갑니다. 움직이는 발판은 glide나 vx, vy로 움직이면 위에 있는 것을 태우고 갑니다.
 - 이기는 조건과 지는 조건을 두고 this.endGame("글")로 끝냅니다. 화면 위 글자는 y 230 근처, 바닥은 y -240 근처가 좋습니다.
 

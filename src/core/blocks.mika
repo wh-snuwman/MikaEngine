@@ -169,7 +169,7 @@ class Catalog {
         this.add("pass_through", c, "passThrough", "{0} 은 통과하기", [p("near", "")], 0, "그 이름이나 #태그의 벽에는 막히지 않는다")
         this.add("set_velocity", c, "setVelocity", "속도 정하기  x {0} y {1}", [p("num", "0"), p("num", "12")], 0, "프레임마다 움직이는 양")
         this.add("add_velocity", c, "addVelocity", "속도 더하기  x {0} y {1}", [p("num", "0"), p("num", "5")], 0, "밀기, 넉백")
-        this.add("set_physics", c, "setPhysics", "물리 종류 {0}", [p("physics", "body")], 0, "none, body(중력), mover(벽에 막힘), solid(벽), oneway(아래에서 통과하는 발판)")
+        this.add("set_physics", c, "setPhysics", "물리 종류 {0}", [p("physics", "body")], 0, "none, body(중력), mover(벽에 막힘), solid(벽), oneway(아래에서 통과하는 발판), box(밀 수 있고 쌓이는 상자)")
         this.add("set_gravity", c, "setGravity", "중력 배율 {0}", [p("num", "1")], 0, "1이 보통, 0이면 뜬다")
         this.add("set_bounce", c, "setBounciness", "탄성 {0}", [p("num", "0.6")], 0, "0 안 튀김, 1 그대로 튀김")
         this.add("set_friction", c, "setFriction", "바닥 마찰 {0}", [p("num", "0.15")], 0, "0~1. 땅에서 가로 속도가 줄어드는 비율")
@@ -317,8 +317,8 @@ function soundLabel(string s) -> string {
     dict<string:string> names = {"jump": "점프", "coin": "동전", "hit": "부딪힘", "win": "성공", "lose": "실패", "click": "딸깍", "laser": "레이저", "powerup": "강화"}
     return names.get(s, s)
 }
-function physicsNames() -> list<string> { return ["none", "body", "mover", "solid", "oneway"] }
+function physicsNames() -> list<string> { return ["none", "body", "mover", "solid", "oneway", "box"] }
 function physicsLabel(string s) -> string {
-    dict<string:string> names = {"none": "없음", "body": "중력", "mover": "충돌만", "solid": "벽", "oneway": "한쪽 발판"}
+    dict<string:string> names = {"none": "없음", "body": "중력", "mover": "충돌만", "solid": "벽", "oneway": "한쪽 발판", "box": "상자"}
     return names.get(s, s)
 }

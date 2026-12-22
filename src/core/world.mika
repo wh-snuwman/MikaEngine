@@ -51,6 +51,81 @@ class Script {
     }
 }
 
+// 충돌 모양: 기울 수 있는 네모. 벽과 발판이 하나씩 갖고 있다
+class Slab {
+    function init() {
+        float this.x = 0.0
+        float this.y = 0.0
+        float this.angle = 0.0
+        float this.hw = 0.0             // 둘러싼 네모의 반
+        float this.hh = 0.0
+        bool this.tilted = false
+        list<float> this.cx = [0.0, 0.0, 0.0, 0.0]      // 꼭짓점
+        list<float> this.cy = [0.0, 0.0, 0.0, 0.0]
+        float this.grade = 0.0          // 마지막으로 잰 자리의 기울기
+    }
+    function set(Actor a) -> void {
+        this.x = a.x
+        this.y = a.y
+        this.angle = a.angle
+        // 상자와 동그라미는 돌려도 충돌 모양이 그대로다
+        float t = a.physics == "box" || a.shape == "circle" ? 0.0 : a.angle - floor(a.angle / 180.0) * 180.0
+        this.tilted = t > 0.05 && t < 179.95 && fabs(t - 90.0) > 0.05
+        float w = fabs(a.w) / 2.0
+        float h = fabs(a.h) / 2.0
+        if (!this.tilted) {
+            bool lying = fabs(t - 90.0) <= 0.05
+            this.hw = lying ? h : w
+            this.hh = lying ? w : h
+            return
+        }
+        float c = cosDeg(t)
+        float s = sinDeg(t)
+        this.cx = [w * c - h * s, 0.0 - w * c - h * s, h * s - w * c, w * c + h * s]
+        this.cy = [w * s + h * c, h * c - w * s, 0.0 - w * s - h * c, w * s - h * c]
+        this.hw = w * fabs(c) + h * fabs(s)
+        this.hh = w * fabs(s) + h * fabs(c)
+    }
+    // 두 값 사이의 띠에 걸친 부분에서 가장 먼 곳. up이면 세로로 재고, sign이 1이면 위(오른쪽) -1이면 아래(왼쪽)
+    // 띠에 걸친 부분이 없으면 아주 먼 반대쪽 값
+    function reach(bool up, float sign, float lo, float hi) -> float {
+        this.grade = 0.0
+        float mid = up ? this.x : this.y
+        float half = up ? this.hw : this.hh
+        if (hi <= mid - half || lo >= mid + half) { return -1000000000.0 * sign }
+        float base = up ? this.y : this.x
+        if (!this.tilted) { return base + sign * (up ? this.hh : this.hw) }
+        list<float> us = up ? this.cx : this.cy
+        list<float> vs = up ? this.cy : this.cx
+        float best = -1000000000.0
+        for i in (0..3) {
+            float u0 = us[i] + mid
+            float v0 = vs[i]
+            float u1 = us[(i + 1) % 4] + mid
+            float v1 = vs[(i + 1) % 4]
+            if (u0 >= lo && u0 <= hi && v0 * sign > best) {
+                best = v0 * sign
+                this.grade = 0.0
+            }
+            for at in [lo, hi] {
+                if ((u0 - at) * (u1 - at) < 0.0) {
+                    float g = (v1 - v0) / (u1 - u0)
+                    float v = (v0 + (at - u0) * g) * sign
+                    if (v > best) {
+                        best = v
+                        this.grade = g
+                    }
+                }
+            }
+        }
+        return best <= -1000000000.0 ? best * sign : base + best * sign
+    }
+    // 네모(왼쪽, 오른쪽, 아래, 위)와 겹치는지
+    function hits(float l, float r, float b, float t) -> bool {
+        if (l >= this.x + this.hw || r <= this.x - this.hw || b >= this.y + this.hh || t <= this.y - this.hh) { return false }
+        return !this.tilted || this.reach(true, 1.0, l, r) > b && this.reach(true, -1.0, l, r) < t
+    }
+}
 class Actor {
     function init(string name, string shape) {
         int this.id = 0
@@ -84,8 +159,13 @@ class Actor {
         int this.air = 99               // 땅에서 떨어진 뒤 지난 틱
         int this.wantJump = 0
         Actor this.ground = null
-        float this.px = 0.0             // 틱이 시작될 때의 위치
-        float this.py = 0.0
+        Slab this.slab = null           // 벽이나 발판일 때의 충돌 모양
+        Slab this.was = null            // 지난 틱의 모양
+        bool this.moved = false
+        int this.measured = -9          // 모양을 마지막으로 잰 틱
+        list<Actor> this.pinned = []    // 나를 짓누르고 있는 벽
+        float this.drift = 0.0          // 타던 발판의 가로 빠르기
+        float this.lift = 0.0
         float this.mx = 0.0             // 이번 틱에 움직이려는 양 (벽 검사를 거친다)
         float this.my = 0.0
         string this.ctrl = ""           // arrows, platformer
@@ -133,9 +213,9 @@ class Actor {
         list<float> this.wayY = []
         int this.wayAt = 0              // 다시 찾을 틱
     }
-    function isSolid() -> bool { return this.physics == "solid" }
-    function isFloor() -> bool { return this.physics == "solid" || this.physics == "oneway" }
-    function isBlocked() -> bool { return this.physics == "body" || this.physics == "mover" }
+    function isSolid() -> bool { return this.physics == "solid" || this.physics == "box" }
+    function isFloor() -> bool { return this.isSolid() || this.physics == "oneway" }
+    function isBlocked() -> bool { return this.physics == "body" || this.physics == "mover" || this.physics == "box" }
 
     // ---- 처음 상태 ----
 
@@ -544,6 +624,9 @@ class World {
         list<string> this.coming = []
         bool this.anySource = false          // 편집 화면: 로드하지 않아도 보인다
         string this.background = "#cfeeff"
+        int this.ticks = 0
+        list<Actor> this.walls = []     // 이번 틱의 벽과 상자
+        list<Actor> this.ledges = []    // 이번 틱의 한쪽 발판
         float this.now = 0.0
         float this.rest = 0.0
         float this.camX = 0.0
@@ -648,8 +731,6 @@ class World {
         this.lastId += 1
         a.id = this.lastId
         a.world = this
-        a.px = a.x
-        a.py = a.y
         a.baseW = a.w
         a.baseH = a.h
     }
@@ -844,6 +925,13 @@ class World {
         float slack = a.isFloor() || b.isFloor() ? 1.0 : 0.0 - (minFloat(minFloat(a.w, a.h), minFloat(b.w, b.h)) * 0.12)
         float ox = a.fixed == b.fixed ? 0.0 : (a.fixed ? this.camX : 0.0 - this.camX)
         float oy = a.fixed == b.fixed ? 0.0 : (a.fixed ? this.camY : 0.0 - this.camY)
+        Actor wall = a.isFloor() ? a : b
+        if (wall.isFloor() && wall.angle != 0.0 && a.fixed == b.fixed) {
+            Actor o = a.isFloor() ? b : a
+            Slab shape = Slab()
+            shape.set(wall)
+            if (shape.tilted) { return shape.hits(o.x - o.w / 2.0 - slack, o.x + o.w / 2.0 + slack, o.y - o.h / 2.0 - slack, o.y + o.h / 2.0 + slack) }
+        }
         return fabs(a.x + ox - b.x) <= (a.w + b.w) / 2.0 + slack && fabs(a.y + oy - b.y) <= (a.h + b.h) / 2.0 + slack
     }
     function atEdge(Actor a) -> bool {
@@ -871,28 +959,34 @@ class World {
         return false
     }
     function ray(Actor a, float angle, float length) -> float {
-        float dx = cosDeg(angle)
-        float dy = sinDeg(angle)
         float best = length
         this.rayOn = null
         for o in this.actors {
             if (!o.isSolid() || !o.visible || o.dead || o.id == a.id) { continue }
+            // 벽이 기운 만큼 거꾸로 돌려서 잰다
+            float t = o.physics == "box" || o.shape == "circle" ? 0.0 : o.angle
+            float dx = cosDeg(angle - t)
+            float dy = sinDeg(angle - t)
+            float px = (a.x - o.x) * cosDeg(t) + (a.y - o.y) * sinDeg(t)
+            float py = (a.y - o.y) * cosDeg(t) - (a.x - o.x) * sinDeg(t)
+            float hw = o.w / 2.0
+            float hh = o.h / 2.0
             float lo = 0.0
             float hi = best
             bool hit = true
             if (fabs(dx) < 0.000001) {
-                hit = fabs(a.x - o.x) <= o.w / 2.0
+                hit = fabs(px) <= hw
             } else {
-                float t1 = (o.x - o.w / 2.0 - a.x) / dx
-                float t2 = (o.x + o.w / 2.0 - a.x) / dx
+                float t1 = (0.0 - hw - px) / dx
+                float t2 = (hw - px) / dx
                 lo = maxFloat(lo, minFloat(t1, t2))
                 hi = minFloat(hi, maxFloat(t1, t2))
             }
             if (fabs(dy) < 0.000001) {
-                hit = hit && fabs(a.y - o.y) <= o.h / 2.0
+                hit = hit && fabs(py) <= hh
             } else {
-                float t1 = (o.y - o.h / 2.0 - a.y) / dy
-                float t2 = (o.y + o.h / 2.0 - a.y) / dy
+                float t1 = (0.0 - hh - py) / dy
+                float t2 = (hh - py) / dy
                 lo = maxFloat(lo, minFloat(t1, t2))
                 hi = minFloat(hi, maxFloat(t1, t2))
             }
@@ -908,7 +1002,7 @@ class World {
 
     function blockedAt(Actor a, float x, float y, list<Actor> walls) -> bool {
         for s in walls {
-            if (fabs(x - s.x) < (a.w + s.w) / 2.0 - 0.5 && fabs(y - s.y) < (a.h + s.h) / 2.0 - 0.5) { return true }
+            if (s.slab.hits(x - a.w / 2.0 + 0.5, x + a.w / 2.0 - 0.5, y - a.h / 2.0 + 0.5, y + a.h / 2.0 - 0.5)) { return true }
         }
         return false
     }
@@ -926,7 +1020,10 @@ class World {
         a.wayY = []
         list<Actor> walls = []
         for s in this.actors {
-            if (s.isSolid() && s.visible && !s.dead && s.id != a.id && !this.ignores(a, s)) { walls.push(s) }
+            if (s.isSolid() && s.visible && !s.dead && s.id != a.id && !this.ignores(a, s)) {
+                if (s.slab == null) { this.measure(s) }
+                walls.push(s)
+            }
         }
         if (this.clearWay(a, a.x, a.y, gx, gy, walls)) { return }
         // 칸의 기준점을 내 자리로 두면 처음 칸은 언제나 비어 있다
@@ -1223,6 +1320,8 @@ class World {
     }
 
     // ---- 물리 ----
+    // 한 틱의 순서: 조작 -> 벽과 발판이 움직인다 -> 아래에 있는 것부터 (발판에 실려 간다 -> 밀려난다 -> 가로 -> 세로)
+    // 벽과 발판을 먼저 움직이고 그만큼 실어 나르므로, 목록 순서가 어떻든 타고 있는 것이 튕기지 않는다
 
     function ignores(Actor a, Actor s) -> bool {
         for name in a.passes {
@@ -1230,58 +1329,217 @@ class World {
         }
         return false
     }
-    // 위에서 내려올 때만 받쳐 주는 발판
-    function ledgeUnder(Actor a, float before, list<Actor> ledges) -> Actor {
-        for s in ledges {
-            float top = s.y + s.h / 2.0
-            if (s.id != a.id && fabs(a.x - s.x) < (a.w + s.w) / 2.0 - 0.01 && before - a.h / 2.0 >= top - 0.01 && a.y - a.h / 2.0 < top && !this.ignores(a, s)) { return s }
-        }
-        return null
-    }
-    function hitSolid(Actor a, list<Actor> solids) -> Actor {
-        for s in solids {
-            if (a.passes.len() > 0 && this.ignores(a, s)) { continue }
-            if (s.id != a.id && fabs(a.x - s.x) < (a.w + s.w) / 2.0 - 0.01 && fabs(a.y - s.y) < (a.h + s.h) / 2.0 - 0.01) {
-                return s
-            }
-        }
-        return null
-    }
     function rebound(float v, float k) -> float { return k > 0.0 && fabs(v) * k > 1.0 ? 0.0 - v * k : 0.0 }
-    function slide(Actor a, float dx, float dy, list<Actor> solids, list<Actor> ledges) -> void {
-        int steps = maxInt(int(ceil(maxFloat(fabs(dx), fabs(dy)) / 6.0)), 1)
-        steps = minInt(steps, 100)
-        if (dx != 0.0) {
-            for i in (1..steps) {
-                a.x += dx / float(steps)
-                Actor s = this.hitSolid(a, solids)
-                if (s != null) {
-                    a.wall = dx > 0.0 ? 1 : -1
-                    a.x = dx > 0.0 ? s.x - (s.w + a.w) / 2.0 : s.x + (s.w + a.w) / 2.0
-                    a.vx = this.rebound(a.vx, a.bounciness)
-                    break
-                }
+    // 벽의 위쪽 면 높이. a가 그 위에 걸치지 않으면 아주 낮은 값
+    function topUnder(Slab s, Actor a) -> float { return s.reach(true, 1.0, a.x - a.w / 2.0 + 0.01, a.x + a.w / 2.0 - 0.01) }
+    function inside(Actor a, Actor s) -> bool {
+        return s.slab.hits(a.x - a.w / 2.0 + 0.01, a.x + a.w / 2.0 - 0.01, a.y - a.h / 2.0 + 0.01, a.y + a.h / 2.0 - 0.01)
+    }
+    function hitWall(Actor a, list<Actor> walls) -> Actor {
+        for s in walls {
+            if (this.inside(a, s)) { return s }
+        }
+        return null
+    }
+    // 이번 틱에 닿을 수 있는 벽이나 발판만 고른다
+    function nearby(Actor a, list<Actor> all, float far) -> list<Actor> {
+        list<Actor> out = []
+        for s in all {
+            if (fabs(a.x - s.slab.x) < a.w / 2.0 + s.slab.hw + far && fabs(a.y - s.slab.y) < a.h / 2.0 + s.slab.hh + far && s.id != a.id && (a.passes.len() == 0 || !this.ignores(a, s))) { out.push(s) }
+        }
+        return out
+    }
+    function stepsFor(Actor a, float d) -> int {
+        float most = maxFloat(minFloat(minFloat(a.w, a.h) / 2.0, 6.0), 1.0)
+        return minInt(maxInt(int(ceil(fabs(d) / most)), 1), 200)
+    }
+    // 벽에 닿을 때까지만 옮긴다 (실려 가거나 밀릴 때). 지금 겹친 벽은 없는 셈 친다
+    function haul(Actor a, float dx, float dy, list<Actor> near) -> void {
+        list<Actor> walls = near.filter(function(Actor s) -> bool { return !this.inside(a, s) })
+        int steps = this.stepsFor(a, maxFloat(fabs(dx), fabs(dy)))
+        for i in (1..steps) {
+            float x = a.x
+            float y = a.y
+            a.x += dx / float(steps)
+            a.y += dy / float(steps)
+            Actor s = this.hitWall(a, walls)
+            if (s != null) {
+                a.x = x
+                a.y = y
+                return
             }
         }
-        if (dy != 0.0) {
-            for i in (1..steps) {
-                float before = a.y
-                a.y += dy / float(steps)
-                Actor s = this.hitSolid(a, solids)
-                if (s == null && dy < 0.0 && !a.dropping && ledges.len() > 0) { s = this.ledgeUnder(a, before, ledges) }
-                if (s != null) {
-                    if (dy < 0.0) {
-                        a.y = s.y + (s.h + a.h) / 2.0
-                        a.onGround = true
-                        a.ground = s
-                    } else {
-                        a.y = s.y - (s.h + a.h) / 2.0
+    }
+    // 상자를 민다. 상자도 다른 상자를 밀 수 있다
+    function shove(Actor box, float d, int depth) -> void {
+        list<Actor> near = this.nearby(box, this.walls, fabs(d) + 8.0).filter(function(Actor s) -> bool { return !this.inside(box, s) })
+        this.walk(box, d, near, true, depth)
+        box.slab.set(box)
+    }
+    // 가로로 움직인다. 완만한 비탈과 낮은 턱은 올라간다
+    function walk(Actor a, float dx, list<Actor> near, bool steady, int depth) -> void {
+        int steps = this.stepsFor(a, dx)
+        float d = dx / float(steps)
+        for i in (1..steps) {
+            a.x += d
+            for turn in (1..6) {
+                Actor s = this.hitWall(a, near)
+                if (s == null) { break }
+                float limit = s.slab.tilted ? fabs(d) * 1.3 + 0.5 : 3.0
+                float y = a.y
+                if (steady || s.slab.tilted && a.vy <= 0.0 || a.physics == "mover") {
+                    float rise = this.topUnder(s.slab, a) - (a.y - a.h / 2.0)
+                    if (rise <= limit && fabs(s.slab.grade) <= 1.3 && (s.slab.tilted || a.physics != "mover")) {
+                        a.y += rise
+                        if (this.hitWall(a, near) == null) { break }
+                        a.y = y
                     }
-                    a.vy = this.rebound(a.vy, a.bounciness)
-                    break
                 }
+                if (a.physics == "mover" && s.slab.tilted) {
+                    float sink = a.y + a.h / 2.0 - s.slab.reach(true, -1.0, a.x - a.w / 2.0 + 0.01, a.x + a.w / 2.0 - 0.01)
+                    if (sink <= limit) {
+                        a.y -= sink
+                        if (this.hitWall(a, near) == null) { break }
+                        a.y = y
+                    }
+                }
+                if (s.physics == "box" && depth < 5 && (steady || a.physics == "mover")) {
+                    this.shove(s, d > 0.0 ? a.x + a.w / 2.0 - s.x + s.w / 2.0 : a.x - a.w / 2.0 - s.x - s.w / 2.0, depth + 1)
+                    if (!this.inside(a, s)) { continue }
+                }
+                a.wall = dx > 0.0 ? 1 : -1
+                float side = s.slab.reach(false, dx > 0.0 ? -1.0 : 1.0, a.y - a.h / 2.0 + 0.01, a.y + a.h / 2.0 - 0.01)
+                a.x = dx > 0.0 ? minFloat(a.x, side - a.w / 2.0) : maxFloat(a.x, side + a.w / 2.0)
+                a.vx = this.rebound(a.vx, a.bounciness)
+                a.drift = 0.0
+                return
             }
         }
+    }
+    function land(Actor a, Actor s) -> void {
+        a.onGround = true
+        a.ground = s
+        a.drift = 0.0
+        float g = s.slab.grade
+        if (g != 0.0 && a.bounciness > 0.0) {
+            // 비탈에서는 면에 직각인 쪽으로 튄다
+            float n = sqrt(1.0 + g * g)
+            float into = (a.vy - a.vx * g) / n
+            if (into < 0.0 && 0.0 - into * a.bounciness > 1.0) {
+                a.vx += (1.0 + a.bounciness) * into * g / n
+                a.vy -= (1.0 + a.bounciness) * into / n
+                return
+            }
+        }
+        a.vy = this.rebound(a.vy, a.bounciness)
+    }
+    // 세로로 움직인다. 발판은 위에서 내려올 때만 받쳐 준다
+    function drop(Actor a, float dy, list<Actor> near, list<Actor> ledges) -> void {
+        int steps = this.stepsFor(a, dy)
+        float d = dy / float(steps)
+        for i in (1..steps) {
+            float before = a.y - a.h / 2.0
+            a.y += d
+            Actor s = this.hitWall(a, near)
+            if (s == null && d < 0.0 && !a.dropping) {
+                for each in ledges {
+                    float top = this.topUnder(each.slab, a)
+                    if (before >= top - 0.01 && a.y - a.h / 2.0 < top) {
+                        s = each
+                        break
+                    }
+                }
+            }
+            if (s == null) { continue }
+            if (d > 0.0) {
+                // 모서리에 머리가 살짝 걸리면 비켜 간다
+                float x = a.x
+                if (a.ctrl == "platformer" && !s.slab.tilted) {
+                    float right = s.slab.x + s.slab.hw + a.w / 2.0 - a.x
+                    float left = a.x - (s.slab.x - s.slab.hw - a.w / 2.0)
+                    if (minFloat(left, right) <= 6.0) {
+                        a.x = left < right ? x - left : x + right
+                        if (this.hitWall(a, near) == null) { continue }
+                        a.x = x
+                    }
+                }
+                a.y = s.slab.reach(true, -1.0, a.x - a.w / 2.0 + 0.01, a.x + a.w / 2.0 - 0.01) - a.h / 2.0
+                a.vy = this.rebound(a.vy, a.bounciness)
+                return
+            }
+            float top = this.topUnder(s.slab, a)
+            // 가파른 비탈과 평평한 바닥에 함께 닿았으면 바닥에 선다
+            if (fabs(s.slab.grade) > 1.3) {
+                for each in near {
+                    if (each.id == s.id || !this.inside(a, each)) { continue }
+                    float other = this.topUnder(each.slab, a)
+                    if (before >= other - 0.01 && fabs(each.slab.grade) <= 1.3) {
+                        s = each
+                        top = other
+                        break
+                    }
+                }
+            }
+            a.y = top + a.h / 2.0
+            float g = s.slab.grade
+            if (fabs(g) > 1.3 && a.bounciness == 0.0) {
+                // 가파른 비탈에서는 미끄러진다
+                float k = fabs(g) / (1.0 + g * g)
+                float away = (g > 0.0 ? -1.0 : 1.0) * fabs(d) * float(steps - i + 1) * k
+                a.vy = a.vy * k * fabs(g)
+                this.haul(a, away, 0.0, near)
+                return
+            }
+            this.land(a, s)
+            return
+        }
+    }
+    // 겹친 벽 밖으로 나온다. 움직이던 벽이면 그 벽이 오던 쪽으로 밀린다
+    function eject(Actor a, Actor s, float x0, float y0, list<Actor> near) -> void {
+        float l = a.x - a.w / 2.0 + 0.01
+        float r = a.x + a.w / 2.0 - 0.01
+        float b = a.y - a.h / 2.0 + 0.01
+        float t = a.y + a.h / 2.0 - 0.01
+        list<float> gaps = [s.slab.reach(true, 1.0, l, r) - b + 0.01, t - s.slab.reach(true, -1.0, l, r) + 0.01, r - s.slab.reach(false, -1.0, b, t) + 0.01, s.slab.reach(false, 1.0, b, t) - l + 0.01]
+        // 0 위, 1 아래, 2 왼쪽, 3 오른쪽
+        int first = -1
+        Slab old = s.was
+        float hw = a.w / 2.0 - 0.02
+        float hh = a.h / 2.0 - 0.02
+        if (s.moved && !old.hits(x0 - hw, x0 + hw, y0 - hh, y0 + hh)) {
+            float roof = old.reach(true, 1.0, x0 - hw, x0 + hw)
+            if (roof < -900000000.0) { first = x0 < old.x ? 2 : 3 } else { first = y0 - hh >= roof ? 0 : 1 }
+        }
+        bool pinned = false
+        for each in a.pinned {
+            if (each.id == s.id) { pinned = true }
+        }
+        // 벽이 움직인 만큼만 밀린다. 끼인 것을 멀리 옮겨 놓지는 않는다
+        float most = pinned ? 4.0 : 8.0 + hypot(s.slab.x - old.x, s.slab.y - old.y) + fabs(s.slab.angle - old.angle) * 0.02 * (s.slab.hw + s.slab.hh) + hypot(a.x - x0, a.y - y0)
+        list<int> tried = []
+        for turn in (0..3) {
+            int pick = turn == 0 ? first : -1
+            if (pick < 0) {
+                for i in (0..3) {
+                    if (!(i in tried) && (pick < 0 || gaps[i] < gaps[pick] - 0.001)) { pick = i }
+                }
+            }
+            tried.push(pick)
+            if ((s.moved || s.physics == "box" || pinned) && gaps[pick] > most) { continue }
+            float x = a.x
+            float y = a.y
+            if (pick == 0) { a.y += gaps[0] }
+            if (pick == 1) { a.y -= gaps[1] }
+            if (pick == 2) { a.x -= gaps[2] }
+            if (pick == 3) { a.x += gaps[3] }
+            if (this.hitWall(a, near) == null) {
+                if (pick == 1 && a.vy > 0.0) { a.vy = 0.0 }
+                return
+            }
+            a.x = x
+            a.y = y
+        }
+        if (!pinned) { a.pinned.push(s) }
     }
     function control(Actor a) -> void {
         Input k = this.input
@@ -1319,84 +1577,185 @@ class World {
             if (ground || wall || again) {
                 if (wall) { a.wallKick = a.wall > 0 ? 0.0 - a.wallPush : a.wallPush }
                 if (again) { a.airUsed += 1 }
-                a.vy = a.ctrlJump
+                a.vy = a.ctrlJump + maxFloat(minFloat(a.lift, 12.0), 0.0)     // 올라가는 발판의 힘을 받는다
                 a.air = 99
                 a.wantJump = 0
                 this.sound.play("jump")
             }
         }
     }
-    function physics() -> void {
-        list<Actor> solids = []
-        list<Actor> ledges = []
-        for a in this.actors {
-            if (a.isFloor() && a.visible && !a.dead) {
-                if (a.isSolid()) { solids.push(a) } else { ledges.push(a) }
+    function bodyStep(Actor a) -> void {
+        bool falls = a.physics != "mover"
+        Actor ride = a.ground
+        if (ride != null && (ride.dead || !ride.visible || !ride.isFloor() || !falls || a.passes.len() > 0 && this.ignores(a, ride))) { ride = null }
+        a.ground = null
+        a.onGround = false
+        a.wall = 0
+        a.lift = 0.0
+        float x0 = a.x
+        float y0 = a.y
+        float feet = a.y - a.h / 2.0
+        list<Actor> near = this.nearby(a, this.walls, fabs(a.vx + a.mx) + fabs(a.vy + a.my) + fabs(a.drift) + 90.0)
+        list<Actor> ledges = this.nearby(a, this.ledges, fabs(a.vx + a.mx) + fabs(a.vy + a.my) + fabs(a.drift) + 90.0)
+        // 다른 곳으로 옮겨졌으면 더는 타고 있지 않다
+        if (ride != null && fabs(this.topUnder(ride.was, a) - feet) > 2.0) { ride = null }
+        if (ride != null && ride.moved) {
+            float turn = ride.slab.tilted || ride.was.tilted ? ride.slab.angle - ride.was.angle : 0.0
+            float ax = a.x - ride.was.x
+            float ay = feet - ride.was.y
+            float cx = ride.slab.x - ride.was.x + ax * cosDeg(turn) - ay * sinDeg(turn) - ax
+            float cy = ride.slab.y - ride.was.y
+            // 한 번에 멀리 뛴 발판은 순간 이동한 것이다
+            if (fabs(cx) <= 60.0 && fabs(cy) <= 60.0) {
+                list<Actor> others = near.filter(function(Actor s) -> bool { return s.id != ride.id })
+                this.haul(a, cx, 0.0, others)
+                float to = this.topUnder(ride.slab, a) + a.h / 2.0
+                if (to > -900000000.0 && (to > a.y || a.vy <= 0.0)) { this.haul(a, 0.0, to - a.y, others) }
+                a.drift = cx
+                a.lift = cy
+            } else {
+                ride = null
             }
         }
-        for a in this.actors {
-            if (a.dead) {
-                continue
+        // 가만히 있는데 발판이나 벽이 와서 부딪힌 경우
+        if (falls && a.vy <= 0.0 && !a.dropping) {
+            for s in ledges {
+                if (!s.moved || ride != null && s.id == ride.id) { continue }
+                float top = this.topUnder(s.slab, a)
+                float hw = a.w / 2.0 - 0.01
+                float old = s.was.reach(true, 1.0, x0 - hw, x0 + hw)
+                if (old > -900000000.0 && feet >= old - 0.01 && a.y - a.h / 2.0 < top) { this.haul(a, 0.0, top + a.h / 2.0 - a.y, near) }
             }
-            if (a.ctrl != "") {
-                this.control(a)
+        }
+        if (a.pinned.len() > 0) { a.pinned = a.pinned.filter(function(Actor s) -> bool { return s.slab != null && this.inside(a, s) }) }
+        bool stuck = false
+        for s in near {
+            if (this.inside(a, s)) {
+                this.eject(a, s, x0, y0, near)
+                if (this.inside(a, s)) { stuck = true }
             }
-            if (a.isBlocked()) {
-                if (a.ground != null && !a.ground.dead) {
-                    a.mx += a.ground.x - a.ground.px
-                    a.my += a.ground.y - a.ground.py
-                }
-                Actor was = a.ground
-                a.ground = null
-                a.onGround = false
-                a.wall = 0
-                if (a.physics == "body") {
-                    a.vy = maxFloat(a.vy - 0.8 * a.gravity, -22.0)
-                }
-                this.slide(a, a.vx + a.mx, a.vy + a.my, solids, ledges)
-                // 올라오는 한쪽 발판에 계속 서 있는다
-                if (!a.onGround && was != null && !was.dead && was.physics == "oneway" && a.vy <= 0.0 && !a.dropping && fabs(a.x - was.x) < (a.w + was.w) / 2.0) {
-                    float top = was.y + (was.h + a.h) / 2.0
-                    if (fabs(a.y - top) < 12.0) {
-                        a.y = top
-                        a.vy = 0.0
-                        a.onGround = true
-                        a.ground = was
+        }
+        if (stuck) { near = near.filter(function(Actor s) -> bool { return !this.inside(a, s) }) }
+
+        if (falls) { a.vy = maxFloat(a.vy - 0.8 * a.gravity, -22.0) }
+        float dx = a.vx + a.mx
+        // 움직이는 발판에서 벗어나면 그 빠르기가 잠시 남는다
+        if (ride == null && a.drift != 0.0) {
+            dx += a.drift
+            a.drift = fabs(a.drift) < 0.05 ? 0.0 : a.drift * 0.97
+        }
+        bool settled = ride != null && a.vy <= 0.0
+        if (dx != 0.0) {
+            this.walk(a, dx, near, falls && settled, 0)
+            // 비스듬한 한쪽 발판을 걸어 올라간다
+            if (settled && ride.physics == "oneway" && !a.dropping) {
+                float rise = this.topUnder(ride.slab, a) - (a.y - a.h / 2.0)
+                if (rise > 0.0 && rise <= fabs(dx) * 1.3 + 0.5) { this.haul(a, 0.0, rise, near) }
+            }
+        }
+        float dy = a.vy + a.my
+        if (dy != 0.0) { this.drop(a, dy, near, ledges) }
+        // 비탈을 걸어 내려갈 때 공중에 뜨지 않게 붙여 준다
+        if (settled && !a.onGround && a.vy <= 0.0 && a.my <= 0.0 && !a.dropping) {
+            Actor under = null
+            float best = a.y - a.h / 2.0 - fabs(dx) * 1.3 - 2.0
+            for all in [near, ledges] {
+                for s in all {
+                    if (!s.slab.tilted && !ride.slab.tilted) { continue }
+                    float top = this.topUnder(s.slab, a)
+                    if (top >= best && top <= a.y - a.h / 2.0 + 0.01 && fabs(s.slab.grade) <= 1.3) {
+                        best = top
+                        under = s
                     }
                 }
-                if (a.onGround) { a.airUsed = 0 }
-                if (a.onGround && a.friction > 0.0) {
-                    a.vx = a.vx * maxFloat(1.0 - a.friction, 0.0)
-                }
-                a.air = a.onGround ? 0 : a.air + 1
-                a.mx = 0.0
-                a.my = 0.0
+            }
+            if (under != null) {
+                a.y = best + a.h / 2.0
+                a.vy = 0.0
+                a.onGround = true
+                a.ground = under
+            }
+        }
+        if (a.onGround) {
+            a.airUsed = 0
+            if (a.friction > 0.0) { a.vx = a.vx * maxFloat(1.0 - a.friction, 0.0) }
+        }
+        a.air = a.onGround ? 0 : a.air + 1
+        a.mx = 0.0
+        a.my = 0.0
+    }
+    // 화면 끝에서 반대쪽으로 넘기거나 안에 가둔다
+    function confine(Actor a) -> void {
+        float cx = a.fixed ? 0.0 : this.camX
+        float cy = a.fixed ? 0.0 : this.camY
+        if (a.wraps) {
+            float lx = this.halfW() + a.w / 2.0
+            float ly = this.halfH() + a.h / 2.0
+            if (a.x - cx > lx) { a.x = cx - lx }
+            if (a.x - cx < 0.0 - lx) { a.x = cx + lx }
+            if (a.y - cy > ly) { a.y = cy - ly }
+            if (a.y - cy < 0.0 - ly) { a.y = cy + ly }
+        }
+        if (a.inside) {
+            float lx = maxFloat(this.halfW() - a.w / 2.0, 0.0)
+            float ly = maxFloat(this.halfH() - a.h / 2.0, 0.0)
+            a.x = minFloat(maxFloat(a.x, cx - lx), cx + lx)
+            a.y = minFloat(maxFloat(a.y, cy - ly), cy + ly)
+        }
+    }
+    // 벽이나 발판의 지금 모양을 재고 지난 틱에서 움직였는지 본다
+    function measure(Actor a) -> void {
+        if (a.slab == null) {
+            a.slab = Slab()
+            a.was = Slab()
+        }
+        a.slab.set(a)
+        if (a.measured != this.ticks - 1) { a.was.set(a) }     // 막 벽이 되었거나 막 나타났다
+        a.measured = this.ticks
+        a.moved = a.slab.x != a.was.x || a.slab.y != a.was.y || a.slab.angle != a.was.angle || a.slab.hw != a.was.hw || a.slab.hh != a.was.hh
+    }
+    function physics() -> void {
+        this.ticks += 1
+        this.walls = []
+        this.ledges = []
+        list<Actor> bodies = []
+        bool boxes = false
+        for a in this.actors {
+            if (a.dead) { continue }
+            if (a.ctrl != "") { this.control(a) }
+            if (a.isBlocked()) {
+                bodies.push(a)
+                if (a.physics == "box") { boxes = true }
             } else {
                 a.x += a.vx
                 a.y += a.vy
+                this.confine(a)
             }
-            if (a.wraps) {
-                float cx = a.fixed ? 0.0 : this.camX
-                float cy = a.fixed ? 0.0 : this.camY
-                float lx = this.halfW() + a.w / 2.0
-                float ly = this.halfH() + a.h / 2.0
-                if (a.x - cx > lx) { a.x = cx - lx }
-                if (a.x - cx < 0.0 - lx) { a.x = cx + lx }
-                if (a.y - cy > ly) { a.y = cy - ly }
-                if (a.y - cy < 0.0 - ly) { a.y = cy + ly }
+            if (a.isFloor() && a.visible) {
+                this.measure(a)
+                if (a.isSolid()) { this.walls.push(a) } else { this.ledges.push(a) }
             }
-            if (a.inside) {
-                float cx = a.fixed ? 0.0 : this.camX
-                float cy = a.fixed ? 0.0 : this.camY
-                float lx = maxFloat(this.halfW() - a.w / 2.0, 0.0)
-                float ly = maxFloat(this.halfH() - a.h / 2.0, 0.0)
-                a.x = minFloat(maxFloat(a.x, cx - lx), cx + lx)
-                a.y = minFloat(maxFloat(a.y, cy - ly), cy + ly)
+        }
+        // 상자가 쌓여 있으면 맨 아래 것부터 움직여야 위에 있는 것이 따라간다
+        if (boxes) {
+            list<Actor> sorted = []
+            for a in bodies {
+                int at = sorted.len()
+                while (at > 0 && sorted[at - 1].y - sorted[at - 1].h / 2.0 > a.y - a.h / 2.0) { at -= 1 }
+                sorted.insert(at, a)
+            }
+            bodies = sorted
+        }
+        for a in bodies {
+            this.bodyStep(a)
+            this.confine(a)
+            if (a.physics == "box" && a.visible) {
+                a.slab.set(a)
+                a.moved = a.slab.x != a.was.x || a.slab.y != a.was.y
             }
         }
         for a in this.actors {
-            a.px = a.x
-            a.py = a.y
+            if (a.measured == this.ticks) { a.was.set(a) }
         }
     }
 
@@ -1590,7 +1949,11 @@ class World {
         if (a.shape == "image") {
             sources.Source src = this.shelf().find(a.image)
             if (src != null && !this.anySource && !(src.file in this.loaded)) {
-                if (this.now > 0.5) { this.note("${a.name}: '${src.name}' 소스를 먼저 로드해 주세요") }
+                if (this.now == 0.0) { return }     // 아직 시작 코드가 돌지 않았다
+                this.note("${a.name}: '${src.name}' 소스를 로드하지 않고 썼어요")
+                Color red = g.color("#e03131")
+                g.shapeAt(0, x, y, a.w * s, a.h * s, a.angle, red, 0.85, 4.0, red, 0.0)
+                g.textCenter("로드 안 됨", x - a.w * s / 2.0, y - a.h * s / 2.0, a.w * s, a.h * s, 13.0, true, "#ffffff")
                 return
             }
             int handle = src == null ? -1 : g.image(this.shelf().path(src))

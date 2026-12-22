@@ -2276,7 +2276,7 @@ class Editor {
         }
         this.g.text("물리", cx, cy + 5.0, 12.0, this.t.dim)
         int now = u.segments(cx + 40.0, cy, iw - 40.0, 26.0, labels, on)
-        u.hint(cx, cy, iw, 26.0, "중력: 떨어지고 벽에 막힘   충돌만: 떨어지지 않고 막힘   벽: 움직이지 않음")
+        u.hint(cx, cy, iw, 26.0, "중력: 떨어지고 벽에 막힘   충돌만: 떨어지지 않고 막힘   벽: 다른 것을 막음   상자: 밀 수 있는 벽")
         if (now != on) {
             o.physics = kinds[now]
             this.changed()

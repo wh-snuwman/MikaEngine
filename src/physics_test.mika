@@ -1,0 +1,235 @@
+// 물리 시험. 엔진 시험과 동시에 돌린다.   mika run src/physics_test.mika
+import core.model
+import core.blocks
+import core.runtime
+import core.sound
+from core.model import Project
+from core.runtime import Runner
+from core.world import Actor, sinDeg, cosDeg, hypot
+
+class T {
+    function init() {
+        int this.pass = 0
+        int this.fail = 0
+    }
+    function ok(string name, bool cond) -> void {
+        if (cond) {
+            this.pass += 1
+        } else {
+            this.fail += 1
+            print("실패:", name)
+        }
+    }
+    function same(string name, string got, string want) -> void {
+        this.ok("${name}\n  결과 ${got}\n  기대 ${want}", got == want)
+    }
+}
+T t = T()
+
+function runner(Project p) -> Runner {
+    return Runner(p, ".", blocks.Catalog(), sound.Sound(false))
+}
+function open(string objects) -> Runner {
+    Project p = model.parseProject(`{"name":"t","variables":{"a":0,"b":"'글'"},"scenes":[{"name":"s","objects":${objects}},{"name":"s2","objects":[]}]}`) else null
+    Runner w = runner(p)
+    w.start("")
+    return w
+}
+function run(Runner w, int ticks) -> void {
+    for i in (1..ticks) { w.tick() }
+}
+
+// 물리: 떨어져 바닥에 서고, 벽에 막히고, 점프한다
+Runner w = open(`[{"name":"바닥","shape":"rect","y":-100,"w":800,"h":40,"physics":"solid"},{"name":"벽","x":200,"w":40,"h":400,"physics":"solid"},{"name":"p","w":40,"h":40,"physics":"body","scripts":[{"op":"on_start","body":[{"op":"platformer","args":[5,15]}]}]}]`)
+run(w, 60)
+var p = w.actors[2]
+t.ok("바닥에 선다", p.onGround && fabs(p.y - (-60.0)) < 0.1)
+w.input.held["right"] = true
+run(w, 100)
+t.ok("벽에 막힌다", fabs(p.x - 160.0) < 0.1)
+w.input.held["right"] = false
+w.input.pressed.push("space")
+float top = p.y
+for i in (1..80) {
+    w.tick()
+    top = maxFloat(top, p.y)
+}
+t.ok("점프 높이", top - -60.0 > 125.0 && top - -60.0 < 145.0)
+t.ok("다시 착지", p.onGround)
+
+// 움직이는 발판: 타고 있는 동안 발판 위의 제자리에 계속 서 있다
+string hero = "{\"name\":\"p\",\"y\":40,\"w\":40,\"h\":40,\"physics\":\"body\",\"scripts\":[{\"op\":\"on_start\",\"body\":[{\"op\":\"platformer\",\"args\":[3,15]}]}]}"
+function riding(T t, string hero, string what, string moves, string kind, string start, bool heroFirst) -> void {
+    string plate = "{\"name\":\"발판\",\"y\":0,\"w\":200,\"h\":24,\"physics\":\"${kind}\"${start},\"scripts\":[{\"op\":\"on_start\",\"body\":[${moves}]}]}"
+    Runner r = open(heroFirst ? "[${hero},${plate}]" : "[${plate},${hero}]")
+    run(r, 30)
+    Actor p = r.actors[heroFirst ? 0 : 1]
+    Actor f = r.actors[heroFirst ? 1 : 0]
+    float side = p.x - f.x
+    float worstX = 0.0
+    float worstY = 0.0
+    int air = 0
+    for i in (1..500) {
+        r.tick()
+        worstX = maxFloat(worstX, fabs(p.x - f.x - side))
+        worstY = maxFloat(worstY, fabs(p.y - 20.0 - f.y - f.h / 2.0))
+        if (!p.onGround) { air += 1 }
+    }
+    t.ok("발판 타기 ${what} ${kind} ${heroFirst}: 가로 ${worstX} 세로 ${worstY} 공중 ${air}", worstX < 0.6 && worstY < 0.1 && air == 0)
+}
+string glides = "{\"op\":\"forever\",\"body\":[{\"op\":\"glide\",\"args\":[2,-11,180]},{\"op\":\"glide\",\"args\":[1,60,-60]}]}"
+for kind in ["solid", "oneway"] {
+    for first in [true, false] {
+        riding(t, hero, "오르내리기", glides, kind, "", first)
+        riding(t, hero, "옆으로", "{\"op\":\"forever\",\"body\":[{\"op\":\"glide\",\"args\":[1,300,0]},{\"op\":\"glide\",\"args\":[1,-300,0]}]}", kind, "", first)
+        riding(t, hero, "속도로", "{\"op\":\"set_velocity\",\"args\":[2,1.5]}", kind, "", first)
+        riding(t, hero, "빠르게 내려가기", "{\"op\":\"set_velocity\",\"args\":[0,-9]}", kind, "", first)
+    }
+}
+// 올라오는 발판 위를 걸어도 옆으로 밀려나지 않는다
+w = open("[${hero},{\"name\":\"발판\",\"w\":600,\"h\":24,\"physics\":\"solid\",\"scripts\":[{\"op\":\"on_start\",\"body\":[${glides}]}]}]")
+run(w, 30)
+float jumpy = 0.0
+for i in (1..400) {
+    w.input.held["right"] = i % 80 < 40
+    w.input.held["left"] = i % 80 >= 40
+    float was = w.actors[0].x - w.actors[1].x
+    w.tick()
+    jumpy = maxFloat(jumpy, fabs(w.actors[0].x - w.actors[1].x - was))
+}
+t.ok("움직이는 발판 위 걷기 ${jumpy}", jumpy < 3.6 && w.actors[0].onGround)
+
+// 물리 장면을 짧게 쓴다: "이름 x y w h 물리 각도 vx vy" 를 ; 로 잇는다
+function stage(string text) -> Runner {
+    list<string> objs = []
+    for line in text.split(";") {
+        list<string> f = line.trim().split(" ")
+        string code = f[0] == "p" ? "{\"op\":\"platformer\",\"args\":[4,15]}" : "{\"op\":\"set_velocity\",\"args\":[${f[7]},${f[8]}]}"
+        objs.push("{\"name\":\"${f[0]}\",\"x\":${f[1]},\"y\":${f[2]},\"w\":${f[3]},\"h\":${f[4]},\"physics\":\"${f[5]}\",\"angle\":${f[6]},\"scripts\":[{\"op\":\"on_start\",\"body\":[${code}]}]}")
+    }
+    return open("[" + ",".join(objs) + "]")
+}
+function hold(Runner w, string key, int ticks) -> int {
+    int air = 0
+    w.input.held[key] = true
+    for i in (1..ticks) {
+        w.tick()
+        if (!w.actors[0].onGround) { air += 1 }
+    }
+    w.input.held[key] = false
+    return air
+}
+// 비탈: 붙어서 오르내리고, 가파르면 미끄러진다
+for kind in ["solid", "oneway"] {
+    w = stage("p -200 60 30 40 body 0 0 0;비탈 0 0 600 30 ${kind} 25 0 0")
+    run(w, 40)
+    float low = w.actors[0].y
+    float stay = w.actors[0].x
+    run(w, 60)
+    t.ok("비탈에 가만히 서기 ${kind}", w.actors[0].x == stay && fabs(w.actors[0].y - low) < 0.01 && w.actors[0].onGround)
+    int air = hold(w, "right", 80)
+    t.ok("비탈 오르기 ${kind} ${w.actors[0].x} ${w.actors[0].y - low} 공중 ${air}", fabs(w.actors[0].x - 120.0) < 1.0 && fabs(w.actors[0].y - low - 149.2) < 1.5 && air == 0)
+    air = hold(w, "left", 80)
+    t.ok("비탈 내려가기 ${kind} ${w.actors[0].y - low} 공중 ${air}", fabs(w.actors[0].y - low) < 1.5 && air == 0)
+}
+w = stage("p 0 160 30 40 body 0 0 0;비탈 0 0 400 30 solid 65 0 0;바닥 0 -180 2000 40 solid 0 0 0")
+run(w, 200)
+t.ok("가파른 비탈 ${w.actors[0].x} ${w.actors[0].y}", w.actors[0].x < -80.0 && fabs(w.actors[0].y + 140.0) < 0.1)
+hold(w, "right", 200)
+t.ok("가파른 비탈은 벽 ${w.actors[0].x}", w.actors[0].x < 0.0 && w.actors[0].onGround)
+
+// 상자: 밀리고, 쌓이고, 벽에 막힌다
+w = stage("p -100 0 30 40 body 0 0 0;위 0 60 40 40 box 0 0 0;아래 0 0 40 40 box 0 0 0;바닥 0 -60 2000 40 solid 0 0 0;벽 200 0 40 400 solid 0 0 0")
+run(w, 60)
+t.ok("상자 쌓기 ${w.actors[1].y}", fabs(w.actors[1].y - 20.0) < 0.1 && fabs(w.actors[2].y + 20.0) < 0.1)
+hold(w, "right", 40)
+t.ok("상자 밀기 ${w.actors[2].x} ${w.actors[1].x}", w.actors[2].x > 60.0 && fabs(w.actors[1].x - w.actors[2].x) < 0.1 && fabs(w.actors[2].x - w.actors[0].x - 35.0) < 0.1)
+hold(w, "right", 60)
+t.ok("상자가 벽에 막힘 ${w.actors[2].x} ${w.actors[0].x}", fabs(w.actors[2].x - 160.0) < 0.1 && fabs(w.actors[0].x - 125.0) < 0.1)
+
+// 벽이 와서 밀면 밀려나고, 끼이면 순간 이동하지 않는다
+w = stage("p 0 0 30 40 body 0 0 0;미는벽 -80 0 40 40 solid 0 3 0;바닥 0 -40 2000 40 solid 0 0 0")
+run(w, 60)
+t.ok("벽에 밀리기 ${w.actors[0].x - w.actors[1].x}", fabs(w.actors[0].x - w.actors[1].x - 35.0) < 0.1 && w.actors[0].onGround)
+w = stage("p 0 0 30 40 body 0 0 0;누름 0 120 200 24 solid 0 0 -2;바닥 0 -40 2000 40 solid 0 0 0")
+float far = 0.0
+for i in (1..120) {
+    float px = w.actors[0].x
+    float py = w.actors[0].y
+    w.tick()
+    far = maxFloat(far, fabs(w.actors[0].x - px) + (i > 20 ? fabs(w.actors[0].y - py) : 0.0))
+}
+t.ok("천장에 눌리기 ${far} ${w.actors[0].y}", far < 4.5 && fabs(w.actors[0].y) < 0.1)
+
+// 움직이는 발판에서 뛰면 발판의 빠르기가 이어진다
+w = stage("p 0 40 30 40 body 0 0 0;발판 0 0 200 24 solid 0 3 0")
+run(w, 30)
+float from_ = w.actors[0].x
+w.input.pressed.push("space")
+run(w, 20)
+t.ok("관성 ${w.actors[0].x - from_}", !w.actors[0].onGround && w.actors[0].x - from_ > 42.0 && w.actors[0].x - from_ < 61.0)
+
+// 발판이 순간 이동하면 태우고 가지 않는다. 돌아가는 발판 위에서는 면에 붙어 있다
+w = stage("p 0 40 30 40 body 0 0 0;발판 0 0 200 24 solid 0 0 0")
+run(w, 30)
+w.actors[1].x = 700.0
+run(w, 2)
+t.ok("순간 이동한 발판 ${w.actors[0].x}", w.actors[0].x == 0.0)
+w = stage("p 0 40 30 40 body 0 0 0;발판 0 0 300 24 solid 0 0 0")
+run(w, 30)
+far = 0.0
+int lost = 0
+for i in (1..160) {
+    w.actors[1].angle = sinDeg(float(i) * 4.0) * 20.0
+    float px = w.actors[0].x
+    float py = w.actors[0].y
+    w.tick()
+    far = maxFloat(far, hypot(w.actors[0].x - px, w.actors[0].y - py))
+    if (!w.actors[0].onGround) { lost += 1 }
+}
+t.ok("시소 ${far} 공중 ${lost}", far < 3.0 && lost == 0)
+
+// 여러 발판이 마구 움직여도 한 틱에 멀리 튀거나 바닥을 뚫지 않는다
+function messy(int seed) -> string {
+    string all = "p 0 0 30 40 body 0 0 0;바닥 0 -260 4000 60 solid 0 0 0;왼벽 -420 0 40 900 solid 0 0 0;오른벽 420 0 40 900 solid 0 0 0"
+    for i in (0..11) { all += ";m${i} ${(i * 173 + seed * 61) % 700 - 350} ${(i * 97 + seed * 37) % 380 - 190} ${60 + i * 9} 20 ${(i + seed) % 4 == 3 ? "oneway" : (i % 5 == 4 ? "box" : "solid")} ${(i + seed) % 3 == 2 ? 15 + seed * 7 : 0} 0 0" }
+    Runner w = stage(all)
+    float far = 0.0
+    string bad = ""
+    for i in (1..2000) {
+        for k in (4..15) {
+            if (w.actors[k].physics == "box") { continue }
+            w.actors[k].vx = sinDeg(float(i * (k % 3 + 1)) + float(k * 40 + seed * 13)) * 4.0
+            w.actors[k].vy = cosDeg(float(i * (k % 4 + 1)) + float(k * 70 + seed * 29)) * 3.0
+        }
+        w.input.held["right"] = i / 70 % 3 == 0
+        w.input.held["left"] = i / 70 % 3 == 1
+        if (i % 53 == 0) { w.input.pressed.push("space") }
+        Actor me = w.actors[0]
+        float px = me.x
+        float py = me.y
+        w.tick()
+        float d = hypot(me.x - px, me.y - py)
+        far = maxFloat(far, d)
+        if (i > 5 && bad == "" && (d > 32.0 || me.y < -211.0 || fabs(me.x) > 386.0)) { bad = "씨앗 ${seed} 틱 ${i}: ${px},${py} -> ${me.x},${me.y} 속도 ${me.vx},${me.vy}" }
+    }
+    return bad
+}
+for seed in (0..9) {
+    string bad = messy(seed)
+    t.ok("마구 움직이는 발판 ${bad}", bad == "")
+}
+
+// 벽 400개 사이에 떨어지는 것이 300개여도 한 틱이 충분히 빠르다
+string many = "p 0 0 30 40 body 0 0 0"
+for i in (0..399) { many += ";w${i} ${i % 40 * 40 - 800} ${i / 40 * 60 - 400} 30 12 solid ${i % 3 == 0 ? 20 : 0} 0 0" }
+for i in (0..299) { many += ";b${i} ${i % 30 * 50 - 750} ${i / 30 * 30 + 250} 16 16 body 0 0 0" }
+w = stage(many)
+float t0 = time.now()
+run(w, 100)
+float ms = (time.now() - t0) * 10.0
+print("벽 400개, 움직이는 것 300개 한 틱: ${ms}ms")
+t.ok("물리 속도", ms < 8.0)
+
+print("물리 통과 ${t.pass}, 실패 ${t.fail}")
+os.exit(t.fail == 0 ? 0 : 1)
