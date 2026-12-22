@@ -9,6 +9,8 @@ import core.store
 import core.code
 import core.expr
 import core.trial
+import core.sources
+import editor.keymap
 from core.model import Project, Obj
 from core.runtime import Runner
 
@@ -270,6 +272,36 @@ run(w, 100)
 float ms = (time.now() - t0) * 10.0
 print("오브젝트 ${w.actors.len()}개 한 틱: ${ms}ms")
 t.ok("속도", ms < 8.0)
+
+// 단축키 표
+keymap.Keymap km = keymap.Keymap()
+t.ok("단축키 ${km.all.len()}개", km.all.len() >= 200)
+dict<string:bool> seen = {}
+for b in km.all {
+    string id = b.scope + " " + b.keys
+    t.ok("겹치는 단축키 ${id} ${b.action}", !(id in seen))
+    t.ok("모르는 키 ${id} ${b.action}", b.keys.split("+")[-1] != "0")
+    seen[id] = true
+}
+
+// 소스 저장소
+if (!file.isDir(".mika")) { file.mkdir(".mika") else false }
+if (!file.isDir(".mika/shelf")) { file.mkdir(".mika/shelf") else false }
+file.remove(".mika/shelf/sources/index.txt") else false
+sources.Shelf sh = sources.Shelf(".mika/shelf")
+sh.add("a.png", "몬스터")
+sh.add("b.png", "몬스터")
+sh.remove(sh.find("#1"))
+sources.Shelf sh2 = sources.Shelf(".mika/shelf")
+t.same("소스 저장소", "${sh2.all.len()} ${sh2.all[0].id} ${sh2.all[0].name} ${sh2.next}", "1 2 몬스터 2 3")
+t.ok("소스 찾기", sh2.find("2") != null && sh2.find("b.png") != null && sh2.find("몬스터") == null)
+
+// 로드해야 쓸 수 있다
+Runner lw = runner(open(`[{"name":"o","scripts":[{"op":"on_start","body":[{"op":"load_source","args":["없는 것"]},{"op":"load_all"}]}]}]`).p)
+lw.folder = ".mika/shelf"
+lw.start("")
+run(lw, 3)
+t.ok("소스 로드", "b.png" in lw.loaded && lw.log.len() == 1)
 
 print("통과 ${t.pass}, 실패 ${t.fail}")
 os.exit(t.fail == 0 ? 0 : 1)

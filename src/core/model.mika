@@ -27,7 +27,7 @@ class Obj {
     function init(string name, string shape) {
         string this.name = name
         string this.shape = shape       // 도형 이름, "text", "image"
-        string this.image = ""          // image일 때 그림 파일 이름 (images 폴더 안)
+        string this.image = ""          // image일 때 소스의 이름 (sources 폴더)
         string this.text = ""
         string this.color = "#4dabf7"
         float this.x = 0.0
@@ -877,6 +877,8 @@ class Checker {
             if (!(v in blocks.tweenProps())) { this.bad("모르는 속성이에요: ${v}") }
         } else if (kind == "ease") {
             if (!(v in blocks.easeNames())) { this.bad("모르는 움직임이에요: ${v}") }
+        } else if (kind == "source") {
+            if (v == "") { this.bad("소스를 골라 주세요") }
         } else if (kind == "scene") {
             if (this.p.scene(v) == null) { this.bad("장면 '${v}'이(가) 없어요") }
         }

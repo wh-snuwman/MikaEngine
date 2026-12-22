@@ -31,7 +31,7 @@ expect popup settings
 shot m3_general
 tap tab:화면
 tap set:theme:gray
-expect bg #1b1b1d
+expect bg #161618
 tap set:accent:#2a9d63
 expect kept:accent #2a9d63
 tap set:zoom:next
@@ -105,7 +105,7 @@ expect saved yes
 # 모두 기본값으로
 tap top:설정
 tap 모두 기본값으로
-expect bg #12161c
+expect bg #0d0f14
 expect kept:key.save C+83
 expect set:autosave on
 key 256

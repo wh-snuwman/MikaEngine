@@ -21,12 +21,13 @@ expect picked 글상자
 bring src/assets/logo.png
 wait 5
 expect picked logo
-expect image logo.png
+expect image logo
+expect sources 1
 expect size 128,128
 bring src/assets/logo.png
 wait 5
 expect picked logo2
-expect image logo.png
+expect image logo
 expect pictures 1
 tap 오브젝트 추가
 tap 가져오기

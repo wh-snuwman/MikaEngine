@@ -1,0 +1,85 @@
+// 소스 저장소: 게임이 쓰는 그림은 모두 <게임>/sources 에 있고 index.txt가 번호와 이름을 적어 둔다.
+// 게임에서는 먼저 로드한 소스만 보인다. 소스는 번호("3" 또는 "#3"), 이름, 파일 이름으로 가리킨다.
+
+class Source {
+    function init(int id, string name, string file) {
+        int this.id = id
+        string this.name = name
+        string this.file = file         // sources 폴더 안의 파일 이름
+    }
+}
+
+class Shelf {
+    function init(string folder) {
+        string this.folder = folder     // 게임 폴더
+        list<Source> this.all = []
+        int this.next = 1               // 지운 번호는 다시 쓰지 않는다
+        this.read()
+    }
+    function path(Source s) -> string { return "${this.folder}/sources/${s.file}" }
+    function read() -> void {
+        this.all = []
+        this.next = 1
+        string text = file.read(this.folder + "/sources/index.txt") else ""
+        for line in text.replace("\r", "").split("\n") {
+            list<string> parts = line.split("\t")
+            if (parts.len() == 2 && parts[0] == "next") { this.next = maxInt(int(parts[1]) else 1, this.next) }
+            if (parts.len() != 3) { continue }
+            int id = int(parts[0]) else 0
+            if (id <= 0 || "/" in parts[2] || "\\" in parts[2]) { continue }
+            this.all.push(Source(id, parts[1], parts[2]))
+            this.next = maxInt(this.next, id + 1)
+        }
+    }
+    function write() -> bool {
+        if (!file.isDir(this.folder + "/sources")) { file.mkdir(this.folder + "/sources") else false }
+        string out = "next\t${this.next}\n"
+        for s in this.all { out += "${s.id}\t${s.name}\t${s.file}\n" }
+        file.write(this.folder + "/sources/index.txt", out) else return
+        return true
+    }
+    function find(string ref) -> Source {
+        for s in this.all {
+            if (s.name == ref) { return s }
+        }
+        for s in this.all {
+            if (ref == "${s.id}" || ref == "#${s.id}" || s.file == ref) { return s }
+        }
+        return null
+    }
+    function names() -> list<string> {
+        list<string> out = []
+        for s in this.all { out.push(s.name) }
+        return out
+    }
+    // 따옴표와 줄바꿈, 탭을 빼고 겹치지 않는 이름
+    function freeName(string raw, Source except) -> string {
+        string base = raw.replace("\t", " ").replace("\n", " ").replace("\"", "").replace("\\", "").trim()
+        if (base == "") { base = "소스" }
+        string name = base
+        int n = 1
+        while (this.taken(name, except)) {
+            n += 1
+            name = "${base} ${n}"
+        }
+        return name
+    }
+    function taken(string name, Source except) -> bool {
+        for s in this.all {
+            if ((except == null || s.id != except.id) && (s.name == name || "${s.id}" == name)) { return true }
+        }
+        return false
+    }
+    // 이미 sources 폴더에 있는 파일을 올린다
+    function add(string fileName, string name) -> Source {
+        Source s = Source(this.next, this.freeName(name, null), fileName)
+        this.next += 1
+        this.all.push(s)
+        this.write()
+        return s
+    }
+    function remove(Source s) -> void {
+        this.all = this.all.filter(function(Source each) -> bool { return each.id != s.id })
+        this.write()
+    }
+}

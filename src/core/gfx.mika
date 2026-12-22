@@ -102,6 +102,7 @@ class Gfx {
         }
         float this.full = this.scale    // 모니터 배율 그대로의 값
         float this.zoom = 1.0           // 설정의 화면 크기
+        float this.bump = 0.0           // 편집기의 작은 글자를 이만큼 키운다. 게임을 그릴 때는 0
         bool this.ok = graphics.createWindow(int(float(w) * this.scale), int(float(h) * this.scale), title)
         dict<int:int> this.fonts = {}
         dict<int:int> this.used = {}
@@ -377,9 +378,10 @@ void main() {
 
     // 글꼴 하나가 파일 전체(약 13MB)를 들고 있어서, 오래 안 쓴 크기는 내린다
     function font(float size, bool bold) -> int { return this.fontOf(size, bold ? 1 : 0) }
+    function sized(float size) -> float { return size <= 22.0 ? size + this.bump : size }
     // kind: 0 보통, 1 굵게, 2 고정폭
     function fontOf(float size, int kind) -> int {
-        int px = minInt(maxInt(int(size * this.scale + 0.5), 6), 240)
+        int px = minInt(maxInt(int(this.sized(size) * this.scale + 0.5), 6), 240)
         if (px > 120) {
             px = px / 16 * 16
         } else if (px > 56) {
@@ -448,7 +450,7 @@ void main() {
         return out
     }
     function cell(float size) -> float {
-        int key = int(size * 10.0)
+        int key = int(this.sized(size) * 10.0)
         if (!(key in this.cells)) { this.cells[key] = graphics.textWidth(this.fontOf(size, 2), "0000000000") / 10.0 / this.scale }
         return this.cells[key]
     }
@@ -478,7 +480,8 @@ void main() {
     }
     function textCenter(string s, float x, float y, float w, float h, float size, bool bold, string hex) -> void {
         float tw = this.textWidth(s, size, bold)
-        this.textColor(s, x + (w - tw) / 2.0, y + (h - size) / 2.0 - size * 0.02, size, bold, this.color(hex), 1.0)
+        float high = this.sized(size)
+        this.textColor(s, x + (w - tw) / 2.0, y + (h - high) / 2.0 - high * 0.02, size, bold, this.color(hex), 1.0)
     }
     // 폭에 맞춰 뒤를 "…"로 줄인 글자
     function fit(string s, float size, bool bold, float maxWidth) -> string {

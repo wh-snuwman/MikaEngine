@@ -10,6 +10,8 @@ import core.store
 import core.runtime
 import core.world
 import core.sound
+import core.sources
+import editor.keymap
 import editor.ui
 import editor.ai
 import editor.files
@@ -191,6 +193,12 @@ class Editor {
         string this.chooseDone = ""     // 파일 고르기 창이 끝나면 생기는 파일
         string this.chooseFor = ""
         int this.addTab = 1             // 오브젝트 창: 0 기본 제공, 1 가져오기, 2 새로 만들기
+        sources.Shelf this.srcs = sources.Shelf("")
+        int this.sure = 0               // 한 번 더 눌러야 지우는 소스
+        string this.fresh2 = ""
+        int this.problemAt = -1
+        list<Obj> this.objClip = []
+        Block this.blockClip = null
         list<string> this.shelf = []
         list<string> this.shelfCats = []
         string this.shelfCat = "전체"
@@ -247,6 +255,8 @@ class Editor {
         this.setProject(p)
         this.readDisk()
         this.sceneAt = 0
+        this.srcs = sources.Shelf(folder)
+        this.adoptImages()
         this.pickFirst()
         this.snap = model.dump(this.p)
         this.undos = []
@@ -306,7 +316,7 @@ class Editor {
         } else {
             files.copyFolder("samples/" + sample, path)
         }
-        if (!file.isDir(path + "/images")) { file.mkdir(path + "/images") else false }
+        if (!file.isDir(path + "/sources")) { file.mkdir(path + "/sources") else false }
         this.open(path)
     }
     function save() -> void {
@@ -801,7 +811,7 @@ class Editor {
         string dir = "export/" + name
         string exe = "${dir}/${name}.exe"
         bool ok = files.shell("if not exist export mkdir export\r\nif not exist ${files.quoted(dir)} mkdir ${files.quoted(dir)}\r\ncopy /y ${files.quoted(this.readyExe)} ${files.quoted(exe)} >nul || exit /b\r\npowershell -NoProfile -Command \"$p='${exe.replace("'", "''").replace("%", "%%")}'; $b=[IO.File]::ReadAllBytes($p); $b[[BitConverter]::ToInt32($b,0x3c)+92]=2; [IO.File]::WriteAllBytes($p,$b)\"")
-        if (ok && file.isDir(this.folder + "/images")) { files.copyFolder(this.folder + "/images", dir + "/images") }
+        if (ok && file.isDir(this.folder + "/sources")) { files.copyFolder(this.folder + "/sources", dir + "/sources") }
         this.say(ok ? "${exe} 를 만들었어요" : "exe를 만들지 못했어요. 만든 게임이 켜져 있으면 닫아 주세요")
         this.print_(ok ? "info" : "problem", ok ? "빌드 완료: ${exe}" : "빌드 실패: ${exe}")
         if (ok && !this.ui.fake) { files.shell("explorer ${files.quoted(dir)}") }
@@ -883,7 +893,10 @@ class Editor {
     }
     function dropFiles() -> void {
         if (this.popup == "objects") { this.closePopup() }
-        for i in (0..graphics.droppedFileCount() - 1) { this.bring(graphics.droppedFilePath(i).replace("\\", "/")) }
+        for i in (0..graphics.droppedFileCount() - 1) {
+            string path = graphics.droppedFilePath(i).replace("\\", "/")
+            if (this.popup == "sources") { this.addSource(path) } else { this.bring(path) }
+        }
     }
 
     // ---- 설정 화면 ----
@@ -892,9 +905,9 @@ class Editor {
     function apply() -> void {
         settings.Settings s = this.set
         dict<string:list<string>> looks = {
-            "navy": ["#12161c", "#181d24", "#1e242d", "#262d38", "#2c3440"],
-            "gray": ["#1b1b1d", "#222225", "#29292c", "#333338", "#3b3b41"],
-            "black": ["#050506", "#0c0c0e", "#121215", "#1f1f24", "#292930"]
+            "navy": ["#0d0f14", "#13161d", "#171b23", "#222734", "#232936"],
+            "gray": ["#161618", "#1c1c1f", "#222226", "#2e2e34", "#2f2f36"],
+            "black": ["#030304", "#09090b", "#0f0f12", "#1c1c21", "#212127"]
         }
         list<string> look = looks[s.text("theme")]
         this.t.bg = look[0]
@@ -952,7 +965,7 @@ class Editor {
             bool on = tabs[i] == this.setTab
             bool hot = u.over(x + 8.0, ty, 134.0, 30.0)
             u.spot("tab:" + tabs[i], x + 8.0, ty, 134.0, 30.0)
-            if (on || hot) { this.g.rect(x + 8.0, ty, 134.0, 30.0, 4.0, on ? this.t.pick : this.t.soft) }
+            if (on || hot) { this.g.rect(x + 8.0, ty, 134.0, 30.0, 8.0, on ? this.t.pick : this.t.soft) }
             this.g.text(tabs[i], x + 20.0, ty + 7.0, 13.0, on ? "#ffffff" : this.t.ink)
             if (hot && u.pressed) {
                 u.stopEdit()
@@ -1209,7 +1222,13 @@ class Editor {
         for line in text.replace("\r", "").split("\n") {
             string path = line.trim().replace("\\", "/")
             if (path == "") { continue }
-            if (this.chooseFor == "export") { this.exportTo(path) } else { this.bring(path) }
+            if (this.chooseFor == "export") {
+                this.exportTo(path)
+            } else if (this.chooseFor == "source") {
+                this.addSource(path)
+            } else {
+                this.bring(path)
+            }
         }
     }
     function exportTo(string path) -> void {
@@ -1218,6 +1237,14 @@ class Editor {
         this.print_(ok ? "info" : "problem", (ok ? "프로젝트를 내보냈어요: " : "프로젝트를 내보내지 못했어요: ") + path)
     }
     // 바깥 파일 하나를 들여온다: 프로젝트(.snuw, project.mika), 그림, 오브젝트(.mika)
+    function addSource(string path) -> void {
+        if (!files.isImage(path.lower())) {
+            this.say("소스로 넣을 수 있는 것은 그림이에요")
+            return
+        }
+        sources.Source s = this.keepSource(path)
+        this.say(s == null ? "그림을 복사하지 못했어요" : "소스 저장소에 넣었어요: #${s.id} ${s.name}")
+    }
     function bring(string path) -> void {
         string name = path.split("/")[-1]
         string low = name.lower()
@@ -1247,43 +1274,37 @@ class Editor {
             this.say("프로젝트 파일이 아니거나 읽을 수 없어요: " + parts[-1])
             return
         }
-        if (!file.isDir(to + "/images")) { file.mkdir(to + "/images") else false }
         this.readCode()
         this.record()
         if (this.open(to)) { this.say("프로젝트를 불러왔어요: " + this.p.name) }
     }
-    // 그림을 프로젝트에 복사하고 파일 이름을 준다. 내용이 다른 같은 이름의 그림은 덮어쓰지 않는다
-    function keepImage(string path) -> string {
-        if (!file.isDir(this.folder + "/images")) { file.mkdir(this.folder + "/images") else false }
-        string name = path.split("/")[-1]
-        int dot = files.stem(name).len()
-        string free = name
-        int n = 1
-        while (file.exists("${this.folder}/images/${free}")) {
-            n += 1
-            free = "${name[0:dot]} ${n}${name[dot:]}"
-        }
-        if (n > 1 && files.same(path, "${this.folder}/images/${name}")) { return name }
-        return files.copy(path, "${this.folder}/images/${free}") ? free : ""
-    }
     function importImage(string path) -> void {
-        string name = this.keepImage(path)
-        if (name == "") {
+        sources.Source src = this.keepSource(path)
+        if (src == null) {
             this.say("그림을 복사하지 못했어요")
             return
         }
-        string base = path.split("/")[-1]
-        this.imageObject(name, files.stem(base))
+        this.imageObject(src)
     }
-    function imageObject(string name, string label) -> void {
-        int handle = this.g.image("${this.folder}/images/${name}")
-        Obj o = this.addObject(label, "image")
-        o.image = name
+    function imageObject(sources.Source src) -> void {
+        int handle = this.g.image(this.srcs.path(src))
+        Obj o = this.addObject(src.name, "image")
+        o.image = src.name
+        this.loadFirst(o, src.name)
         float iw = float(graphics.imageWidth(handle))
         float ih = float(graphics.imageHeight(handle))
         float k = iw > 0.0 && ih > 0.0 ? minFloat(minFloat(160.0 / iw, 160.0 / ih), 1.0) : 1.0
         o.w = handle < 0 ? 80.0 : maxFloat(floor(iw * k), 1.0)
         o.h = handle < 0 ? 80.0 : maxFloat(floor(ih * k), 1.0)
+    }
+    // 그 소스를 아직 로드하지 않는 오브젝트에 로드 블록을 넣는다
+    function needs(Obj o, string name) -> void {
+        list<Block> all = []
+        code.flat(o.scripts, all)
+        for b in all {
+            if (b.op == "load_all" || b.op == "load_source" && b.args.len() > 0 && b.args[0] == name) { return }
+        }
+        this.loadFirst(o, name)
     }
     function importObject(string path) -> void {
         list<string> parts = path.split("/")
@@ -1293,13 +1314,22 @@ class Editor {
             this.say("오브젝트 파일이 아니에요: ${parts[-1]}")
             return
         }
-        // 그림은 옆에 있거나 프로젝트의 images 폴더에 있다
+        // 그림은 가져온 곳의 소스 저장소에, 예전 파일은 옆이나 images 폴더에 있다
         if (o.image != "") {
             string dir = path[0:path.len() - parts[-1].len()]
-            for at in [dir + o.image, dir + "../../images/" + o.image] {
+            sources.Shelf theirs = sources.Shelf(dir + "../..")
+            sources.Source found = theirs.find(o.image)
+            list<string> spots = [dir + o.image, dir + "../../images/" + o.image]
+            if (found != null) { spots.insert(0, theirs.path(found)) }
+            for at in spots {
                 if (file.exists(at)) {
-                    string kept = this.keepImage(at)
-                    if (kept != "") { o.image = kept }
+                    sources.Source kept = this.keepSource(at)
+                    if (kept != null) {
+                        string was = o.image
+                        o.image = kept.name
+                        model.eachArg(o.scripts, this.cat, function(string kind, string v) -> string { return kind == "source" && v == was ? kept.name : v })
+                        this.needs(o, kept.name)
+                    }
                     break
                 }
             }
@@ -1394,15 +1424,13 @@ class Editor {
                 return
             }
             list<string> mine = []
-            for n in file.list(this.folder + "/images") else [] {
-                if (files.isImage(n.lower())) { mine.push(n) }
-            }
-            mine.sort()
-            this.g.text(mine.len() == 0 ? "이 프로젝트에 넣은 그림이 없습니다" : "이 프로젝트에 있는 그림", x, y + 134.0, 12.0, this.t.dim)
-            string got = this.pictures(mine, this.folder + "/images/", x, y + 156.0, w, h - 156.0)
-            if (got != "") {
+            for s in this.srcs.all { mine.push(s.file) }
+            this.g.text(mine.len() == 0 ? "소스 저장소가 비어 있습니다" : "소스 저장소의 그림", x, y + 134.0, 12.0, this.t.dim)
+            string got = this.pictures(mine, this.folder + "/sources/", x, y + 156.0, w, h - 156.0)
+            sources.Source src = got == "" ? null : this.srcs.find(got)
+            if (src != null) {
                 this.closePopup()
-                this.imageObject(got, files.stem(got))
+                this.imageObject(src)
             }
         } else {
             list<string> names = ["빈 오브젝트", "글상자"]
@@ -1540,28 +1568,30 @@ class Editor {
     }
     function topBar(float w) -> void {
         UI u = this.ui
-        this.g.rect(0.0, 0.0, w, 40.0, 0.0, this.t.bg)
-        this.g.rect(0.0, 39.0, w, 1.0, 0.0, this.t.line)
-        this.g.imageAt(this.g.image("src/assets/logo.png"), 21.0, 20.0, 19.0, 19.0, 0.0, 1.0, false)
-        float x = 38.0
-        list<string> names = ["파일", "편집", "오브젝트", "설정", "DOCS"]
-        list<string> kinds = ["file", "edit", "objects", "settings", "docs"]
+        this.g.rect(0.0, 0.0, w, 48.0, 0.0, this.t.bg)
+        this.g.rect(0.0, 47.0, w, 1.0, 0.0, this.t.line)
+        this.g.imageAt(this.g.image("src/assets/logo.png"), 23.0, 24.0, 22.0, 22.0, 0.0, 1.0, false)
+        float x = 42.0
+        list<string> names = ["파일", "편집", "오브젝트", "소스", "설정", "DOCS"]
+        list<string> kinds = ["file", "edit", "objects", "sources", "settings", "docs"]
         for i in (0..names.len() - 1) {
-            float mw = this.g.textWidth(names[i], 13.0, false) + 18.0
+            float mw = this.g.textWidth(names[i], 13.0, false) + 20.0
             bool open = this.popup == kinds[i]
-            bool hot = u.over(x, 6.0, mw, 28.0)
-            if (hot || open) { this.g.rect(x, 6.0, mw, 28.0, 4.0, this.t.soft) }
-            this.g.textCenter(names[i], x, 6.0, mw, 28.0, 13.0, false, hot || open ? this.t.ink : this.t.dim)
-            u.spot("top:" + names[i], x, 6.0, mw, 28.0)
+            bool hot = u.over(x, 8.0, mw, 32.0)
+            if (hot || open) { this.g.rect(x, 8.0, mw, 32.0, 8.0, this.t.soft) }
+            this.g.textCenter(names[i], x, 8.0, mw, 32.0, 13.0, false, hot || open ? this.t.ink : this.t.dim)
+            u.spot("top:" + names[i], x, 8.0, mw, 32.0)
             if (hot && u.pressed) {
                 u.stopEdit()
                 if (kinds[i] == "docs") {
                     this.openDocs()
+                } else if (kinds[i] == "sources") {
+                    this.openSources()
                 } else if (kinds[i] == "objects") {
                     if (!this.running()) { this.openObjects() }
                 } else {
                     this.keyWait = ""
-                    this.openPopup(kinds[i], x, 38.0)
+                    this.openPopup(kinds[i], x, 46.0)
                 }
             }
             x += mw + 2.0
@@ -1570,30 +1600,31 @@ class Editor {
         string state = this.saveAt > 0.0 || this.touched ? "저장하는 중" : (this.unsaved ? "저장 안 됨" : "저장됨")
         bool news = this.status != "" && time.now() < this.statusEnd
         float sx = maxFloat(this.midX + this.midW + 14.0, rx + 196.0)
-        this.g.text(this.g.fit(news ? this.status : "${this.p.name}  ·  ${state}", 13.0, false, w - sx - 120.0), sx, 12.0, 13.0, news ? this.t.ink : this.t.faint)
+        this.g.text(this.g.fit(news ? this.status : "${this.p.name}  ·  ${state}", 13.0, false, w - sx - 130.0), sx, 15.0, 13.0, news ? this.t.ink : this.t.faint)
         // 가운데: 무대 위에 실행 단추
         if (!this.running()) {
-            if (u.button(rx, 6.0, 92.0, 28.0, "▶  실행", "go")) { this.play(false) }
-            u.hint(rx, 6.0, 92.0, 28.0, "${this.keyHint("run")}. ${this.keyHint("runHere")}는 지금 장면부터")
-        } else if (u.button(rx, 6.0, 92.0, 28.0, "■  정지", "stop")) {
+            if (u.button(rx, 8.0, 92.0, 32.0, "▶  실행", "go")) { this.play(false) }
+            u.hint(rx, 8.0, 92.0, 32.0, "${this.keyHint("run")}. ${this.keyHint("runHere")}는 지금 장면부터")
+        } else if (u.button(rx, 8.0, 92.0, 32.0, "■  정지", "stop")) {
             this.stop()
         }
-        if (u.button(rx + 98.0, 6.0, 84.0, 28.0, this.big ? "작게 보기" : "크게 보기", "ghost")) {
+        if (u.button(rx + 98.0, 8.0, 92.0, 32.0, this.big ? "작게 보기" : "크게 보기", "ghost")) {
             if (!this.running()) { this.play(false) }
             this.big = !this.big
         }
         if (this.buildFor == "export") {
-            u.button(w - 108.0, 6.0, 100.0, 28.0, "빌드 ${int(time.now() - this.buildStart)}초", "off")
-        } else if (u.button(w - 108.0, 6.0, 100.0, 28.0, "exe 빌드", "plain")) {
+            u.button(w - 118.0, 8.0, 108.0, 32.0, "빌드 ${int(time.now() - this.buildStart)}초", "off")
+        } else if (u.button(w - 118.0, 8.0, 108.0, 32.0, "exe 빌드", "plain")) {
             this.export()
         }
-        u.hint(w - 108.0, 6.0, 100.0, 28.0, "Mika로 컴파일해 혼자 실행되는 게임을 만든다 (${this.keyHint("build")})")
+        u.hint(w - 118.0, 8.0, 108.0, 32.0, "Mika로 컴파일해 혼자 실행되는 게임을 만든다 (${this.keyHint("build")})")
     }
 
     function refreshPreview() -> void {
         if (this.stale || this.preview == null) {
             this.preview = Runner(this.p, this.folder, this.cat, this.sound)
             this.preview.everything = true
+            this.preview.anySource = true
             this.preview.resetVars()
             this.preview.load(this.scene().name, false)
             for o in this.scene().objects {
@@ -1627,11 +1658,15 @@ class Editor {
                 u.stopEdit()
                 run.input.clicked = true
             }
+            this.g.bump = 0.0
             run.draw(this.g, this.sx, this.sy, this.sw, this.sh)
+            this.g.bump = 2.0
             return
         }
         this.refreshPreview()
+        this.g.bump = 0.0
         this.preview.draw(this.g, this.sx, this.sy, this.sw, this.sh)
+        this.g.bump = 2.0
         if (this.running()) {
             this.g.rectAlpha(this.sx, this.sy, this.sw, this.sh, 0.0, "#0b0e12", 0.72)
             string text = this.buildFor == "play" ? "컴파일하는 중  ${int(time.now() - this.buildStart)}초" : "실행 중"
@@ -2469,7 +2504,7 @@ class Editor {
         this.popX = maxFloat(minFloat(x, this.g.width() - w - 8.0), 8.0)
         this.popY = maxFloat(minFloat(y, this.g.height() - h - 8.0), 8.0)
         this.g.shadow(this.popX, this.popY, w, h, 0.6)
-        this.g.frame(this.popX, this.popY, w, h, 5.0, this.t.panel, "#3a4452", 1.0)
+        this.g.frame(this.popX, this.popY, w, h, 12.0, this.t.panel, "#353c4c", 1.0)
         if (this.ui.pressed && !this.popNew && !this.ui.over(this.popX, this.popY, w, h)) {
             this.closePopup()
         }
@@ -2499,7 +2534,7 @@ class Editor {
             list<string> parts = (off ? labels[i][1:] : labels[i]).split("\t")
             bool hot = !off && this.ui.over(this.popX + 5.0, y, w - 10.0, 27.0)
             this.ui.spot("menu:" + parts[0], this.popX + 5.0, y, w - 10.0, 27.0)
-            if (hot || labels[i] == current) { this.g.rect(this.popX + 5.0, y, w - 10.0, 27.0, 3.0, hot ? this.t.soft : this.t.pick) }
+            if (hot || labels[i] == current) { this.g.rect(this.popX + 5.0, y, w - 10.0, 27.0, 7.0, hot ? this.t.soft : this.t.pick) }
             float side = parts.len() > 1 ? this.g.textWidth(parts[1], 12.0, false) : 0.0
             this.g.text(this.g.fit(parts[0], 13.0, false, w - 30.0 - side), this.popX + 15.0, y + 5.0, 13.0, off ? this.t.faint : this.t.ink)
             if (parts.len() > 1) { this.g.text(parts[1], this.popX + w - 16.0 - side, y + 6.0, 12.0, this.t.faint) }
@@ -2517,15 +2552,10 @@ class Editor {
         list<string> labels = []
         for n in names { labels.push(gfx.shapeLabel(n)) }
         labels.push("-")
-        list<string> pictures = []
-        for n in file.list(this.folder + "/images") else [] {
-            if (files.isImage(n.lower())) {
-                pictures.push(n)
-                labels.push("그림: " + n)
-            }
-        }
-        if (pictures.len() == 0) { labels.push("!프로젝트에 그림이 없음") }
-        int got = this.menu(labels, o.shape == "image" ? "그림: " + o.image : gfx.shapeLabel(o.shape), 230.0)
+        list<string> pictures = this.srcs.names()
+        for n in pictures { labels.push("소스: " + n) }
+        if (pictures.len() == 0) { labels.push("!소스 저장소에 그림이 없음") }
+        int got = this.menu(labels, o.shape == "image" ? "소스: " + o.image : gfx.shapeLabel(o.shape), 250.0)
         if (got < 0) { return }
         if (got < names.len()) {
             o.shape = names[got]
@@ -2533,6 +2563,7 @@ class Editor {
         } else {
             o.shape = "image"
             o.image = pictures[got - names.len() - 1]
+            this.needs(o, o.image)
         }
         this.closePopup()
     }
@@ -2583,10 +2614,7 @@ class Editor {
         if (kind == "tweenprop") { return blocks.tweenProps() }
         if (kind == "ease") { return blocks.easeNames() }
         if (kind == "flip") { return ["left", "right"] }
-        if (kind == "image") {
-            for n in file.list(this.folder + "/images") else [] { out.push(n) }
-            return out
-        }
+        if (kind == "image" || kind == "source") { return this.srcs.names() }
         if (kind == "func") {
             for b in this.obj().scripts {
                 if (b.op == "def") { out.push(b.args[0]) }
@@ -2650,7 +2678,7 @@ class Editor {
         }
         if (labels.len() == 0) {
             this.panel(this.popX, this.popY, 270.0, 40.0)
-            this.g.text(par.kind == "image" ? "그림 파일을 창에 끌어다 놓으세요" : "먼저 함수 블록을 만드세요", this.popX + 14.0, this.popY + 11.0, 13.0, this.t.dim)
+            this.g.text(par.kind == "image" || par.kind == "source" ? "소스 저장소에 그림을 넣으세요" : "먼저 함수 블록을 만드세요", this.popX + 14.0, this.popY + 11.0, 13.0, this.t.dim)
             return
         }
         int got = this.menu(labels, this.canvas.argLabel(par, b.args[n]), 220.0)
@@ -2882,6 +2910,10 @@ class Editor {
             this.shapePopup(o)
         } else if (kind == "objects") {
             this.objectsPopup()
+        } else if (kind == "sources") {
+            this.sourcesPopup()
+        } else if (kind == "find" || kind == "replace" || kind == "gotoLine") {
+            this.codePopup(kind)
         } else if (kind == "settings") {
             this.settingsPopup()
         } else if (kind == "file") {
@@ -2946,6 +2978,206 @@ class Editor {
         }
     }
 
+    // ---- 소스 저장소 ----
+
+    function reshelf() -> void {
+        this.srcs = sources.Shelf(this.folder)
+        this.stale = true
+    }
+    // 그림을 소스 저장소에 넣는다. 내용이 같은 파일이 이미 있으면 그것을 쓴다
+    function keepSource(string path) -> sources.Source {
+        string name = path.split("/")[-1]
+        for s in this.srcs.all {
+            if (files.same(path, this.srcs.path(s))) { return s }
+        }
+        if (!file.isDir(this.folder + "/sources")) { file.mkdir(this.folder + "/sources") else false }
+        int dot = files.stem(name).len()
+        string free = name
+        int n = 1
+        while (file.exists("${this.folder}/sources/${free}") || free == "index.txt") {
+            n += 1
+            free = "${name[0:dot]} ${n}${name[dot:]}"
+        }
+        if (!files.copy(path, "${this.folder}/sources/${free}")) { return null }
+        sources.Source made = this.srcs.add(free, files.stem(name))
+        this.reshelf()
+        return made
+    }
+    // 게임에서는 로드해야 보이므로, 그림 오브젝트에는 로드하는 블록을 함께 넣는다
+    function loadFirst(Obj o, string name) -> void {
+        Block hat = Block("on_start")
+        Block load = Block("load_source")
+        load.args.push(name)
+        hat.body.push(load)
+        o.scripts.insert(0, hat)
+    }
+    // 예전 게임의 images 폴더를 소스 저장소로 옮긴다
+    function adoptImages() -> void {
+        if (file.exists(this.folder + "/sources/index.txt") || !file.isDir(this.folder + "/images")) { return }
+        list<string> names = file.list(this.folder + "/images") else []
+        names.sort()
+        int moved = 0
+        for n in names {
+            if (files.isImage(n.lower()) && this.keepSource(this.folder + "/images/" + n) != null) { moved += 1 }
+        }
+        if (moved == 0) { return }
+        for s in this.p.scenes {
+            for o in s.objects {
+                sources.Source src = o.shape == "image" && o.broken == "" ? this.srcs.find(o.image) : null
+                if (src == null) { continue }
+                o.image = src.name
+                this.loadFirst(o, src.name)
+            }
+        }
+        this.touched = true
+        this.print_("info", "images 폴더의 그림 ${moved}개를 소스 저장소로 옮기고 로드 블록을 넣었어요")
+    }
+    function renameSource(sources.Source src, string raw) -> void {
+        string name = this.srcs.freeName(raw, src)
+        string old = src.name
+        if (raw.trim() == "" || name == old) { return }
+        for s in this.p.scenes {
+            for o in s.objects {
+                if (o.image == old) { o.image = name }
+                model.eachArg(o.scripts, this.cat, function(string kind, string v) -> string { return kind == "source" && v == old ? name : v })
+            }
+        }
+        src.name = name
+        this.srcs.write()
+        this.reshelf()
+        this.changed()
+    }
+    // 프로젝트에서 뺀다. 파일은 .mika/trash 에 남는다
+    function removeSource(sources.Source src) -> void {
+        string trash = files.work() + "/trash"
+        if (!file.isDir(trash)) { file.mkdir(trash) else false }
+        string from_ = this.srcs.path(src)
+        if (files.copy(from_, "${trash}/${src.id}-${src.file}")) { file.remove(from_) else false }
+        this.g.forgetImage(from_)
+        this.srcs.remove(src)
+        this.reshelf()
+        this.say("소스를 지웠어요: ${src.name}")
+    }
+    function sourceThumb(sources.Source s, float cx, float cy, float most) -> void {
+        int handle = this.g.image(this.srcs.path(s))
+        if (handle < 0) { return }
+        float iw = float(graphics.imageWidth(handle))
+        float ih = float(graphics.imageHeight(handle))
+        float k = minFloat(most / maxFloat(maxFloat(iw, ih), 1.0), 1.0)
+        this.g.imageAt(handle, cx, cy, iw * k, ih * k, 0.0, 1.0, false)
+    }
+    function sourcesPopup() -> void {
+        UI u = this.ui
+        if (!this.dialog("소스 저장소", 720.0, 540.0)) { return }
+        float x = this.popX + 18.0
+        float y = this.popY + 58.0
+        float w = this.boxW - 36.0
+        if (u.button(x, y, 140.0, 34.0, "파일 추가...", "main")) {
+            this.choose_("source", "소스 추가", "그림|*.png;*.jpg;*.jpeg;*.bmp", "many")
+        }
+        this.g.text(this.g.fit("게임에서는 블록이나 코드로 로드한 뒤에 보입니다", 13.0, false, w - 160.0), x + 156.0, y + 8.0, 13.0, this.t.dim)
+        y += 46.0
+        float h = this.popY + this.boxH - 14.0 - y
+        if (this.srcs.all.len() == 0) {
+            this.g.textCenter("저장된 소스가 없습니다", x, y + h / 2.0 - 30.0, w, 24.0, 14.0, true, this.t.ink)
+            this.g.textCenter("파일을 추가하거나 창으로 끌어다 놓으세요", x, y + h / 2.0, w, 24.0, 13.0, false, this.t.dim)
+            return
+        }
+        float content = float(this.srcs.all.len()) * 56.0
+        float at = u.scroll("sources", x, y, w, h, content)
+        this.g.clip(x, y, w, h)
+        sources.Source gone = null
+        sources.Source used = null
+        for i in (0..this.srcs.all.len() - 1) {
+            sources.Source s = this.srcs.all[i]
+            float ry = y + float(i) * 56.0 - at
+            if (ry > y + h || ry < y - 56.0) { continue }
+            this.g.frame(x, ry, w - 10.0, 50.0, 10.0, this.t.edit, this.t.line, 1.0)
+            this.sourceThumb(s, x + 30.0, ry + 25.0, 38.0)
+            this.g.mono("#${s.id}", x + 60.0, ry + 16.0, 13.0, this.t.faint)
+            string name = u.field("source:${s.id}", x + 108.0, ry + 9.0, 220.0, 32.0, s.name, "이름")
+            if (u.doneId == "source:${s.id}") {
+                u.doneId = ""
+                this.renameSource(s, u.doneText)
+            } else if (u.submitted && u.focus == "source:${s.id}") {
+                this.renameSource(s, name)
+                u.stopEdit()
+                u.doneId = ""
+            }
+            this.g.text(this.g.fit(s.file, 12.0, false, w - 340.0 - 214.0), x + 340.0, ry + 16.0, 12.0, this.t.faint)
+            u.spot("use:" + s.name, x + w - 208.0, ry + 9.0, 112.0, 32.0)
+            if (u.button(x + w - 208.0, ry + 9.0, 112.0, 32.0, "오브젝트로", "plain")) { used = s }
+            bool sure = this.sure == s.id
+            u.spot("drop:" + s.name, x + w - 90.0, ry + 9.0, 72.0, 32.0)
+            if (u.button(x + w - 90.0, ry + 9.0, 72.0, 32.0, sure ? "확인" : "삭제", sure ? "stop" : "ghost")) {
+                if (sure) { gone = s } else { this.sure = s.id }
+            }
+        }
+        this.g.unclip()
+        u.scrollBar("sources", x + w - 5.0, y, h, at, content)
+        if (gone != null) { this.removeSource(gone) }
+        if (used != null) {
+            this.closePopup()
+            this.imageObject(used)
+        }
+    }
+
+    // ---- 코드 찾기, 바꾸기, 줄 이동 ----
+
+    function codeAsks() -> void {
+        string what = this.code.asked
+        if (what == "") { return }
+        this.code.asked = ""
+        if (what == "codeBigger" || what == "codeSmaller") {
+            settings.Option o = this.set.find("size")
+            int at = 0
+            for i in (0..o.values.len() - 1) {
+                if (o.values[i] == this.set.text("size")) { at = i }
+            }
+            this.set.set("size", o.values[minInt(maxInt(at + (what == "codeBigger" ? 1 : -1), 0), o.values.len() - 1)])
+            this.apply()
+            return
+        }
+        this.fresh = what == "gotoLine" ? "" : (this.code.selected() ? this.code.selection().split("\n")[0] : this.code.needle)
+        this.fresh2 = ""
+        this.openPopup(what, this.midX + this.midW + 270.0, 96.0)
+        this.ui.startEdit("fresh", this.fresh)
+    }
+    function codePopup(string kind) -> void {
+        UI u = this.ui
+        float h = kind == "replace" ? 96.0 : 52.0
+        this.panel(this.popX, this.popY, 380.0, h)
+        if (this.popup == "") { return }
+        float x = this.popX + 10.0
+        float y = this.popY + 10.0
+        this.fresh = u.field("fresh", x, y, 270.0, 32.0, this.fresh, kind == "gotoLine" ? "줄 번호" : "찾을 글")
+        bool go = u.button(x + 278.0, y, 82.0, 32.0, kind == "gotoLine" ? "이동" : "찾기", "main") || u.submitted && u.focus == "fresh"
+        bool all = false
+        if (kind == "replace") {
+            this.fresh2 = u.field("fresh2", x, y + 44.0, 270.0, 32.0, this.fresh2, "바꿀 글")
+            all = u.button(x + 278.0, y + 44.0, 82.0, 32.0, "모두", "plain") || u.submitted && u.focus == "fresh2"
+        }
+        if (!go && !all) { return }
+        this.closePopup()
+        u.submitted = false
+        u.focus = "code"
+        if (kind == "gotoLine") {
+            this.code.goLine(int(this.fresh) else this.code.row + 1)
+            return
+        }
+        this.code.needle = this.fresh
+        if (all) {
+            this.say("${this.code.replaceAll(this.fresh2)}곳을 바꿨어요")
+            this.parseAt = time.now()
+            this.touched = true
+        } else if (!this.code.search(true)) {
+            this.say("찾는 글이 없어요: " + this.fresh)
+        }
+    }
+
+    // ---- 단축키 ----
+
+    // 누른 키를 단축키 표에서 찾아 실행한다
     function shortcuts() -> void {
         UI u = this.ui
         if (this.keyWait != "") {
@@ -2956,37 +3188,476 @@ class Editor {
             if (this.running()) { this.stop() } else { this.play(this.hit("runHere")) }
         }
         if (u.key(256)) {
-            if (this.popup != "") { this.closePopup() } else if (u.focus != "") { u.stopEdit() } else if (this.big) { this.big = false } else { this.stop() }
+            if (this.popup != "") {
+                this.closePopup()
+            } else if (u.focus != "") {
+                u.stopEdit()
+            } else if (this.big) {
+                this.big = false
+            } else if (this.running()) {
+                this.stop()
+            } else if (this.canvas.selected != 0) {
+                this.canvas.selected = 0
+            } else {
+                this.also = []
+            }
         }
-        if (this.popup == "" && (u.focus == "" || u.focus == "code")) {
-            if (this.hit("undo")) { this.undo(true) } else if (this.hit("redo") || u.ctrl && u.shift && u.key(90)) { this.undo(false) }
+        if (this.popup != "") { return }
+        if (u.focus == "" || u.focus == "code") {
+            if (this.hit("undo")) { this.undo(true) } else if (this.hit("redo")) { this.undo(false) }
             if (this.hit("build")) { this.export() }
             if (this.hit("save")) { this.saveNow() }
         }
-        if (u.focus != "" || this.popup != "" || this.running()) {
-            return
-        }
-        if (this.hit("group")) { this.makeGroup() } else if (this.hit("ungroup")) { this.ungroup(this.chosen()) }
-        if (this.hit("duplicate")) {
-            if (this.canvas.selected != 0) { this.canvas.duplicate(this.canvas.selected) } else { this.duplicateObject() }
-        }
-        if (u.ctrl) { return }
-        Obj o = this.obj()
-        if (u.key(261) || u.key(259)) { this.deletePicked() }
-        if (o != null && o.broken == "") {
-            float step = this.set.num("nudge") * (u.shift ? 10.0 : 1.0)
-            float dx = (u.key(262) ? step : 0.0) - (u.key(263) ? step : 0.0)
-            float dy = (u.key(265) ? step : 0.0) - (u.key(264) ? step : 0.0)
-            if (dx != 0.0 || dy != 0.0) {
-                this.nudge(dx, dy)
+        bool free = u.focus == "" && !this.running()
+        if (free) {
+            if (this.hit("group")) { this.makeGroup() } else if (this.hit("ungroup")) { this.ungroup(this.chosen()) }
+            if (this.hit("duplicate")) {
+                if (this.canvas.selected != 0) { this.canvas.duplicate(this.canvas.selected) } else { this.duplicateObject() }
             }
         }
+        for k in u.keys {
+            if (k == 256) { continue }
+            string keys = keymap.combo(u.ctrl, u.shift, u.alt, k)
+            if (this.set.owner(keys, "") != "") { continue }
+            if (u.focus == "code" && this.code.map.find("code", keys) != "") { continue }
+            string scope = this.canvas.selected != 0 ? "block" : "object"
+            string what = free ? this.code.map.find(scope, keys) : ""
+            if (what == "") {
+                scope = "any"
+                what = this.code.map.find(scope, keys)
+            }
+            // 게임이 도는 동안의 글자와 방향키는 게임의 것이다
+            if (what == "" || this.running() && !(what in ["restart", "run", "bigView", "quit", "docs", "toggleDock", "consoleDock", "clearConsole"])) { continue }
+            this.act(scope, what)
+            if (this.popup != "" || this.quit) { return }
+        }
+    }
+
+    // 단축키 하나가 하는 일. 모르는 이름이면 false
+    function act(string scope, string what) -> bool {
+        if (scope == "block") { return this.blockAct(what) }
+        if (scope == "object") { return this.objectAct(what) }
+        if (scope == "code") { return this.code.command(what) }
+        return this.appAct(what)
+    }
+
+    function appAct(string what) -> bool {
+        UI u = this.ui
+        float cx = this.g.width() / 2.0 - 130.0
+        if (what == "docs") {
+            this.openDocs()
+        } else if (what == "newProject") {
+            this.commit()
+            this.create("")
+        } else if (what == "openProject") {
+            this.openPopup("open", cx, 120.0)
+        } else if (what == "import") {
+            this.choose_("import", "불러올 프로젝트", "SNUWFIELD 프로젝트|*.snuw;project.mika|모든 파일|*.*", "")
+        } else if (what == "export") {
+            this.saveNow()
+            this.choose_("export", "프로젝트 내보내기", "SNUWFIELD 프로젝트|*.snuw", files.safeName(this.p.name) + ".snuw")
+        } else if (what == "saveCopy") {
+            this.saveCopy()
+        } else if (what == "showFolder") {
+            this.showFolder()
+        } else if (what == "settings") {
+            this.keyWait = ""
+            this.openPopup("settings", cx, 120.0)
+        } else if (what == "quit") {
+            this.quit = true
+        } else if (what == "closeTop") {
+            if (this.big) { this.big = false } else { this.dockOpen = false }
+        } else if (what == "run") {
+            if (!this.running()) { this.play(false) }
+        } else if (what == "restart") {
+            this.stop()
+            this.play(false)
+        } else if (what == "build") {
+            this.export()
+        } else if (what == "bigView") {
+            if (!this.running()) { this.play(false) }
+            this.big = !this.big
+        } else if (what == "cycleView") {
+            this.view = (this.view + 1) % 3
+        } else if (what == "viewBlocks" || what == "viewSplit" || what == "viewCode") {
+            u.stopEdit()
+            this.view = what == "viewBlocks" ? 0 : (what == "viewSplit" ? 1 : 2)
+        } else if (what == "nextProblem" || what == "prevProblem") {
+            int n = this.problems.len()
+            if (n == 0) {
+                this.say("문제 없음")
+            } else {
+                this.problemAt = (this.problemAt + (what == "nextProblem" ? 1 : n - 1)) % n
+                this.goTo(this.problems[this.problemAt])
+            }
+        } else if (what == "toggleDock") {
+            this.dockOpen = !this.dockOpen
+        } else if (what == "consoleDock" || what == "problemsDock" || what == "aiDock") {
+            this.dock = what == "consoleDock" ? "콘솔" : (what == "problemsDock" ? "문제" : "AI")
+            this.dockOpen = true
+            if (what == "aiDock") { u.startEdit("ai", this.ask) }
+        } else if (what == "clearConsole") {
+            this.console = []
+        } else if (what.startsWith("scene")) {
+            this.showScene((int(what[5:]) else 1) - 1)
+        } else if (what == "nextScene" || what == "prevScene") {
+            int n = this.p.scenes.len()
+            this.showScene((this.sceneAt + (what == "nextScene" ? 1 : n - 1)) % n)
+        } else if (what == "newScene") {
+            this.addScene()
+        } else if (what == "nextObject" || what == "prevObject") {
+            this.stepObject(what == "nextObject" ? 1 : -1)
+        } else if (what == "fileMenu" || what == "editMenu") {
+            this.openPopup(what == "fileMenu" ? "file" : "edit", 52.0, 46.0)
+        } else if (what == "objects") {
+            if (!this.running()) { this.openObjects() }
+        } else if (what == "sourceStore") {
+            this.openSources()
+        } else if (what == "findBlock") {
+            if (this.view == 2) { this.view = 1 }
+            u.startEdit("find", "")
+        } else if (what == "tidy") {
+            if (this.obj() != null) { this.canvas.tidy() }
+        } else if (what == "zoomIn" || what == "zoomOut") {
+            settings.Option o = this.set.find("zoom")
+            int at = 0
+            for i in (0..o.values.len() - 1) {
+                if (o.values[i] == this.set.text("zoom")) { at = i }
+            }
+            this.set.set("zoom", o.values[minInt(maxInt(at + (what == "zoomIn" ? 1 : -1), 0), o.values.len() - 1)])
+            this.apply()
+        } else if (what == "zoomReset") {
+            this.set.set("zoom", "100")
+            this.apply()
+        } else if (what == "toggleGrid" || what == "toggleSnap" || what == "toggleSound" || what == "nextTheme") {
+            if (what == "toggleGrid") { this.set.set("showGrid", this.set.text("showGrid") == "0" ? "40" : "0") }
+            if (what == "toggleSnap") { this.set.set("snap", this.set.text("snap") == "1" ? "10" : "1") }
+            if (what == "toggleSound") { this.set.set("sound", this.set.on("sound") ? "off" : "on") }
+            if (what == "nextTheme") {
+                string now = this.set.text("theme")
+                this.set.set("theme", now == "navy" ? "gray" : (now == "gray" ? "black" : "navy"))
+            }
+            this.apply()
+        } else if (what == "redo") {
+            this.undo(false)
+        } else {
+            return false
+        }
+        return true
+    }
+    function showScene(int i) -> void {
+        if (i < 0 || i >= this.p.scenes.len() || i == this.sceneAt) { return }
+        this.readCode()
+        this.sceneAt = i
+        this.stale = true
+        this.also = []
+        this.pickFirst()
+        this.canvas.selected = 0
+    }
+    function addScene() -> void {
+        int k = this.p.scenes.len() + 1
+        while (this.p.scene("장면${k}") != null) { k += 1 }
+        this.p.scenes.push(Scene("장면${k}"))
+        this.sceneAt = this.p.scenes.len() - 1
+        this.picked = ""
+        this.changed()
+    }
+    // 목록에서 위아래로. 0이면 맨 위, 2면 맨 아래
+    function stepObject(int by) -> void {
+        list<Obj> all = outline.front(this.scene())
+        if (all.len() == 0) { return }
+        int at = 0
+        for i in (0..all.len() - 1) {
+            if (all[i].name == this.picked) { at = i }
+        }
+        this.readCode()
+        this.picked = all[(at + by + all.len()) % all.len()].name
+        this.also = []
+        this.canvas.selected = 0
+    }
+
+    // ---- 블록 단축키 ----
+
+    function blockAct(string what) -> bool {
+        if (!(what in ["delete", "copy", "cut", "paste", "prevBlock", "nextBlock", "parentBlock", "childBlock", "firstBlock", "lastBlock", "blockUp", "blockDown", "showCode", "editArg", "tidy"])) { return false }
+        Obj o = this.obj()
+        if (o == null || o.broken != "") { return true }
+        this.canvas.obj = o
+        this.canvas.p = this.p
+        this.canvas.scene = this.scene()
+        list<Block> all = []
+        code.flat(o.scripts, all)
+        all = all.filter(function(Block b) -> bool { return b.op != "loose" })
+        var at = this.canvas.locate(this.canvas.selected)
+        Block now = at == null ? null : at.parent[at.index]
+        int i = -1
+        for k in (0..all.len() - 1) {
+            if (now != null && all[k].id == now.id) { i = k }
+        }
+        if (what == "paste") {
+            if (this.blockClip != null) {
+                Block made = model.copyBlock(this.blockClip)
+                this.canvas.append(made)
+                this.canvas.selected = made.id
+                this.changed()
+            }
+        } else if (what == "tidy") {
+            this.canvas.tidy()
+        } else if (what == "firstBlock" || what == "lastBlock") {
+            if (all.len() > 0) { this.canvas.selected = all[what == "firstBlock" ? 0 : all.len() - 1].id }
+        } else if (now == null) {
+            return true
+        } else if (what == "delete") {
+            this.canvas.remove(now.id)
+            this.canvas.selected = 0
+        } else if (what == "copy" || what == "cut") {
+            this.blockClip = model.copyBlock(now)
+            if (what == "cut") {
+                this.canvas.remove(now.id)
+                this.canvas.selected = 0
+            }
+        } else if (what == "prevBlock" || what == "nextBlock") {
+            int to = i + (what == "prevBlock" ? -1 : 1)
+            if (to >= 0 && to < all.len()) { this.canvas.selected = all[to].id }
+        } else if (what == "childBlock") {
+            if (now.body.len() > 0) { this.canvas.selected = now.body[0].id }
+        } else if (what == "parentBlock") {
+            for b in all {
+                for k in b.body {
+                    if (k.id == now.id) { this.canvas.selected = b.id }
+                }
+                for k in b.other {
+                    if (k.id == now.id) { this.canvas.selected = b.id }
+                }
+            }
+        } else if (what == "blockUp" || what == "blockDown") {
+            int to = at.index + (what == "blockUp" ? -1 : 1)
+            if (to >= 0 && to < at.parent.len()) {
+                Block moved = at.parent.pop(at.index)
+                at.parent.insert(to, moved)
+                this.canvas.changed = true
+            }
+        } else if (what == "showCode") {
+            this.canvas.codeBlock = now
+        } else if (what == "editArg") {
+            Spec s = this.cat.find(now.op)
+            if (s != null && s.params.len() > 0) {
+                this.canvas.askBlock = now
+                this.canvas.askParam = 0
+                this.canvas.askX = this.midX + this.midW + 270.0
+                this.canvas.askY = 120.0
+            }
+        }
+        return true
+    }
+
+    // ---- 오브젝트 단축키 ----
+
+    // 고른 것 가운데 고칠 수 있는 것
+    function movable() -> list<Obj> {
+        list<Obj> out = []
+        for n in this.chosen() {
+            Obj o = this.scene().find(n)
+            if (o != null && !o.locked && o.broken == "") { out.push(o) }
+        }
+        return out
+    }
+    function objectAct(string what) -> bool {
+        UI u = this.ui
+        Scene s = this.scene()
+        dict<string:float> dx = {"nudgeLeft": -1.0, "nudgeRight": 1.0, "nudgeUp": 0.0, "nudgeDown": 0.0, "jumpLeft": -10.0, "jumpRight": 10.0, "jumpUp": 0.0, "jumpDown": 0.0}
+        dict<string:float> dy = {"nudgeLeft": 0.0, "nudgeRight": 0.0, "nudgeUp": 1.0, "nudgeDown": -1.0, "jumpLeft": 0.0, "jumpRight": 0.0, "jumpUp": 10.0, "jumpDown": -10.0}
+        dict<string:float> wide = {"wider": 1.0, "narrower": -1.0, "taller": 0.0, "shorter": 0.0, "muchWider": 10.0, "muchNarrower": -10.0, "muchTaller": 0.0, "muchShorter": 0.0}
+        dict<string:float> high = {"wider": 0.0, "narrower": 0.0, "taller": 1.0, "shorter": -1.0, "muchWider": 0.0, "muchNarrower": 0.0, "muchTaller": 10.0, "muchShorter": -10.0}
+        dict<string:float> grow = {"bigger": 1.1, "smaller": 0.9, "muchBigger": 1.5, "muchSmaller": 0.667}
+        if (what in dx) {
+            float step = this.set.num("nudge")
+            if (this.movable().len() > 0) { this.nudge(dx[what] * step, dy[what] * step) }
+        } else if (what in wide || what in grow) {
+            for o in this.movable() {
+                float nw = what in wide ? o.w + wide[what] : floor(o.w * grow[what] + 0.5)
+                float nh = what in wide ? o.h + high[what] : floor(o.h * grow[what] + 0.5)
+                o.w = maxFloat(nw, 4.0)
+                o.h = maxFloat(nh, 4.0)
+                this.changed()
+            }
+        } else if (what == "rotateRight" || what == "rotateLeft" || what == "resetRotation") {
+            for o in this.movable() {
+                o.angle = what == "resetRotation" ? 0.0 : o.angle + (what == "rotateRight" ? -15.0 : 15.0)
+                this.changed()
+            }
+        } else if (what.startsWith("alpha")) {
+            for o in this.movable() {
+                o.alpha = float(what[5:]) else 100.0
+                this.changed()
+            }
+        } else if (what == "toggleVisible" || what == "toggleFixed" || what == "cyclePhysics") {
+            list<string> kinds = blocks.physicsNames()
+            for o in this.movable() {
+                if (what == "toggleVisible") { o.visible = !o.visible }
+                if (what == "toggleFixed") { o.fixed = !o.fixed }
+                if (what == "cyclePhysics") {
+                    int at = 0
+                    for i in (0..kinds.len() - 1) {
+                        if (kinds[i] == o.physics) { at = i }
+                    }
+                    o.physics = kinds[(at + 1) % kinds.len()]
+                }
+                this.changed()
+            }
+        } else if (what == "toggleHidden" || what == "toggleLock" || what == "toggleActive") {
+            list<string> names = this.chosen()
+            string seat = what == "toggleHidden" ? "hidden" : (what == "toggleLock" ? "locked" : "active")
+            if (names.len() > 0) { this.setSeat(names, seat, !this.seatOf(names, seat)) }
+        } else if (what == "delete") {
+            this.deleteObject()
+        } else if (what == "copy" || what == "cut") {
+            if (this.chosen().len() == 0) { return true }
+            this.objClip = []
+            for n in this.chosen() {
+                Obj o = s.find(n)
+                if (o.broken == "") { this.objClip.push(model.copyObj(o)) }
+            }
+            if (what == "cut") { this.deleteObject() } else { this.say("${this.objClip.len()}개를 복사했어요") }
+        } else if (what == "paste" || what == "pasteInPlace") {
+            list<string> made = []
+            for o in this.objClip {
+                Obj c = model.copyObj(o)
+                c.name = model.freeName(s, o.name)
+                c.file = ""
+                if (what == "paste") {
+                    c.x += 30.0
+                    c.y -= 30.0
+                }
+                s.objects.push(c)
+                made.push(c.name)
+            }
+            if (made.len() > 0) {
+                model.tidyGroups(s)
+                this.picked = made[-1]
+                this.also = made
+                this.changed()
+            }
+        } else if (what == "selectAll" || what == "invertSelection") {
+            list<string> now = []
+            if (what != "selectAll") { now = this.chosen() }
+            list<string> next = []
+            for o in s.objects {
+                if (!(o.name in now)) { next.push(o.name) }
+            }
+            this.also = next
+            this.picked = next.len() > 0 ? next[-1] : ""
+        } else if (what == "deselect") {
+            this.also = []
+            this.picked = ""
+        } else if (what == "rename") {
+            Obj o = this.obj()
+            if (o != null && o.broken == "") { u.startEdit("name:" + o.name, o.name) }
+        } else if (what == "nextObject" || what == "prevObject") {
+            this.stepObject(what == "nextObject" ? 1 : -1)
+        } else if (what == "firstObject" || what == "lastObject") {
+            list<Obj> all = outline.front(s)
+            if (all.len() > 0) {
+                this.readCode()
+                this.picked = all[what == "firstObject" ? 0 : all.len() - 1].name
+                this.also = []
+            }
+        } else if (what in ["forward", "backward", "toFront", "toBack"]) {
+            this.restack(what)
+        } else if (what.startsWith("align") || what.startsWith("spread")) {
+            this.align(what)
+        } else if (what == "newObject" || what == "newText") {
+            this.addObject(what == "newObject" ? "오브젝트" : "글상자", what == "newObject" ? "rect" : "text")
+        } else if (what == "colorPicker") {
+            if (this.obj() != null) { this.openPopup("color", this.midX + 20.0, 260.0) }
+        } else {
+            return false
+        }
+        return true
+    }
+    // 그리는 순서. 뒤에 있을수록 앞에 보인다
+    function restack(string what) -> void {
+        Scene s = this.scene()
+        list<string> names = this.chosen()
+        if (names.len() == 0) { return }
+        list<Obj> moved = []
+        list<Obj> rest = []
+        int low = -1
+        for i in (0..s.objects.len() - 1) {
+            Obj o = s.objects[i]
+            if (o.name in names) {
+                if (low < 0) { low = rest.len() }
+                moved.push(o)
+            } else {
+                rest.push(o)
+            }
+        }
+        if (moved.len() == 0) { return }
+        int at = what == "toFront" ? rest.len() : (what == "toBack" ? 0 : minInt(maxInt(low + (what == "forward" ? 1 : -1), 0), rest.len()))
+        for i in (0..moved.len() - 1) { rest.insert(at + i, moved[i]) }
+        s.objects = rest
+        model.tidyGroups(s)
+        this.changed()
+    }
+    // 여럿이면 고른 것들의 둘레에, 하나면 화면에 맞춘다
+    function align(string what) -> void {
+        list<Obj> list_ = this.movable()
+        if (list_.len() == 0) { return }
+        float left = 0.0 - float(this.p.width) / 2.0
+        float right = float(this.p.width) / 2.0
+        float bottom = 0.0 - float(this.p.height) / 2.0
+        float top = float(this.p.height) / 2.0
+        if (list_.len() > 1) {
+            left = list_[0].x - list_[0].w / 2.0
+            right = list_[0].x + list_[0].w / 2.0
+            bottom = list_[0].y - list_[0].h / 2.0
+            top = list_[0].y + list_[0].h / 2.0
+            for o in list_ {
+                left = minFloat(left, o.x - o.w / 2.0)
+                right = maxFloat(right, o.x + o.w / 2.0)
+                bottom = minFloat(bottom, o.y - o.h / 2.0)
+                top = maxFloat(top, o.y + o.h / 2.0)
+            }
+        }
+        if (what == "spreadH" || what == "spreadV") {
+            bool h = what == "spreadH"
+            if (list_.len() < 3) { return }
+            for i in (1..list_.len() - 1) {
+                Obj one = list_[i]
+                int j = i - 1
+                while (j >= 0 && (h ? list_[j].x > one.x : list_[j].y > one.y)) {
+                    list_[j + 1] = list_[j]
+                    j -= 1
+                }
+                list_[j + 1] = one
+            }
+            float from_ = h ? list_[0].x : list_[0].y
+            float gap = ((h ? list_[-1].x : list_[-1].y) - from_) / float(list_.len() - 1)
+            for i in (0..list_.len() - 1) {
+                if (h) { list_[i].x = floor(from_ + gap * float(i) + 0.5) } else { list_[i].y = floor(from_ + gap * float(i) + 0.5) }
+            }
+        } else {
+            for o in list_ {
+                if (what == "alignLeft") { o.x = left + o.w / 2.0 }
+                if (what == "alignRight") { o.x = right - o.w / 2.0 }
+                if (what == "alignTop") { o.y = top - o.h / 2.0 }
+                if (what == "alignBottom") { o.y = bottom + o.h / 2.0 }
+                if (what == "alignCenter") { o.x = floor((left + right) / 2.0 + 0.5) }
+                if (what == "alignMiddle") { o.y = floor((top + bottom) / 2.0 + 0.5) }
+            }
+        }
+        this.changed()
+    }
+    function openSources() -> void {
+        this.sure = 0
+        this.openPopup("sources", 0.0, 0.0)
     }
 
     // 한 프레임
     function frame() -> void {
         UI u = this.ui
-        this.g.fitTo(860.0)
+        this.g.fitTo(900.0)
+        this.g.bump = 2.0
         u.begin()
         if (u.flush != "" && u.focus == "code") {
             this.code.insert(u.flush)
@@ -3004,6 +3675,7 @@ class Editor {
         if (graphics.droppedFileCount() > 0) { this.dropFiles() }
         this.ui.capture = this.keyWait != "" && this.popup == "settings"
         this.shortcuts()
+        this.codeAsks()
         this.pollChoose()
         this.pollAsk()
         this.pollBuild()
@@ -3029,14 +3701,14 @@ class Editor {
         u.live = this.popup == ""
         string wasPicked = this.picked
         if (this.big && this.running()) {
-            this.stage(0.0, 40.0, w, h - 40.0)
+            this.stage(0.0, 48.0, w, h - 48.0)
             this.topBar(w)
         } else {
             this.big = false
             // 왼쪽 목록, 가운데 무대와 속성, 오른쪽 블록과 코드
-            float left = w < 1100.0 ? 196.0 : 236.0
+            float left = w < 1100.0 ? 216.0 : 256.0
             float most = maxFloat(w - left - 420.0, 260.0)
-            if (u.pressed && u.over(this.midX + this.midW - 3.0, 40.0, 6.0, h - 40.0)) {
+            if (u.pressed && u.over(this.midX + this.midW - 3.0, 48.0, 6.0, h - 48.0)) {
                 this.grip = "center"
                 u.pressed = false
             }
@@ -3045,7 +3717,7 @@ class Editor {
             this.midX = left
             this.midW = mid
             float dock = this.dockOpen ? this.dockHigh : 32.0
-            float top = 40.0
+            float top = 48.0
             float rx = left + mid
             float rw = w - rx
             this.explorer(0.0, top, left, h - top)

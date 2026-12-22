@@ -218,7 +218,7 @@ class Star : MikaEngine.GameObject {
     }
 }
 - super.init(이름, 모양). 이름은 장면 안에서 겹치지 않는 화면 이름(한글 가능)이고 파일 이름과 같게 합니다. 클래스 이름은 영문입니다.
-- 모양: rect circle triangle star heart jelly(주인공) monster(적) coin cloud spike flag brick, text(글자. 높이가 글자 크기), image(this.image = "파일.png")
+- 모양: rect circle triangle star heart jelly(주인공) monster(적) coin cloud spike flag brick, text(글자. 높이가 글자 크기), image(this.image = "소스 이름". 그 소스를 this.loadSource("이름")이나 this.loadAllSources()로 먼저 로드해야 게임에 보입니다)
 - init에서 더 쓸 수 있는 것: this.angle, this.setAlpha(0~100), this.physics = "none"|"body"(중력)|"mover"(벽에 막힘)|"solid"(벽), this.visible = false, this.fixed = true(카메라와 상관없이 화면에 고정. 점수판에 쓴다)
 - label()은 보이는 글입니다. 값이 바뀌면 저절로 바뀝니다. 없으면 생략합니다. 숫자는 this.text(값)으로 글자로 바꿉니다.
 

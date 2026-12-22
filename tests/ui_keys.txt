@@ -1,0 +1,58 @@
+# 단축키와 소스 저장소, 로드 블록
+wait 10
+tap top:파일
+tap menu:새 프로젝트
+wait 10
+press N
+wait 3
+expect objects 1
+press C+C
+press C+V
+wait 3
+expect objects 2
+press DELETE
+wait 3
+expect objects 1
+press C+Z
+wait 3
+expect objects 2
+press C+3
+wait 3
+press C+1
+wait 3
+press A+F
+wait 3
+expect popup file
+key 256
+wait 3
+expect popup
+press A+S
+wait 3
+expect popup sources
+shot k1_empty
+bring src/assets/logo.png
+wait 3
+press A+S
+wait 5
+expect sources 1
+shot k2_sources
+key 256
+wait 3
+tap top:파일
+tap menu:새 프로젝트
+wait 10
+bring src/assets/logo.png
+wait 10
+expect image logo
+expect ops on_start,load_source
+shot k3_loaded
+press C+R
+wait 60
+expect log 0
+shot k4_run
+key 256
+wait 5
+allkeys
+expect status all keys
+wait 30
+shot k5_after

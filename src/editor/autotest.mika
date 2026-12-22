@@ -1,5 +1,6 @@
 // 편집기를 사람처럼 눌러 보는 자동 시험. 한 줄에 명령 하나.
 //   tap 이름 | rtap 이름 | move 이름 이름 (화면 요소의 이름으로 누르고 끈다. 이름의 공백은 _ 로 쓴다)
+//   press A+F (단축키) | allkeys (단축키 표의 동작이 모두 있는지)
 //   code 줄 글 (그 줄을 바꿔 쓴다) | click x y | right x y | drag x1 y1 x2 y2 | type 글 | key 코드 | ctrl 코드 | hold 키이름 | release
 //   bring 파일 (불러오기) | exportto 파일 (내보내기)
 //   wait 프레임 | wheel x y 양 | shot 이름 | pick 오브젝트 | play | stop | expect 항목 값
@@ -10,6 +11,7 @@ import core.blocks
 import core.code
 import core.gfx
 import editor.settings
+import editor.keymap
 
 class Script {
     function init(string path) {
@@ -123,7 +125,7 @@ class Script {
         if (what == "screen") { return "${e.p.width}x${e.p.height}" }
         if (what == "status") { return e.status }
         if (what == "image") { return e.obj().image }
-        if (what == "pictures") { return string((file.list(e.folder + "/images") else []).len()) }
+        if (what == "pictures" || what == "sources") { return string(e.srcs.all.len()) }
         if (what == "folder") { return e.folder }
         if (what == "scene") { return e.scene().name }
         if (what == "vars") { return ",".join(e.p.varNames) }
@@ -272,6 +274,33 @@ store.Files want = store.filesOf(e.p, e.cat)
             }
             u.fakeCtrl = false
             this.phase = 0
+        } else if (op == "press") {
+            this.phase += 1
+            if (this.phase == 1) {
+                list<string> parts = w[1].split("+")
+                for part in parts[0:parts.len() - 1] {
+                    if (part == "C") { u.fakeCtrl = true }
+                    if (part == "S") { u.fakeShift = true }
+                    if (part == "A") { u.fakeAlt = true }
+                }
+                u.fakeKeys.push(keymap.codeOf(parts[-1]))
+                return
+            }
+            u.fakeCtrl = false
+            u.fakeShift = false
+            u.fakeAlt = false
+            this.phase = 0
+        } else if (op == "allkeys") {
+            // 프로그램을 끄거나 새로 만들거나 빌드하거나 클립보드를 건드리는 것은 뺀다
+            list<string> risky = ["quit", "build", "newProject", "saveCopy", "run", "restart", "bigView", "copy", "cut", "paste"]
+            string lost = ""
+            for b in e.code.map.all {
+                if (!(b.action in risky) && !e.act(b.scope, b.action)) { lost += " ${b.scope}:${b.action}" }
+                e.popup = ""
+                e.ui.stopEdit()
+                e.code.asked = ""
+            }
+            e.say(lost == "" ? "all keys" : "no action:" + lost)
         } else if (op == "wheel") {
             u.fakeX = float(w[1]) else 0.0
             u.fakeY = float(w[2]) else 0.0

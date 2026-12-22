@@ -1,6 +1,7 @@
 // 편집기용 작은 UI 도구: 매 프레임 그리면서 바로 입력을 처리한다.
 import graphics
 import editor.ime
+import editor.keymap
 import core.input
 import core.gfx
 from core.gfx import Gfx, Rect, Color
@@ -14,18 +15,18 @@ function pasteText() -> string { return glfwGetClipboardString("") }
 
 class Theme {
     function init() {
-        string this.bg = "#12161c"          // 가장 깊은 바탕
-        string this.panel = "#181d24"       // 패널
-        string this.edit = "#1e242d"        // 블록과 코드를 쓰는 곳
-        string this.soft = "#262d38"        // 칸, 마우스가 올라간 줄
-        string this.line = "#2c3440"
-        string this.ink = "#e3e8ef"
-        string this.dim = "#8d99a9"
-        string this.faint = "#6b7888"
-        string this.main = "#2467ff"
-        string this.pick = "#1f3767"        // 고른 줄
-        string this.go = "#2a9d63"
-        string this.stop = "#ee5d68"
+        string this.bg = "#0d0f14"          // 가장 깊은 바탕
+        string this.panel = "#13161d"       // 패널
+        string this.edit = "#171b23"        // 블록과 코드를 쓰는 곳
+        string this.soft = "#222734"        // 칸, 마우스가 올라간 줄
+        string this.line = "#232936"
+        string this.ink = "#eef1f6"
+        string this.dim = "#9aa4b5"
+        string this.faint = "#6c7689"
+        string this.main = "#5b7cfa"
+        string this.pick = "#26325c"        // 고른 줄
+        string this.go = "#22b07d"
+        string this.stop = "#f0616d"
         string this.warn = "#dfa53a"
         // 구문 색
         string this.word = "#c792ea"
@@ -69,6 +70,7 @@ class UI {
         dict<int:float> this.repeatAt = {}
         bool this.ctrl = false
         bool this.shift = false
+        bool this.alt = false
         bool this.double = false        // 이번 프레임에 두 번 누름
         float this.lastPress = 0.0
         float this.lastX = 0.0
@@ -100,6 +102,8 @@ class UI {
         list<int> this.fakeKeys = []
         bool this.fakeCtrl = false
         bool this.fakeShift = false
+        bool this.fakeAlt = false
+        list<int> this.codes = keymap.allCodes()
         float this.fakeWheel = 0.0
     }
 
@@ -118,6 +122,7 @@ class UI {
             this.keys = this.fakeKeys
             this.ctrl = this.fakeCtrl
             this.shift = this.fakeShift
+            this.alt = this.fakeAlt
             this.wheel = this.fakeWheel
             this.fakeText = ""
             this.fakeKeys = []
@@ -135,25 +140,19 @@ class UI {
             this.wheel = graphics.scrollY()
             this.ctrl = graphics.keyPressed(341) || graphics.keyPressed(345)
             this.shift = graphics.keyPressed(340) || graphics.keyPressed(344)
+            this.alt = graphics.keyPressed(342) || graphics.keyPressed(346)
             float now = time.now()
             // Esc Enter Tab Back Del → ← ↓ ↑ PgUp PgDn Home End F5 / A C D S V X Y Z B / 빗금 쉼표
-            list<int> extra = []
-            for k in this.watchKeys { extra.push(k) }
-            if (this.capture) {
-                for k in (48..57) { extra.push(k) }
-                for k in (65..90) { extra.push(k) }
-                for k in (290..301) { extra.push(k) }
-            }
-            for k in extra {
-                if (graphics.keyJustPressed(k) && !(k in this.keys)) { this.keys.push(k) }
-            }
-            for k in [256, 257, 335, 258, 259, 261, 262, 263, 264, 265, 266, 267, 268, 269, 294, 65, 67, 68, 83, 86, 88, 89, 90, 66, 47] {
+            for k in this.codes {
                 if (graphics.keyJustPressed(k)) {
-                    if (!(k in this.keys)) { this.keys.push(k == 335 ? 257 : k) }
-                    this.repeatAt[k] = now + 0.42
-                } else if ((k >= 259 && k <= 267 || (k == 257 || k == 86 || k == 90) && this.focus == "code") && graphics.keyPressed(k) && k in this.repeatAt && now > this.repeatAt[k]) {
                     this.keys.push(k)
-                    this.repeatAt[k] = now + 0.035
+                    this.repeatAt[k] = now + 0.42
+                } else if (k >= 259 && k <= 267 || (k == 257 || k == 86 || k == 90 || k == 89) && this.focus == "code") {
+                    // 누르고 있으면 되풀이한다
+                    if (graphics.keyPressed(k) && k in this.repeatAt && now > this.repeatAt[k]) {
+                        this.keys.push(k)
+                        this.repeatAt[k] = now + 0.035
+                    }
                 }
             }
         }
@@ -235,21 +234,21 @@ class UI {
         bool hot = this.over(x, y, w, h) && kind != "off"
         this.spot(label, x, y, w, h)
         string fill = kind == "main" ? this.t.main : (kind == "go" ? this.t.go : (kind == "stop" ? "#b83a45" : (kind == "pick" ? this.t.pick : this.t.soft)))
-        if (kind != "ghost" && kind != "off" || hot) { this.g.rect(x, y, w, h, 4.0, fill) }
-        if (hot && kind != "ghost") { this.g.rectAlpha(x, y, w, h, 4.0, "#ffffff", 0.08) }
+        if (kind != "ghost" && kind != "off" || hot) { this.g.rect(x, y, w, h, 8.0, fill) }
+        if (hot && kind != "ghost") { this.g.rectAlpha(x, y, w, h, 8.0, "#ffffff", 0.08) }
         string ink = kind == "off" ? this.t.faint : (kind == "main" || kind == "go" || kind == "stop" || kind == "pick" ? "#ffffff" : (kind == "ghost" && !hot ? this.t.dim : this.t.ink))
         this.g.textCenter(label, x, y, w, h, 13.0, kind == "main" || kind == "go" || kind == "stop", ink)
         return hot && this.pressed
     }
     // 여러 개 중 하나 고르기. 고른 번호
     function segments(float x, float y, float w, float h, list<string> labels, int on) -> int {
-        this.g.rect(x, y, w, h, 4.0, this.t.bg)
+        this.g.frame(x, y, w, h, 9.0, this.t.bg, this.t.line, 1.0)
         float each = w / float(labels.len())
         for i in (0..labels.len() - 1) {
             float cx = x + each * float(i)
             bool hot = this.over(cx, y, each, h)
             this.spot(labels[i], cx, y, each, h)
-            if (i == on) { this.g.rect(cx + 2.0, y + 2.0, each - 4.0, h - 4.0, 3.0, this.t.soft) }
+            if (i == on) { this.g.rect(cx + 3.0, y + 3.0, each - 6.0, h - 6.0, 7.0, this.t.soft) }
             this.g.textCenter(labels[i], cx, y, each, h, 13.0, false, i == on || hot ? this.t.ink : this.t.dim)
             if (hot && this.pressed) { on = i }
         }
@@ -262,7 +261,7 @@ class UI {
         float w = 22.0 + this.g.textWidth(label, 13.0, false)
         bool hot = this.over(x, y, w, 22.0)
         this.spot(label, x, y, w, 22.0)
-        this.g.frame(x, y + 3.0, 15.0, 15.0, 3.0, on ? this.t.main : this.t.soft, on ? this.t.main : this.t.faint, 1.0)
+        this.g.frame(x, y + 3.0, 15.0, 15.0, 5.0, on ? this.t.main : this.t.soft, on ? this.t.main : this.t.faint, 1.0)
         if (on) {
             Color white = this.g.color("#ffffff")
             this.g.shapeAt(0, x + 5.4, y + 11.6, 5.0, 1.8, -45.0, white, 1.0, 1.0, white, 0.0)
@@ -362,7 +361,7 @@ class UI {
             }
             shown = this.buffer[0:this.caret] + mark + this.buffer[this.caret:]
         }
-        this.g.frame(x, y, w, h, 3.0, on ? this.t.bg : this.t.soft, on ? this.t.main : (hot ? this.t.faint : this.t.soft), 1.0)
+        this.g.frame(x, y, w, h, 7.0, on ? this.t.bg : this.t.soft, on ? this.t.main : (hot ? this.t.faint : this.t.soft), 1.0)
         this.g.clip(x + 3.0, y, w - 6.0, h)
         float ty = y + (h - size) / 2.0 - 1.0
         float shift = 0.0
@@ -420,7 +419,7 @@ class UI {
         float x = minFloat(this.mx + 12.0, this.g.width() - w - 6.0)
         float y = this.my + 20.0
         if (y > this.g.height() - 34.0) { y = this.my - 34.0 }
-        this.g.frame(x, y, w, 25.0, 3.0, "#0b0e12", this.t.line, 1.0)
+        this.g.frame(x, y, w, 27.0, 7.0, "#0b0d12", this.t.line, 1.0)
         this.g.text(this.tip, x + 8.0, y + 5.0, 13.0, this.t.ink)
     }
 }

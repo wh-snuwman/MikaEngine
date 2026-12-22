@@ -3,7 +3,7 @@
 
 class Param {
     function init(string kind, string def) {
-        // num cond any text near self target key var list prop ease name args color sound scene msg shape image physics flip word code comment
+        // num cond any text near self target key var list prop ease name args color sound scene msg shape image source physics flip word code comment
         string this.kind = kind
         string this.def = def
     }
@@ -29,10 +29,10 @@ class Catalog {
         list<Spec> this.all = []
         dict<string:Spec> this.byOp = {}
         dict<string:Spec> this.byMethod = {}
-        list<string> this.cats = ["이벤트", "제어", "동작", "물리", "표시", "카메라", "데이터", "함수"]
+        list<string> this.cats = ["이벤트", "제어", "동작", "물리", "표시", "카메라", "소스", "데이터", "함수"]
         dict<string:string> this.colors = {
             "이벤트": "#1f9d57", "제어": "#2a82e4", "동작": "#8a5cf0", "물리": "#0c919c", "표시": "#e0486c",
-            "카메라": "#a8703a", "데이터": "#c149b0", "함수": "#64758d"
+            "카메라": "#a8703a", "소스": "#b7791f", "데이터": "#c149b0", "함수": "#64758d"
         }
         this.fill()
     }
@@ -110,7 +110,7 @@ class Catalog {
         this.add("say", c, "say", "말풍선 {0} {1}초", [p("text", ""), p("num", "2")], 0, "기다리지 않는다")
         this.add("set_color", c, "setColor", "색 {0}", [p("color", "#e5484d")], 0, "#rrggbb")
         this.add("set_shape", c, "setShape", "도형 {0}", [p("shape", "circle")], 0, "도형 이름")
-        this.add("set_image", c, "setImage", "그림 {0}", [p("image", "")], 0, "images 폴더의 파일. 걷기 같은 애니메이션에 쓴다")
+        this.add("set_image", c, "setImage", "그림 {0}", [p("image", "")], 0, "소스의 이름이나 번호. 먼저 로드해야 보인다. 걷기 같은 애니메이션에 쓴다")
         this.add("set_size", c, "setSize", "크기  w {0} h {1}", [p("num", "60"), p("num", "60")], 0, "기준 크기를 바꾼다")
         this.add("set_scale", c, "setScale", "배율 {0}%", [p("num", "100")], 0, "기준 크기가 100")
         this.add("add_scale", c, "addScale", "배율 {0}% 더하기", [p("num", "10")], 0, "더하거나 뺀다")
@@ -126,6 +126,10 @@ class Catalog {
         this.add("camera_zoom", c, "cameraZoom", "카메라 확대 {0}%", [p("num", "150")], 0, "100이 보통")
         this.add("camera_shake", c, "cameraShake", "화면 흔들기 {0}", [p("num", "8")], 0, "맞았을 때 4~12")
         this.add("background", c, "setBackground", "배경색 {0}", [p("color", "#1b2540")], 0, "#rrggbb")
+
+        c = "소스"
+        this.add("load_all", c, "loadAllSources", "모든 소스 로드하기", [], 0, "소스 저장소의 것을 모두 쓸 수 있게 한다")
+        this.add("load_source", c, "loadSource", "{0} 소스 로드하기", [p("source", "")], 0, "그 소스를 쓸 수 있게 한다. 이름이나 번호")
 
         c = "데이터"
         this.add("set_var", c, "", "{0} = {1}", [p("var", "score"), p("any", "0")], 0, "게임 변수(score), 지역 변수, 이 오브젝트의 필드(this.hp)에 넣는다")

@@ -5,6 +5,7 @@ import core.blocks
 from core.gfx import Gfx, Color
 from core.input import Input
 from core.sound import Sound
+import core.sources
 
 extern function sin(float) -> float
 extern function cos(float) -> float
@@ -192,6 +193,8 @@ class Actor {
     }
     function setColor(string hex) -> void { this.fill = gfx.parseColor(hex) }
     function setShape(string shape) -> void { this.shape = shape }
+    function loadSource(string ref) -> void { this.world.loadSource(ref) }
+    function loadAllSources() -> void { this.world.loadAll() }
     function setImage(string name) -> void {
         this.shape = "image"
         this.image = name
@@ -343,6 +346,10 @@ class World {
         string this.sceneName = ""
         string this.next = ""
         bool this.again = false
+        sources.Shelf this.cache = null
+        dict<string:bool> this.loaded = {}   // 로드한 소스의 파일 이름
+        list<string> this.coming = []
+        bool this.anySource = false          // 편집 화면: 로드하지 않아도 보인다
         string this.background = "#cfeeff"
         float this.now = 0.0
         float this.rest = 0.0
@@ -373,6 +380,25 @@ class World {
         return float(this.seed - 1) / 2147483646.0
     }
     function resetVars() -> void {}
+
+    // ---- 소스 ----
+
+    function shelf() -> sources.Shelf {
+        if (this.cache == null || this.cache.folder != this.folder) { this.cache = sources.Shelf(this.folder) }
+        return this.cache
+    }
+    function loadSource(string ref) -> void {
+        sources.Source s = this.shelf().find(ref)
+        if (s == null) {
+            this.note("소스 '${ref}'이(가) 없어요")
+        } else if (!(s.file in this.loaded)) {
+            this.loaded[s.file] = true
+            this.coming.push(this.shelf().path(s))     // 그릴 때 파일을 읽어 둔다
+        }
+    }
+    function loadAll() -> void {
+        for s in this.shelf().all { this.loadSource("${s.id}") }
+    }
     function build(string scene) -> void {}                     // 장면의 오브젝트를 만든다
     function make(string name) -> Actor { return null }          // 처음 상태의 오브젝트 하나
     function open(Actor a, Hook h) -> Script { return Script(a, h) }
@@ -508,6 +534,7 @@ class World {
         this.again = false
         this.next = ""
         this.resetVars()
+        this.loaded = {}
         this.load(scene == "" ? this.firstScene() : scene, true)
     }
     function stopAll() -> void {
@@ -1033,7 +1060,12 @@ class World {
             return
         }
         if (a.shape == "image") {
-            int handle = g.image("${this.folder}/images/${a.image}")
+            sources.Source src = this.shelf().find(a.image)
+            if (src != null && !this.anySource && !(src.file in this.loaded)) {
+                if (this.now > 0.5) { this.note("${a.name}: '${src.name}' 소스를 먼저 로드해 주세요") }
+                return
+            }
+            int handle = src == null ? -1 : g.image(this.shelf().path(src))
             if (handle >= 0) {
                 g.imageAt(handle, x, y, a.w * s, a.h * s, a.angle, a.alpha, a.flipped)
             } else {
@@ -1058,6 +1090,8 @@ class World {
     }
 
     function draw(Gfx g, float x, float y, float w, float h) -> void {
+        for path in this.coming { g.image(path) }
+        this.coming = []
         float s = w / float(this.width)
         float z = s * this.zoom
         g.clip(x, y, w, h)

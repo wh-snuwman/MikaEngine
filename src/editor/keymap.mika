@@ -1,0 +1,122 @@
+// 단축키 표. 한 줄에 "키=동작" 여럿. 키는 C(Ctrl) S(Shift) A(Alt)와 키 이름을 +로 잇는다.
+// 범위: any(어디서나), code(코드를 쓰는 중), block(블록을 고름), object(오브젝트를 고름).
+// 설정에서 바꿀 수 있는 키는 settings.mika에 있고 그쪽이 먼저다.
+
+function anyKeys() -> string {
+    return `F1=docs C+N=newProject C+O=openProject C+S+O=import C+I=import C+E=export C+S+S=saveCopy C+S+E=showFolder C+COMMA=settings
+C+Q=quit C+W=closeTop C+R=run C+F5=run C+S+F5=restart F7=build C+S+B=build F11=bigView A+ENTER=bigView F6=cycleView
+F8=nextProblem S+F8=prevProblem F9=toggleDock C+J=toggleDock C+GRAVE=consoleDock C+S+Y=consoleDock C+S+M=problemsDock
+C+S+A=aiDock C+A+I=aiDock C+S+C=clearConsole C+1=viewBlocks C+2=viewSplit C+3=viewCode
+A+1=scene1 A+2=scene2 A+3=scene3 A+4=scene4 A+5=scene5 A+6=scene6 A+7=scene7 A+8=scene8 A+9=scene9
+C+PAGEDOWN=nextScene C+PAGEUP=prevScene C+S+N=newScene C+TAB=nextObject C+S+TAB=prevObject
+A+F=fileMenu F10=fileMenu A+E=editMenu A+O=objects C+P=objects A+S=sourceStore C+S+R=sourceStore A+T=settings
+C+S+F=findBlock C+S+P=findBlock C+S+T=tidy C+EQUAL=zoomIn C+MINUS=zoomOut C+0=zoomReset C+KPADD=zoomIn C+KPSUB=zoomOut C+KP0=zoomReset
+C+QUOTE=toggleGrid C+S+QUOTE=toggleSnap C+A+T=nextTheme C+A+M=toggleSound C+S+Z=redo`
+}
+function codeKeys() -> string {
+    return `LEFT=left RIGHT=right UP=up DOWN=down HOME=home END=end PAGEUP=pageUp PAGEDOWN=pageDown
+S+LEFT=selectLeft S+RIGHT=selectRight S+UP=selectUp S+DOWN=selectDown S+HOME=selectHome S+END=selectEnd S+PAGEUP=selectPageUp S+PAGEDOWN=selectPageDown
+C+LEFT=wordLeft C+RIGHT=wordRight C+S+LEFT=selectWordLeft C+S+RIGHT=selectWordRight C+HOME=docHome C+END=docEnd C+S+HOME=selectDocHome C+S+END=selectDocEnd
+ENTER=newline KPENTER=newline S+ENTER=newline C+ENTER=lineBelow C+S+ENTER=lineAbove
+BACKSPACE=backspace S+BACKSPACE=backspace DELETE=delete C+BACKSPACE=deleteWordLeft A+BACKSPACE=deleteWordLeft C+DELETE=deleteWordRight
+C+S+BACKSPACE=deleteToStart C+K=deleteToEnd TAB=tab S+TAB=outdent C+RBRACKET=indent C+LBRACKET=outdent
+C+A=selectAll C+C=copy C+X=cut C+V=paste C+INSERT=copy S+INSERT=paste S+DELETE=cut
+A+UP=lineUp A+DOWN=lineDown S+A+UP=copyLineUp S+A+DOWN=copyLineDown C+D=duplicateLine C+S+D=duplicateLine C+S+K=deleteLine
+C+L=selectLine C+S+J=joinLines C+SLASH=comment C+KPDIV=comment C+U=lowercase C+S+U=uppercase
+C+UP=scrollUp C+DOWN=scrollDown A+PAGEUP=scrollPageUp A+PAGEDOWN=scrollPageDown
+C+F=find F3=findNext S+F3=findPrev C+F3=findWord C+H=replace C+G=gotoLine C+S+BACKSLASH=matchBracket C+SPACE=suggest
+C+S+EQUAL=codeBigger C+S+MINUS=codeSmaller`
+}
+function blockKeys() -> string {
+    return `DELETE=delete BACKSPACE=delete C+C=copy C+X=cut C+V=paste C+INSERT=copy S+INSERT=paste S+DELETE=cut
+UP=prevBlock DOWN=nextBlock LEFT=parentBlock RIGHT=childBlock HOME=firstBlock END=lastBlock
+A+UP=blockUp A+DOWN=blockDown C+UP=blockUp C+DOWN=blockDown ENTER=showCode F2=editArg SPACE=editArg Q=tidy`
+}
+function objectKeys() -> string {
+    return `DELETE=delete BACKSPACE=delete UP=nudgeUp DOWN=nudgeDown LEFT=nudgeLeft RIGHT=nudgeRight
+S+UP=jumpUp S+DOWN=jumpDown S+LEFT=jumpLeft S+RIGHT=jumpRight
+C+UP=taller C+DOWN=shorter C+RIGHT=wider C+LEFT=narrower C+S+UP=muchTaller C+S+DOWN=muchShorter C+S+RIGHT=muchWider C+S+LEFT=muchNarrower
+C+C=copy C+X=cut C+V=paste C+S+V=pasteInPlace C+INSERT=copy S+INSERT=paste S+DELETE=cut
+C+A=selectAll C+S+D=deselect C+S+I=invertSelection F2=rename ENTER=rename TAB=nextObject S+TAB=prevObject HOME=firstObject END=lastObject
+RBRACKET=forward LBRACKET=backward PAGEUP=forward PAGEDOWN=backward C+RBRACKET=toFront C+LBRACKET=toBack
+H=toggleHidden L=toggleLock Q=toggleActive V=toggleVisible F=toggleFixed C=colorPicker P=cyclePhysics
+R=rotateRight S+R=rotateLeft A+R=resetRotation 0=resetRotation
+EQUAL=bigger MINUS=smaller KPADD=bigger KPSUB=smaller S+EQUAL=muchBigger S+MINUS=muchSmaller
+1=alpha10 2=alpha20 3=alpha30 4=alpha40 5=alpha50 6=alpha60 7=alpha70 8=alpha80 9=alpha90 GRAVE=alpha100
+A+LEFT=alignLeft A+RIGHT=alignRight A+UP=alignTop A+DOWN=alignBottom A+H=alignCenter A+V=alignMiddle S+A+H=spreadH S+A+V=spreadV
+N=newObject INSERT=newObject T=newText`
+}
+
+function codeOf(string name) -> int {
+    dict<string:int> codes = {
+        "SPACE": 32, "QUOTE": 39, "COMMA": 44, "MINUS": 45, "PERIOD": 46, "SLASH": 47, "SEMICOLON": 59, "EQUAL": 61,
+        "LBRACKET": 91, "BACKSLASH": 92, "RBRACKET": 93, "GRAVE": 96,
+        "ESC": 256, "ENTER": 257, "TAB": 258, "BACKSPACE": 259, "INSERT": 260, "DELETE": 261, "RIGHT": 262, "LEFT": 263, "DOWN": 264, "UP": 265,
+        "PAGEUP": 266, "PAGEDOWN": 267, "HOME": 268, "END": 269,
+        "KP0": 320, "KPDIV": 331, "KPSUB": 333, "KPADD": 334, "KPENTER": 335
+    }
+    if (name in codes) { return codes[name] }
+    if (name.len() == 1) {
+        int i = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".indexOf(name)
+        if (i >= 0) { return 65 + i }
+        i = "0123456789".indexOf(name)
+        if (i >= 0) { return 48 + i }
+    }
+    if (name.len() > 1 && name[0] == "F") {
+        int n = int(name[1:]) else 0
+        if (n >= 1 && n <= 12) { return 289 + n }
+    }
+    return 0
+}
+// 단축키로 읽어야 하는 키 전부
+function allCodes() -> list<int> {
+    list<int> out = [32, 39, 44, 45, 46, 47, 59, 61, 91, 92, 93, 96]
+    for k in (48..57) { out.push(k) }
+    for k in (65..90) { out.push(k) }
+    for k in (256..269) { out.push(k) }
+    for k in (290..301) { out.push(k) }
+    for k in (320..335) { out.push(k) }
+    return out
+}
+
+// 누른 키를 "CS+90" 꼴로. 설정의 단축키와 같은 꼴이다
+function combo(bool ctrl, bool shift, bool alt, int code) -> string {
+    string with_ = (ctrl ? "C" : "") + (shift ? "S" : "") + (alt ? "A" : "")
+    return with_ == "" ? "${code}" : with_ + "+${code}"
+}
+
+class Binding {
+    function init(string scope, string keys, string action) {
+        string this.scope = scope
+        string this.keys = keys         // "CS+90"
+        string this.action = action
+    }
+}
+
+class Keymap {
+    function init() {
+        list<Binding> this.all = []
+        dict<string:string> this.by = {}    // "범위 키" -> 동작
+        this.read("any", anyKeys())
+        this.read("code", codeKeys())
+        this.read("block", blockKeys())
+        this.read("object", objectKeys())
+    }
+    function read(string scope, string table) -> void {
+        for item in table.split() {
+            int at = item.indexOf("=")
+            list<string> parts = item[0:at].split("+")
+            bool ctrl = false
+            bool shift = false
+            bool alt = false
+            for i in (0..parts.len() - 2) {
+                if (i > parts.len() - 2) { break }
+                if (parts[i] == "C") { ctrl = true } else if (parts[i] == "S") { shift = true } else if (parts[i] == "A") { alt = true }
+            }
+            string keys = combo(ctrl, shift, alt, codeOf(parts[-1]))
+            this.all.push(Binding(scope, keys, item[at + 1:]))
+            this.by[scope + " " + keys] = item[at + 1:]
+        }
+    }
+    function find(string scope, string keys) -> string { return this.by.get(scope + " " + keys, "") }
+}

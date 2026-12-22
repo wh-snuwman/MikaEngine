@@ -4,8 +4,8 @@ import graphics
 import core.gfx
 from core.gfx import Gfx, Color
 
-function ROW() -> float { return 30.0 }          // 보통 블록의 높이
-function HAT() -> float { return 32.0 }          // 머리 블록에서 다음 블록이 붙는 높이
+function ROW() -> float { return 32.0 }          // 보통 블록의 높이
+function HAT() -> float { return 34.0 }          // 머리 블록에서 다음 블록이 붙는 높이
 function ELSE() -> float { return 28.0 }         // "아니면" 줄
 function FOOT() -> float { return 14.0 }         // 감싸는 블록의 아래 팔
 function INSET() -> float { return 14.0 }        // 안쪽 블록이 들어가는 만큼
