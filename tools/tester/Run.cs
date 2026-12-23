@@ -18,6 +18,7 @@ sealed class Run(Case test, int round)
     /// 확인할 것의 수. 화면 시험만 안다
     public readonly int Steps = test.Script == null ? 0 : File.ReadLines(test.Script).Count(l => l.StartsWith("expect "));
     public volatile int Done;
+    public bool Late, Retried;              // 시간을 넘겨서 끝냈다. 이미 한 번 더 돌렸다
     public string? Picture;
 
     readonly List<string> log = [];
@@ -30,6 +31,14 @@ sealed class Run(Case test, int round)
     {
         lock (gate) if (log.Count < 5000) log.Add(line);
         if (line.StartsWith("확인:") || line.StartsWith("실패:")) Done++;
+    }
+    /// 처음부터 다시 돌리기 전에 지난 기록을 비운다
+    public void Again()
+    {
+        lock (gate) { log.Clear(); (width, height, stamp) = (0, 0, 0); }
+        (Done, Late, Retried, Picture) = (0, false, true, null);
+        State = State.Waiting;
+        Clock.Reset();
     }
     public string[] Log { get { lock (gate) return [.. log]; } }
     public int Stamp { get { lock (gate) return stamp; } }

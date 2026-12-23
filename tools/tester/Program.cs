@@ -62,6 +62,7 @@ static class Program
                 text += string.Concat(bad.Take(12).Select(l => "\n      " + l)) + (bad.Count > 12 ? $"\n      ... {bad.Count - 12}줄 더" : "");
                 text += $"\n      기록 {Path.Combine(runner.Results, run.FileName)}.txt" + (run.Picture == null ? "" : ", 화면 .png");
             }
+            if (run.Late && !run.Retried) text += "\n      시간 초과라서 다른 시험이 끝난 뒤 혼자 한 번 더 돌립니다";
             lock (runs) Console.WriteLine(text);
         }, stop.Token);
         int failed = runs.Count(r => r.State != State.Passed);

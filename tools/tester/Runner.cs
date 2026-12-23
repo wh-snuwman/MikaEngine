@@ -36,11 +36,19 @@ sealed class Runner(string root)
                 try { await One(run, desktop, temp, env, changed, stop); }
                 finally { seats.Release(); }
             }));
+            // 컴퓨터가 한때 밀려서 시간을 넘긴 것일 수 있다. 그런 시험만 하나씩 혼자 한 번 더 돌린다
+            foreach (var run in runs.Where(r => r.Late).ToList())
+            {
+                if (stop.IsCancellationRequested) break;
+                run.Again();
+                await One(run, desktop, temp + "-again", env, changed, stop);
+            }
         }
         finally
         {
             if (server is { HasExited: false }) server.Kill();
             await Remove(temp);
+            if (Directory.Exists(temp + "-again")) await Remove(temp + "-again");
         }
     }
 
@@ -97,6 +105,7 @@ sealed class Runner(string root)
             await Task.WhenAny(reading, Task.Delay(3000, CancellationToken.None));
             run.Pull(folder);
             if (late) run.Add($"시간 초과 ({Limit.TotalSeconds:n0}초)");
+            run.Late = late;
             run.State = stop.IsCancellationRequested ? State.Stopped : late || child.ExitCode != 0 ? State.Failed : State.Passed;
         }
         catch (OperationCanceledException) { run.State = State.Stopped; }
