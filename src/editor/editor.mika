@@ -1,3 +1,6 @@
+import editor.chrome
+import editor.objectbox
+import editor.sourcebox
 // 화면 배치와 한 프레임
 import graphics
 import editor.files
@@ -25,7 +28,7 @@ class Editor : Session {
     // 한 프레임
     function frame() -> void {
         UI u = this.ui
-        this.g.fitTo(900.0)
+        this.g.fitTo(960.0)
         this.g.bump = 2.0
         u.begin()
         if (u.flush != "" && u.focus == "code") {
@@ -69,54 +72,109 @@ class Editor : Session {
         this.g.begin(this.t.bg)
         u.live = this.popup == ""
         string wasPicked = this.picked
-        if (this.big && this.running()) {
-            this.areas = {}
-            stageview.stage(this, 0.0, 48.0, w, h - 48.0 - stageview.PLAYBAR())
-            topbar.topBar(this, w)
-            stageview.playBar(this, 0.0, h - stageview.PLAYBAR(), w)
+        string context = this.folder + "/" + this.scene().name
+        if (this.tabScene != context) {
+            this.lastScript = ""
+            this.tabScene = context
+        }
+        float bottom = maxFloat(h - 24.0, 360.0)
+        float top = 48.0
+        this.areas = {}
+        this.big = this.big && this.running()
+        if (this.big) {
+            stageview.stage(this, 0.0, top, w, bottom - top)
         } else {
-            this.big = false
-            // 왼쪽 목록, 가운데 무대와 속성, 오른쪽 블록과 코드
-            this.areas = {}
+            float rail = 44.0
             bool tree = this.treeOpen()
-            float base = w < 1100.0 ? 216.0 : 256.0
-            float tk = minFloat(this.zoneOf("계층"), maxFloat(w * 0.32 / base, 1.0))
-            float left = tree ? floor(base * tk) : 30.0
-            float most = maxFloat(w - left - 420.0, 260.0)
-            if (u.pressed && u.over(this.midX + this.midW - 3.0, 48.0, 6.0, h - 48.0)) {
+            float tk = minFloat(this.zoneOf("계층"), maxFloat(w * 0.23 / 206.0, 1.0))
+            float treeW = tree ? floor(maxFloat(202.0, minFloat(w * 0.165, 286.0)) * tk) : 0.0
+            float left = rail + treeW
+            float height = bottom - top
+            bool chat = this.dockOpen && this.dock == "AI"
+            bool showRight = !this.hideRight || chat
+            float rightW = showRight ? maxFloat(268.0, minFloat(w * 0.235, 410.0)) : 0.0
+            if (u.pressed && showRight && u.over(this.midX + this.midW - 3.0, top, 6.0, height)) {
                 this.grip = "center"
                 u.pressed = false
             }
-            if (this.grip == "center") { this.center = u.mx - left }
-            float mid = minFloat(maxFloat(this.center > 0.0 ? this.center : floor(w * 0.3), 260.0 * maxFloat(this.zoneOf("속성"), 1.0)), most)
-            float ik = minFloat(this.zoneOf("속성"), maxFloat(mid / 260.0, 1.0))
-            float dk = this.zoneOf("콘솔")
+            if (this.grip == "center") { this.center = w - u.mx }
+            if (showRight) { rightW = minFloat(maxFloat(this.center > 0.0 ? this.center : rightW, 268.0), maxFloat(w - left - 425.0, 260.0)) }
+            if (w - left - rightW < 420.0 && tree && chat) {
+                tree = false
+                left = rail
+            }
+            if (w - left - rightW < 355.0 && !chat) {
+                showRight = false
+                rightW = 0.0
+            }
+            float rx = w - rightW
+            float mid = rx - left
             this.midX = left
             this.midW = mid
-            float dock = this.dockOpen ? this.dockHigh : floor(32.0 * dk)
-            float top = 48.0
-            float rx = left + mid
-            float rw = w - rx
-            if (tree) {
-                this.area("계층", 0.0, top, left, h - top)
-                u.enter(tk)
-                hierarchy.explorer(this, 0.0, top / tk, left / tk, (h - top) / tk)
-                u.leave()
-            } else {
-                this.g.rect(0.0, top, left, h - top, 0.0, this.t.panel)
-                this.g.rect(left - 1.0, top, 1.0, h - top, 0.0, this.t.line)
-                if (widgets.sideButton(this, 3.0, top + 6.0, false)) { hierarchy.toggleTree(this) }
+            this.g.rect(0.0, top, rail, height, 0.0, this.t.bg)
+            if (chrome.tool(this, 0, tree ? "접기" : "계층 열기", 6.0, top + 4.0, tree)) { hierarchy.toggleTree(this) }
+            if (chrome.tool(this, 1, "오브젝트 추가 창", 6.0, top + 44.0, false) && !this.running()) { objectbox.openObjects(this) }
+            if (chrome.tool(this, 2, "소스 관리", 6.0, top + 84.0, false)) { sourcebox.openSources(this) }
+            if (chrome.tool(this, 12, "콘솔 열기", 6.0, top + 124.0, this.dockOpen && this.dock == "콘솔")) {
+                this.dockOpen = !this.dockOpen || this.dock != "콘솔"
+                this.dock = "콘솔"
             }
-            float sh = floor((mid - 1.0) * float(this.p.height) / float(this.p.width))
-            sh = minFloat(sh, floor((h - top) * 0.5))
-            this.area("무대", left, top, mid - 1.0, sh)
-            stageview.stage(this, left, top, mid - 1.0, sh)
-            float under = top + sh + stageview.PLAYBAR()
-            this.area("속성", left, under, mid - 1.0, h - under)
-            u.enter(ik)
-            inspector.inspector(this, left / ik, under / ik, (mid - 1.0) / ik, (h - under) / ik)
-            u.leave()
-            this.g.rect(rx - 1.0, top, 1.0, h - top, 0.0, this.grip == "center" ? this.t.main : this.t.line)
+            if (chrome.tool(this, 4, "AI 도우미", 6.0, top + 164.0, chat)) {
+                this.dockOpen = !chat
+                this.dock = "AI"
+            }
+            if (chrome.tool(this, 5, "환경 설정", 6.0, bottom - 38.0, false)) { this.openPopup("settings", 42.0, top) }
+            if (tree) {
+                this.area("계층", rail, top, treeW, height)
+                float fh = minFloat(height * 0.31, maxFloat(height - 400.0 * tk, 0.0))
+                if (fh < 104.0 * tk) { fh = 0.0 }
+                u.enter(tk)
+                hierarchy.explorer(this, rail / tk, top / tk, treeW / tk, (height - fh) / tk)
+                if (fh > 0.0) { chrome.filesPanel(this, rail / tk, (bottom - fh) / tk, treeW / tk, fh / tk) }
+                u.leave()
+            }
+            float dk = minFloat(this.zoneOf("콘솔"), mid / 330.0)
+            float dock = this.dockOpen && !chat ? minFloat(this.dockHigh, height * 0.36) : floor(32.0 * dk)
+            float free = height - dock - 32.0
+            float share = this.stageShare > 0.0 ? this.stageShare : (this.view == 2 ? 0.54 : 0.25)
+            float sh = maxFloat(32.0, floor(free * share))
+            if (this.grip == "stageHeight") {
+                this.stageShare = maxFloat(0.18, minFloat(0.76, (u.my - top - 32.0) / maxFloat(free, 1.0)))
+                sh = floor(free * this.stageShare)
+            }
+            float splitY = top + 32.0 + sh
+            if (u.pressed && u.over(left, splitY - 3.0, mid, 6.0)) {
+                this.grip = "stageHeight"
+                u.pressed = false
+            }
+            this.g.rect(left, top, mid, 32.0, 0.0, this.t.bg)
+            if (chrome.tab(this, 1, "장면", left, top, 78.0, !this.running()) && this.running()) { player.stop(this) }
+            if (chrome.tab(this, 21, "게임", left + 78.0, top, 78.0, this.running()) && !this.running()) { player.play(this, true) }
+            u.hint(left + 78.0, top, 78.0, 32.0, "현재 장면 실행")
+            u.hint(left, top, 78.0, 32.0, "편집으로 돌아가기")
+            this.g.textCenter("${int(this.zoneOf("무대") * 100.0)}%", rx - 76.0, top, 66.0, 32.0, 12.0, false, this.t.dim)
+            this.area("무대", left, top + 32.0, mid, sh)
+            stageview.stage(this, left, top + 32.0, mid, sh)
+            if (showRight) {
+                this.g.rect(rx, top, rightW, height, 0.0, this.t.panel)
+                if (chrome.tab(this, 7, "속성", rx, top, 82.0, !chat) && chat) { this.dockOpen = false }
+                u.spot("dock:AI", rx + 82.0, top, 70.0, 32.0)
+                if (chrome.tab(this, 4, "AI", rx + 82.0, top, 70.0, chat)) {
+                    this.dock = "AI"
+                    this.dockOpen = true
+                }
+                if (!chat) {
+                    float ik = minFloat(this.zoneOf("속성"), rightW / 260.0)
+                    this.area("속성", rx, top + 32.0, rightW, height - 78.0)
+                    u.enter(ik)
+                    inspector.inspector(this, rx / ik, (top + 32.0) / ik, rightW / ik, (height - 78.0) / ik)
+                    u.leave()
+                }
+                float ah = chat ? height - 32.0 : 46.0
+                this.g.rect(rx, bottom - ah, rightW, 1.0, 0.0, this.t.line)
+                assistant.aiPanel(this, rx, bottom - ah, rightW, ah)
+            }
+            if (this.picked != wasPicked && wasPicked != "" && this.scene().find(wasPicked) != null) { this.lastScript = wasPicked }
             // 이름 칸을 다 썼으면 이름을 바꾼다
             if (u.focus.startsWith("name:") && u.submitted) { u.stopEdit() }
             if (u.doneId.startsWith("name:")) { objects.rename(this, u.doneId[5:], u.doneText) }
@@ -129,14 +187,17 @@ class Editor : Session {
                 this.canvas.selected = 0
                 if (!(next in this.also)) { this.also = [] }
             }
-            this.area("콘솔", rx, h - dock, rw, dock)
+            this.area("콘솔", left, bottom - dock, mid, dock)
             u.enter(dk)
-            dockview.bottom(this, rx / dk, (h - dock) / dk, rw / dk, dock / dk)
+            dockview.bottom(this, left / dk, (bottom - dock) / dk, mid / dk, dock / dk)
             u.leave()
-            workspace.work(this, rx, top, rw, h - top - dock)
-            topbar.topBar(this, w)
-            stageview.playBar(this, left, top + sh, mid - 1.0)
+            workspace.work(this, left, splitY, mid, bottom - splitY - dock)
+            this.g.rect(left, splitY, mid, 1.0, 0.0, this.grip == "stageHeight" ? this.t.main : this.t.line)
+            this.g.rect(left - 1.0, top, 1.0, height, 0.0, this.t.line)
+            this.g.rect(rx, top, 1.0, height, 0.0, this.grip == "center" ? this.t.main : this.t.line)
         }
+        topbar.topBar(this, w)
+        chrome.status(this, w, bottom)
         if (this.popup != "") {
             u.live = true
             popups.popups(this)

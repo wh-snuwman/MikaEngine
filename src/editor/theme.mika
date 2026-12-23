@@ -3,7 +3,7 @@
 // 설정의 배경 고르기: bg panel edit soft line
 function looks() -> dict<string:list<string>> {
     return {
-        "navy": ["#111217", "#17191f", "#13151b", "#262832", "#343641"],
+        "navy": ["#0d0f14", "#17191f", "#13151b", "#262832", "#343641"],
         "gray": ["#161618", "#1c1c1f", "#222226", "#2e2e34", "#2f2f36"],
         "black": ["#030304", "#09090b", "#0f0f12", "#1c1c21", "#212127"]
     }
@@ -11,7 +11,7 @@ function looks() -> dict<string:list<string>> {
 
 class Theme {
     function init() {
-        string this.bg = "#111217"          // 가장 깊은 바탕
+        string this.bg = "#0d0f14"          // 가장 깊은 바탕
         string this.panel = "#17191f"       // 패널
         string this.edit = "#13151b"        // 블록과 코드를 쓰는 곳
         string this.soft = "#262832"        // 칸, 마우스가 올라간 줄

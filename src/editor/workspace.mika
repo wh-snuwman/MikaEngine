@@ -1,3 +1,4 @@
+import editor.chrome
 // 블록과 코드를 쓰는 곳
 import core.store
 import editor.ai
@@ -13,16 +14,37 @@ from editor.session import Session
 function work(Session app, float x, float y, float w, float h) -> void {
     UI u = app.ui
     Obj o = app.obj()
+    Obj recent = app.scene().find(app.lastScript)
+    if (o != null && recent != null && recent.name != o.name && w > 476.0) {
+        float off = minFloat(app.g.monoWidth(ai.fileOf(o), 13.0) + 46.0, (w - 208.0) * 0.5)
+        if (u.clicked(x + off, y + 3.0, minFloat(176.0, w - off - 204.0), 28.0)) {
+            sync.readCode(app)
+            app.lastScript = o.name
+            app.picked = recent.name
+            app.also = []
+            app.canvas.selected = 0
+            recent = o
+            o = app.obj()
+        }
+    }
     app.g.rect(x, y, w, 34.0, 0.0, app.t.bg)
     if (o != null) {
         string name = ai.fileOf(o)
-        float tw = app.g.monoWidth(name, 13.0) + 28.0
+        float tw = minFloat(app.g.monoWidth(name, 13.0) + 46.0, recent != null && recent.name != o.name && w > 476.0 ? (w - 208.0) * 0.5 : maxFloat(48.0, w - 202.0))
         app.g.rect(x, y, tw, 34.0, 0.0, app.t.edit)
-        app.g.rect(x, y, tw, 2.0, 0.0, o.broken != "" ? app.t.stop : app.t.main)
-        app.g.mono(name, x + 14.0, y + 9.0, 13.0, app.t.ink)
-        if (w - tw > 300.0) { app.g.mono(app.g.monoFit("${app.folder}/scenes/${store.safe(app.scene().name)}", 12.0, w - tw - 240.0), x + tw + 12.0, y + 10.0, 12.0, app.t.faint) }
+        app.g.rect(x, y + 32.0, tw, 2.0, 0.0, o.broken != "" ? app.t.stop : app.t.main)
+        chrome.icon(app, 6, x + 16.0, y + 17.0, 16.0, 0.9)
+        app.g.mono(app.g.monoFit(name, 13.0, tw - 40.0), x + 29.0, y + 9.0, 13.0, app.t.ink)
+        if (recent != null && recent.name != o.name && w > 476.0) {
+            float otherW = minFloat(176.0, w - tw - 204.0)
+            chrome.icon(app, 6, x + tw + 16.0, y + 17.0, 15.0, 0.7)
+            app.g.mono(app.g.monoFit(ai.fileOf(recent), 13.0, otherW - 36.0), x + tw + 29.0, y + 9.0, 13.0, app.t.dim)
+            app.g.rect(x + tw + otherW, y + 6.0, 1.0, 22.0, 0.0, app.t.line)
+            u.spot("recent", x + tw, y + 3.0, otherW, 28.0)
+        }
+        u.hint(x, y, tw, 34.0, "${app.folder}/scenes/${store.safe(app.scene().name)}/${name}")
     }
-    app.view = u.segments(x + w - 198.0, y + 4.0, 190.0, 26.0, ["블록", "분할", "코드"], app.view)
+    app.view = 2 - u.segments(x + w - 198.0, y + 4.0, 190.0, 26.0, ["코드", "분할", "블록"], 2 - app.view)
     float top = y + 34.0
     float ch = h - 34.0
     app.canvas.p = app.p

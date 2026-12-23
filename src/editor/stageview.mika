@@ -1,4 +1,5 @@
-// 무대와 그 아래 실행 막대
+import editor.chrome
+// 무대와 실행 도구
 from core.model import Obj
 from core.runtime import Runner
 from core.world import Actor
@@ -7,22 +8,14 @@ import editor.player
 import editor.objects
 from editor.session import Session
 
-function PLAYBAR() -> float { return 44.0 }       // 게임 화면 아래 막대의 높이
-
-// 게임 화면 아래의 막대: 왼쪽에 실행, 오른쪽에 크게 보기
+// 상단 가운데 실행 및 확대
 function playBar(Session app, float x, float y, float w) -> void {
-    UI u = app.ui
-    app.g.rect(x, y, w, PLAYBAR(), 0.0, app.t.bg)
-    app.g.rect(x, y, w, 1.0, 0.0, app.t.line)
-    app.g.rect(x, y + PLAYBAR() - 1.0, w, 1.0, 0.0, app.t.line)
-    float by = y + 7.0
-    if (!app.running()) {
-        if (u.iconButton(x + 12.0, by, 92.0, 30.0, "play", "실행", "go")) { player.play(app, false) }
-        u.hint(x + 12.0, by, 92.0, 30.0, "${app.keyHint("run")}. ${app.keyHint("runHere")}는 지금 장면부터")
-    } else if (u.iconButton(x + 12.0, by, 92.0, 30.0, "stop", "정지", "stop")) {
-        player.stop(app)
+    bool run = app.running()
+    app.g.rect(x, y, 32.0, 32.0, 4.0, run ? app.t.stopFill : app.t.go)
+    if (chrome.tool(app, run ? 9 : 8, run ? "정지" : "실행", x, y, false)) {
+        if (run) { player.stop(app) } else { player.play(app, false) }
     }
-    if (u.iconButton(x + w - 116.0, by, 104.0, 30.0, app.big ? "shrink" : "expand", app.big ? "작게 보기" : "크게 보기", "ghost")) {
+    if (chrome.tool(app, app.big ? 11 : 10, app.big ? "작게 보기" : "크게 보기", x + w - 32.0, y, app.big)) {
         if (!app.running()) { player.play(app, false) }
         app.big = !app.big
     }
