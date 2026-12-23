@@ -13,6 +13,7 @@ import core.sources
 import core.guard
 import editor.ai
 import editor.files
+import editor.ime
 import editor.keymap
 from core.model import Project, Scene, Obj
 from core.runtime import Runner
@@ -522,6 +523,12 @@ t.same("밖의 코드", risky("import http\nimport core.store\nfrom \"../x.mika\
 t.same("감춘 코드", risky("(os).run(1)\nint a = 1 import http\nimport\nfrom project import Vars import net\n/// c\n/// import http"), "1번째 줄: os; 2번째 줄: import; 3번째 줄: import; 4번째 줄: import; 4번째 줄: net; 6번째 줄: import")
 t.same("보통 코드", risky("import MikaEngine\nfrom project import Vars\nimport \"별.mika\" as o1\nthis.file.x = 1\nint os = 3\nthis.say(\"파일 file, os from me\") // from here\n// import http"), "")
 for name in file.list("samples") else [] { t.same("예제에는 위험한 코드가 없다: " + name, "; ".join(guard.risksIn("samples/" + name)), "") }
+
+// 조합 중인 한글 읽기. 스택에 남은 값을 빈 주소 자리로 넘기면 튕긴다
+extern function snprintf(string, int, string, string, string, string, string, string, string, string) -> int
+string junk = "a" + "b"
+snprintf(ime.buffer(), 100, "%s%s%s%s%s%s%s", junk, junk, junk, junk, junk, junk, junk)
+t.ok("조합 글자를 옮긴다", ime.utf8("가나다", 2, ime.buffer()).len() == 2)
 
 print("통과 ${t.pass}, 실패 ${t.fail}")
 os.exit(t.fail == 0 ? 0 : 1)

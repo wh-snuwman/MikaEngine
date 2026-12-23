@@ -62,6 +62,68 @@ static class Pane
         finally { listener.Stop(); File.Delete(note); File.Delete(note + ".ask"); }
     }
 
+    /// PowerShell을 켤 때 돌릴 색 입히기. 사용자의 프로필이 프롬프트를 바꿔 두었으면 그것을 쓴다. 명령줄에 넣으므로 큰따옴표를 쓰지 않는다
+    static string Colours(string temp)
+    {
+        // 파일 목록의 이름에 종류마다 색을 넣는 표시 형식
+        string view = Path.Combine(temp, "files.format.ps1xml");
+        try { File.WriteAllText(view, files, new UTF8Encoding(true)); } catch (IOException) { }      // 다른 창이 쓰는 중이면 그것을 쓴다
+        return """
+            $e = [string][char]27
+            if ([string]$function:prompt -match 'executionContext.SessionState.Path.CurrentLocation') {
+                function global:prompt {
+                    $e = [string][char]27; $ok = $?; $at = [string]$executionContext.SessionState.Path.CurrentLocation; $leaf = Split-Path $at -Leaf; $up = $at.Substring(0, $at.Length - $leaf.Length)
+                    $mark = if ($ok) { '[38;2;192;132;252m' } else { '[38;2;224;85;97m' }
+                    $e + '[38;2;90;200;220mPS ' + $e + '[38;2;125;130;145m' + $up + $e + '[1;38;2;110;170;255m' + $leaf + $e + '[0m' + $e + $mark + ('>' * ($nestedPromptLevel + 1)) + $e + '[0m '
+                }
+            }
+            try {
+                $c = @{ Command = '[38;2;240;205;110m'; Parameter = '[38;2;90;200;220m'; String = '[38;2;140;200;120m'; Number = '[38;2;230;160;100m'; Variable = '[38;2;192;132;252m'; Operator = '[38;2;150;155;170m'; Keyword = '[38;2;215;120;200m'; Type = '[38;2;110;170;255m'; Member = '[38;2;110;170;255m'; Comment = '[38;2;110;115;130m'; Error = '[38;2;224;85;97m' }
+                foreach ($k in @($c.Keys)) { $c[$k] = $e + $c[$k] }
+                Set-PSReadLineOption -Colors $c -ErrorAction Stop
+            } catch { }
+            try { $host.PrivateData.ErrorBackgroundColor = $host.UI.RawUI.BackgroundColor; $host.PrivateData.WarningBackgroundColor = $host.UI.RawUI.BackgroundColor } catch { }
+            try {
+                Update-FormatData -PrependPath 'VIEW' -ErrorAction Stop
+                # 화면에 내보내는 동안만 켠다. ls > 파일 에는 색이 섞이지 않는다
+                function global:Out-Default {
+                    [CmdletBinding()] param([switch]$Transcript, [Parameter(ValueFromPipeline = $true)][psobject]$InputObject)
+                    begin { $global:MikaShows = $false; $out = { Microsoft.PowerShell.Core\Out-Default @PSBoundParameters }.GetSteppablePipeline($MyInvocation.CommandOrigin); $out.Begin($PSCmdlet) }
+                    process { $global:MikaShows = $true; try { $out.Process($_) } finally { $global:MikaShows = $false } }
+                    end { $global:MikaShows = $true; try { $out.End() } finally { $global:MikaShows = $false } }
+                }
+            } catch { }
+            Remove-Variable e, c, k -ErrorAction SilentlyContinue
+            """.Replace("VIEW", view.Replace("'", "''"));
+    }
+    const string files = """
+        <?xml version="1.0" encoding="utf-8"?>
+        <Configuration><ViewDefinitions><View><Name>children</Name>
+        <ViewSelectedBy><TypeName>System.IO.DirectoryInfo</TypeName><TypeName>System.IO.FileInfo</TypeName></ViewSelectedBy>
+        <GroupBy><PropertyName>PSParentPath</PropertyName></GroupBy>
+        <TableControl><TableHeaders>
+        <TableColumnHeader><Label>Mode</Label><Width>7</Width></TableColumnHeader>
+        <TableColumnHeader><Label>LastWriteTime</Label><Width>18</Width><Alignment>right</Alignment></TableColumnHeader>
+        <TableColumnHeader><Label>Length</Label><Width>12</Width><Alignment>right</Alignment></TableColumnHeader>
+        <TableColumnHeader><Label>Name</Label></TableColumnHeader>
+        </TableHeaders><TableRowEntries><TableRowEntry><Wrap/><TableColumnItems>
+        <TableColumnItem><PropertyName>Mode</PropertyName></TableColumnItem>
+        <TableColumnItem><ScriptBlock>$_.LastWriteTime.ToString('yyyy-MM-dd HH:mm')</ScriptBlock></TableColumnItem>
+        <TableColumnItem><ScriptBlock>if (-not $_.PSIsContainer) { $_.Length }</ScriptBlock></TableColumnItem>
+        <TableColumnItem><ScriptBlock>
+        $ink = if ($_.PSIsContainer) { '1;38;2;110;170;255' } else { switch -Regex ($_.Extension) {
+            '^\.(mika|py|cs|js|ts|cpp|c|h|ps1|sh)$' { '38;2;192;132;252'; break }
+            '^\.(exe|bat|cmd|com|msi)$' { '38;2;140;200;120'; break }
+            '^\.(png|jpe?g|bmp|gif|webp|ico|svg|wav|mp3|mp4)$' { '38;2;215;120;200'; break }
+            '^\.(json|txt|md|xml|ya?ml|toml|ini|csv)$' { '38;2;240;205;110'; break }
+            '^\.(zip|7z|rar|gz|mikaproj)$' { '38;2;224;85;97'; break }
+            default { '0' } } }
+        # 파일이나 다른 명령으로 보낼 때는 글자만 준다
+        if ($global:MikaShows) { [string][char]27 + '[' + $ink + 'm' + $_.Name + [char]27 + '[0m' } else { $_.Name }
+        </ScriptBlock></TableColumnItem>
+        </TableColumnItems></TableRowEntry></TableRowEntries></TableControl></View></ViewDefinitions></Configuration>
+        """;
+
     sealed class Room : IDisposable
     {
         readonly TcpClient client;
@@ -94,7 +156,7 @@ static class Pane
             grid.Answer = Type;
             File.Delete(ask);
             string shell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
-            child = ai ? new(console, $"\"{Environment.ProcessPath}\" \"{folder}\"", Environment.CurrentDirectory, ask) : new(console, $"\"{shell}\" -NoLogo", folder, ask);
+            child = ai ? new(console, $"\"{Environment.ProcessPath}\" \"{folder}\"", Environment.CurrentDirectory, ask) : new(console, $"\"{shell}\" -NoLogo -NoExit -Command \"{Colours(Path.GetDirectoryName(ask)!)}\"", folder, ask);
         }
         public void Dispose()
         {

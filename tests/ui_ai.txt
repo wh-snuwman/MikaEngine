@@ -7,6 +7,10 @@ until sees:PS yes
 type echo (6*7)
 key 257
 until sees:42 yes
+type ls
+key 257
+until sees:project.mika yes
+wait 20
 shot 15_terminal
 tap dock:AI
 until sees:Mika_언어 no
