@@ -1,5 +1,7 @@
 # 연산·판단 블록을 칸에 끼우고, 함수를 만들어 매개변수를 바꾼다
 wait 10
+tap 분할
+wait 4
 tap top:파일
 tap menu:새 프로젝트
 wait 10

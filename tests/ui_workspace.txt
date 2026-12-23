@@ -1,0 +1,51 @@
+# 새 작업 공간에서 선택, 최근 파일, 패널 전환과 창 크기를 확인한다.
+wait 12
+expect picked 플레이어
+shot ide_start
+tap object:몬스터
+wait 4
+expect picked 몬스터
+tap recent
+wait 4
+expect picked 플레이어
+shot ide_code
+tap dock:AI
+wait 4
+tap field:ai
+wait 3
+shot ide_ai
+tap 속성
+wait 4
+tap 계층_닫기
+wait 3
+expect tree closed
+tap 계층_열기
+wait 3
+expect tree open
+tap script:구름2
+wait 4
+expect picked 구름2
+tap recent
+wait 3
+expect picked 플레이어
+tap 하단_표시
+wait 3
+shot ide_console
+tap 하단_표시
+wait 3
+tap 속성_표시
+wait 3
+tap 속성_표시
+wait 3
+resize 1280 720
+wait 10
+shot ide_720
+tap 분할
+wait 6
+shot ide_split
+tap 블록
+wait 6
+shot ide_blocks
+tap 코드
+wait 4
+expect synced yes

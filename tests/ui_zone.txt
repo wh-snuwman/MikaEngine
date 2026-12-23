@@ -1,5 +1,7 @@
 # 스페이스+끌기, 영역마다의 확대와 축소, 계층 창 여닫기
 wait 10
+tap 분할
+wait 4
 pick 플레이어
 wait 5
 expect tree open
