@@ -13,6 +13,10 @@ import core.blocks
 import core.code
 import core.gfx
 import editor.settings
+import editor.player
+import editor.transfer
+import editor.assistant
+import editor.actions
 import editor.keymap
 
 class Script {
@@ -330,7 +334,7 @@ store.Files want = store.filesOf(e.p, e.cat)
             list<string> risky = ["quit", "build", "newProject", "saveCopy", "run", "restart", "bigView", "copy", "cut", "paste"]
             string lost = ""
             for b in e.code.map.all {
-                if (!(b.action in risky) && !e.act(b.scope, b.action)) { lost += " ${b.scope}:${b.action}" }
+                if (!(b.action in risky) && !actions.act(e, b.scope, b.action)) { lost += " ${b.scope}:${b.action}" }
                 e.popup = ""
                 e.ui.stopEdit()
                 e.code.asked = ""
@@ -381,7 +385,7 @@ store.Files want = store.filesOf(e.p, e.cat)
         } else if (op == "pick") {
             e.picked = line[5:]
         } else if (op == "play") {
-            e.play(false)
+            player.play(e, false)
         } else if (op == "big") {
             e.big = true
         } else if (op == "minimize") {
@@ -395,9 +399,9 @@ store.Files want = store.filesOf(e.p, e.cat)
         } else if (op == "embed") {
             e.embed = true
         } else if (op == "stop") {
-            e.stop()
+            player.stop(e)
         } else if (op == "ask") {
-            e.sendAsk(line[4:])
+            assistant.sendAsk(e, line[4:])
         } else if (op == "edit") {
             // 다른 프로그램이 파일을 고친 것처럼: edit 찾을글 바꿀글
             string path = "${e.folder}/scenes/${e.scene().name}/${e.obj().name}.mika"
@@ -405,11 +409,11 @@ store.Files want = store.filesOf(e.p, e.cat)
             file.write(path, old.replace(w[1], w[2])) else false
         } else if (op == "bring") {
             // 파일 고르기 창에서 고른 것처럼
-            e.bring(line[6:])
+            transfer.bring(e, line[6:])
         } else if (op == "exportto") {
-            e.exportTo(line[9:])
+            transfer.exportTo(e, line[9:])
         } else if (op == "export") {
-            e.export()
+            player.export(e)
         } else if (op == "say") {
             for t in e.history { print("[${t.who}]", t.text) }
             for l in e.problems { print("[문제]", l.text) }

@@ -1,0 +1,56 @@
+// 코드 찾기, 바꾸기, 줄 이동 창
+from editor.ui import UI
+import editor.settings
+import editor.widgets
+from editor.session import Session
+
+function codeAsks(Session app) -> void {
+    string what = app.code.asked
+    if (what == "") { return }
+    app.code.asked = ""
+    if (what == "codeBigger" || what == "codeSmaller") {
+        settings.Option o = app.set.find("size")
+        int at = 0
+        for i in (0..o.values.len() - 1) {
+            if (o.values[i] == app.set.text("size")) { at = i }
+        }
+        app.set.set("size", o.values[minInt(maxInt(at + (what == "codeBigger" ? 1 : -1), 0), o.values.len() - 1)])
+        app.apply()
+        return
+    }
+    app.fresh = what == "gotoLine" ? "" : (app.code.selected() ? app.code.selection().split("\n")[0] : app.code.needle)
+    app.fresh2 = ""
+    app.openPopup(what, app.midX + app.midW + 270.0, 96.0)
+    app.ui.startEdit("fresh", app.fresh)
+}
+function codePopup(Session app, string kind) -> void {
+    UI u = app.ui
+    float h = kind == "replace" ? 96.0 : 52.0
+    widgets.panel(app, app.popX, app.popY, 380.0, h)
+    if (app.popup == "") { return }
+    float x = app.popX + 10.0
+    float y = app.popY + 10.0
+    app.fresh = u.field("fresh", x, y, 270.0, 32.0, app.fresh, kind == "gotoLine" ? "줄 번호" : "찾을 글")
+    bool go = u.button(x + 278.0, y, 82.0, 32.0, kind == "gotoLine" ? "이동" : "찾기", "main") || u.submitted && u.focus == "fresh"
+    bool all = false
+    if (kind == "replace") {
+        app.fresh2 = u.field("fresh2", x, y + 44.0, 270.0, 32.0, app.fresh2, "바꿀 글")
+        all = u.button(x + 278.0, y + 44.0, 82.0, 32.0, "모두", "plain") || u.submitted && u.focus == "fresh2"
+    }
+    if (!go && !all) { return }
+    app.closePopup()
+    u.submitted = false
+    u.focus = "code"
+    if (kind == "gotoLine") {
+        app.code.goLine(int(app.fresh) else app.code.row + 1)
+        return
+    }
+    app.code.needle = app.fresh
+    if (all) {
+        app.say("${app.code.replaceAll(app.fresh2)}곳을 바꿨어요")
+        app.parseAt = time.now()
+        app.touched = true
+    } else if (!app.code.search(true)) {
+        app.say("찾는 글이 없어요: " + app.fresh)
+    }
+}

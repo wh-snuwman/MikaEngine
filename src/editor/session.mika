@@ -1,0 +1,297 @@
+// 편집기의 상태와, 어느 화면에서나 쓰는 작은 동작
+import graphics
+import core.gfx
+import core.sources
+import editor.ai
+from core.gfx import Gfx
+from core.blocks import Catalog
+from core.model import Project, Scene, Obj, Block
+from core.runtime import Runner
+from core.sound import Sound
+from core.expr import Names
+from editor.ui import UI, Theme
+from editor.canvas import Canvas
+from editor.codeedit import CodeEdit
+from editor.ai import Job, Turn
+import editor.titlebar
+import editor.settings
+
+extern function FindWindowExA(int, int, string, string) -> int
+extern function MoveWindow(int, int, int, int, int, int) -> int
+extern function PostMessageA(int, int, int, int) -> int
+extern function ShowWindow(int, int) -> int
+extern function SetActiveWindow(int) -> int
+
+function hex2(float v) -> string {
+    int n = minInt(maxInt(int(v * 255.0 + 0.5), 0), 255)
+    return "0123456789abcdef"[n / 16] + "0123456789abcdef"[n % 16]
+}
+// 두 색을 섞는다. k가 1이면 a
+function mixed(string a, string b, float k) -> string {
+    gfx.Color x = gfx.parseColor(a)
+    gfx.Color y = gfx.parseColor(b)
+    return "#" + hex2(x.r * k + y.r * (1.0 - k)) + hex2(x.g * k + y.g * (1.0 - k)) + hex2(x.b * k + y.b * (1.0 - k))
+}
+
+// 콘솔과 문제 목록의 한 줄. line이 있으면 누를 때 그 코드로 간다
+class Note {
+    function init(string kind, string text) {
+        string this.kind = kind         // info problem
+        string this.text = text
+        string this.scene = ""
+        string this.object = ""
+        int this.line = 0
+    }
+}
+
+class Session {
+    function init(bool quiet) {
+        Gfx this.g = Gfx(1460, 880, "Mika Engine", quiet)
+        // 게임을 무대에 끼워 넣으려면 내 창 번호가 필요하다. 잠깐 하나뿐인 제목을 붙여 찾는다
+        string tag = "MikaEditor${time.now()}"
+        graphics.setWindowTitle(tag)
+        int this.window = FindWindowExA(0, 0, "GLFW30", tag)
+        graphics.setWindowTitle("Mika Engine")
+        bool this.embed = !quiet
+        UI this.ui = UI(this.g)
+        if (!quiet) { this.ui.ime.window = this.window }
+        Theme this.t = this.ui.t
+        titlebar.paint(this.window, this.t.bg, this.t.dim, this.t.line)
+        Catalog this.cat = Catalog()
+        Sound this.sound = Sound(!quiet)
+        Canvas this.canvas = Canvas(this.ui, this.cat)
+        CodeEdit this.code = CodeEdit(this.ui)
+        Names this.names = Names()
+        string this.backend = ""
+
+        string this.folder = ""
+        Project this.p = Project("새 게임")
+        int this.sceneAt = 0
+        string this.picked = ""
+        list<string> this.also = []     // 여럿을 골랐을 때 모두 (picked 포함)
+        list<string> this.folded = []   // 접은 그룹
+        string this.groupName = ""      // 메뉴를 연 그룹
+        string this.rowHeld = ""        // 목록에서 누르고 있는 줄
+        bool this.rowDrag = false
+        bool this.rowPlain = false
+        float this.rowX = 0.0
+        float this.rowY = 0.0
+        dict<string:string> this.disk = {}  // 파일에 있는 내용. 바깥에서 바뀌었는지 비교한다
+        string this.snap = ""           // 마지막으로 되돌리기 목록에 올린 상태
+        list<string> this.undos = []
+        list<string> this.redos = []
+        bool this.touched = false
+        float this.saveAt = 0.0
+        float this.lookAt = 0.0
+        string this.status = ""
+        float this.statusEnd = 0.0
+
+        int this.view = 1               // 0 블록, 1 분할, 2 코드
+        string this.codeOf = ""         // 코드 편집기에 떠 있는 오브젝트
+        bool this.codeStale = true
+        float this.parseAt = 0.0        // 코드를 블록으로 바꿀 시각
+        list<int> this.blockIds = []    // 코드의 줄과 블록을 잇는 표
+        list<int> this.blockFrom = []
+        list<int> this.blockTo = []
+        list<string> this.blockOps = []
+        int this.shownBlock = 0
+
+        Runner this.world = null        // 바로 실행 중인 게임
+        Runner this.preview = null      // 멈춰 있을 때 보여 주는 장면
+        bool this.stale = true
+        bool this.big = false
+        float this.last = time.now()
+        list<Note> this.console = []
+        list<Note> this.problems = []
+        bool this.checkStale = true
+        int this.logSeen = 0
+        // 컴파일해서 실행
+        string this.buildDone = ""      // 진행 중인 컴파일의 완료 파일
+        string this.buildFor = ""       // warm play export
+        string this.buildKey = ""
+        string this.buildExe = ""
+        float this.buildStart = 0.0
+        string this.readyKey = ""       // 이 내용으로 만들어 둔 exe
+        string this.readyExe = ""
+        string this.failedKey = ""
+        int this.exeTurn = 0
+        float this.warmAt = 0.0
+        string this.runDone = ""        // 실행 중인 게임 프로그램
+        int this.runParent = 0
+        int this.runTurn = 0           // 실행할 때마다 바뀌는 파일 번호
+        int this.runLog = 0
+        int this.runPrint = 0
+        string this.runRect = ""
+        // 무대 위치
+        float this.sx = 0.0
+        float this.sy = 0.0
+        float this.sw = 1.0
+        float this.sh = 1.0
+        string this.dragKind = ""       // move size
+        float this.dragX = 0.0
+        float this.dragY = 0.0
+
+        string this.popup = ""
+        float this.popX = 0.0
+        float this.popY = 0.0
+        bool this.popNew = false
+        Block this.editBlock = null
+        int this.editParam = 0
+        list<int> this.editPath = []    // 값 블록 안의 자리
+        string this.editMode = "expr"
+        string this.editKind = ""
+        Block this.fnDef = null         // 고치는 함수. 없으면 새로 만든다
+        string this.fnName = ""
+        list<string> this.fnTypes = []
+        list<string> this.fnNames = []
+        list<int> this.fnFrom = []      // 원래 몇 번째 매개변수였나. 새것은 -1
+        int this.fnRet = 0              // 결과값: 없음 숫자 글 참/거짓
+        list<string> this.fnVars = []   // 지역변수 이름, 처음 값, 원래 자리
+        list<string> this.fnInits = []
+        list<int> this.fnKeep = []
+        string this.fresh = ""
+        bool this.wasAll = false
+        int this.wasCaret = 0
+
+        Job this.job = null
+        list<Turn> this.history = []
+        string this.ask = ""
+        string this.dock = "콘솔"       // 콘솔 문제 AI
+        bool this.dockOpen = true
+        float this.dockHigh = 176.0
+        float this.split = 0.5
+        dict<string:gfx.Rect> this.areas = {}   // 영역의 이름과 자리. Ctrl++, Ctrl+-는 마우스가 있는 영역만 키운다
+        float this.panX = 0.0           // 키운 무대를 옮긴 만큼
+        float this.panY = 0.0
+        bool this.panning = false
+        float this.panFromX = 0.0
+        float this.panFromY = 0.0
+        float this.center = 0.0         // 무대와 속성의 폭. 0이면 창 크기에 맞춘다
+        float this.midX = 236.0
+        float this.midW = 438.0
+        string this.grip = ""           // 끌고 있는 경계: split dock center
+        list<string> this.held = []     // 자동 시험이 누르고 있는 키
+        bool this.quit = false
+
+        settings.Settings this.set = settings.Settings("settings.json")
+        string this.setTab = "일반"
+        string this.keyWait = ""        // 새 단축키를 기다리는 동작
+        bool this.unsaved = false       // 자동 저장을 껐을 때 아직 저장하지 않은 것이 있다
+        float this.boxW = 0.0           // 지금 뜬 큰 창의 크기
+        float this.boxH = 0.0
+        string this.chooseDone = ""     // 파일 고르기 창이 끝나면 생기는 파일
+        string this.chooseFor = ""
+        int this.addTab = 1             // 오브젝트 창: 0 기본 제공, 1 가져오기, 2 새로 만들기
+        sources.Shelf this.srcs = sources.Shelf("")
+        int this.sure = 0               // 한 번 더 눌러야 지우는 소스
+        string this.fresh2 = ""
+        int this.problemAt = -1
+        list<Obj> this.objClip = []
+        Block this.blockClip = null
+        list<string> this.shelf = []
+        list<string> this.shelfCats = []
+        string this.shelfCat = "전체"
+        this.view = int(this.set.text("view")) else 1
+        this.apply()
+    }
+    // 자동 시험용: 창을 최소화하거나 되돌린다(다른 창의 입력은 뺏지 않는다)
+    function resize(int w, int h) -> void { MoveWindow(this.window, 40, 40, w, h, 1) }
+    // 시험용: 화면 앞으로 나오지 않고 이 프로그램 안에서만 활성 창이 된다
+    function activate() -> void { SetActiveWindow(this.window) }
+    function childKey(int key, int scan) -> void { PostMessageA(this.childWindow(), 256, key, scan * 65536 + 1) }
+    function minimize(bool on) -> void { ShowWindow(this.window, on ? 7 : 4) }
+    function say(string text) -> void {
+        this.status = text
+        this.statusEnd = time.now() + 5.0
+    }
+    function print_(string kind, string text) -> void {
+        this.console.push(Note(kind, text))
+        if (this.console.len() > 500) { this.console.pop(0) }
+        this.ui.scrolls["dock"] = 1000000.0
+    }
+    function scene() -> Scene {
+        this.sceneAt = minInt(maxInt(this.sceneAt, 0), this.p.scenes.len() - 1)
+        return this.p.scenes[this.sceneAt]
+    }
+    function obj() -> Obj { return this.scene().find(this.picked) }
+    function changed() -> void {
+        this.touched = true
+        this.stale = true
+        this.codeStale = true
+        this.checkStale = true
+    }
+    function running() -> bool { return this.world != null || this.runDone != "" || this.buildFor == "play" }
+    function pickFirst() -> void {
+        this.picked = ""
+        for o in this.scene().objects {
+            if (o.scripts.len() > 0 || this.picked == "") { this.picked = o.name }
+        }
+    }
+    function childWindow() -> int { return this.runParent == 0 ? 0 : FindWindowExA(this.runParent, 0, "GLFW30", "MikaPlay${this.runParent}") }
+    // 바뀐 설정을 곧바로 화면과 도구에 옮긴다
+    function apply() -> void {
+        settings.Settings s = this.set
+        dict<string:list<string>> looks = {
+            "navy": ["#0d0f14", "#13161d", "#171b23", "#222734", "#232936"],
+            "gray": ["#161618", "#1c1c1f", "#222226", "#2e2e34", "#2f2f36"],
+            "black": ["#030304", "#09090b", "#0f0f12", "#1c1c21", "#212127"]
+        }
+        list<string> look = looks[s.text("theme")]
+        this.t.bg = look[0]
+        this.t.panel = look[1]
+        this.t.edit = look[2]
+        this.t.soft = look[3]
+        this.t.line = look[4]
+        this.t.main = s.text("accent")
+        this.t.pick = mixed(this.t.main, this.t.panel, 0.36)
+        titlebar.paint(this.window, this.t.bg, this.t.dim, this.t.line)
+        this.g.zoom = s.num("zoom") / 100.0
+        this.ui.tips = s.on("tips")
+        this.canvas.chain = s.on("chain")
+        this.canvas.near = s.num("near")
+        this.canvas.grid = s.num("grid")
+        this.code.helps = s.on("suggest")
+        if (this.code.size != s.num("size")) { this.code.resize(s.num("size")) }
+        this.sound.mute = !s.on("sound")
+        this.backend = ai.backend(s.text("aiBy"))
+        this.ui.watchKeys = []
+        for k in s.keys { this.ui.watchKeys.push(int(s.text("key." + k.id).split("+")[-1]) else 0) }
+    }
+    // 이번 프레임에 그 단축키를 눌렀나
+    function hit(string id) -> bool {
+        list<string> parts = this.set.text("key." + id).split("+")
+        string with_ = parts.len() > 1 ? parts[0] : ""
+        return this.ui.ctrl == ("C" in with_) && this.ui.shift == ("S" in with_) && this.ui.key(int(parts[-1]) else 0)
+    }
+    function keyHint(string id) -> string { return settings.keyLabel(this.set.text("key." + id)) }
+    function openPopup(string kind, float x, float y) -> void {
+        x *= this.ui.k
+        y *= this.ui.k
+        this.popup = kind
+        this.popX = x
+        this.popY = y
+        this.popNew = true
+        this.ui.scrolls["popup"] = 0.0
+    }
+    function closePopup() -> void {
+        this.popup = ""
+        this.ui.stopEdit()
+        this.changed()
+    }
+    // 고른 오브젝트들. 하나만 골랐으면 그것뿐이다
+    function chosen() -> list<string> {
+        list<string> out = []
+        if (!(this.picked in this.also)) { this.also = [] }
+        for n in this.also {
+            if (this.scene().find(n) != null) { out.push(n) }
+        }
+        if (out.len() == 0 && this.picked != "") { out.push(this.picked) }
+        return out
+    }
+    function zoneOf(string name) -> float {
+        float k = this.set.num("zone." + name) / 100.0
+        return k <= 0.0 ? 1.0 : k
+    }
+    function area(string name, float x, float y, float w, float h) -> void { this.areas[name] = gfx.Rect(x, y, w, h) }
+    function treeOpen() -> bool { return this.set.text("tree") != "off" }
+}

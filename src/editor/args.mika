@@ -1,0 +1,104 @@
+// 블록의 값 칸 읽고 쓰기
+import core.blocks
+import core.model
+import core.expr
+from core.model import Block
+import editor.reporter
+from editor.canvas import Hole
+from core.expr import Expr
+import editor.widgets
+from editor.session import Session
+
+function typedKind(Session app, string kind) -> bool { return kind in ["num", "any", "cond", "test", "text", "list", "dict", "args", "name", "params", "word", "comment", "mika", "type", "ret", "sig"] }
+function localsIn(Session app, list<Block> bs, list<string> out) -> void {
+    for b in bs {
+        if (b.op in ["local", "for_range", "for_each"] && b.args.len() > 0 && !(b.args[0] in out)) { out.push(b.args[0]) }
+        if (b.op == "def" && b.args.len() > 1) {
+            for n in model.readParams(b.args[1]).names { out.push(n) }
+        }
+        localsIn(app, b.body, out)
+        localsIn(app, b.other, out)
+    }
+}
+// 이 블록이 든 스크립트의 지역 변수
+function localNames(Session app) -> list<string> {
+    list<string> out = []
+    for h in app.obj().scripts {
+        if (app.canvas.locateIn([h], app.editBlock.id) != null) { localsIn(app, [h], out) }
+    }
+    return out
+}
+// 블록 칸에서 고를 수 있는 값들
+function choices(Session app, string kind) -> list<string> {
+    list<string> out = []
+    if (kind == "key") { return blocks.keyNames() }
+    if (kind == "sound") { return blocks.soundNames() }
+    if (kind == "shape") { return widgets.plainShapes()[0:3] }
+    if (kind == "physics") { return blocks.physicsNames() }
+    if (kind == "prop") { return blocks.propNames() }
+    if (kind == "tweenprop") { return blocks.tweenProps() }
+    if (kind == "ease") { return blocks.easeNames() }
+    if (kind == "flip") { return ["left", "right"] }
+    if (kind == "mulop") { return ["*=", "/="] }
+    if (kind == "setop") { return ["=", "+=", "-=", "*=", "/="] }
+    if (kind == "onoff") { return ["true", "false"] }
+    if (kind == "image" || kind == "source") { return app.srcs.names() }
+    if (kind == "func") {
+        for b in app.obj().scripts {
+            if (b.op == "def") { out.push(b.args[0]) }
+        }
+        return out
+    }
+    if (kind == "var") {
+        for n in localNames(app) { out.push(n) }
+        for n in app.obj().fieldNames { out.push("this." + n) }
+        for n in app.p.varNames { out.push(n) }
+        return out
+    }
+    if (kind == "scene") {
+        for s in app.p.scenes { out.push(s.name) }
+        return out
+    }
+    if (kind == "msg") {
+        for s in app.p.scenes {
+            for o in s.objects { model.collectMessages(o.scripts, out) }
+        }
+        return out
+    }
+    if (kind == "self") { out.push("self") }
+    if (kind == "near") { out.push("edge") }
+    if (kind == "near" || kind == "target") { out.push("mouse") }
+    list<string> tags = []
+    for o in app.scene().objects {
+        out.push(o.name)
+        for t in o.tag.split() {
+            if (!(t in tags)) { tags.push(t) }
+        }
+    }
+    for t in tags { out.push("#" + t) }
+    return out
+}
+function argId(Session app) -> string {
+    string id = "arg:${app.editBlock.id}:${app.editParam}"
+    for i in app.editPath { id += ".${i}" }
+    return id
+}
+function argValue(Session app) -> string {
+    string raw = app.editBlock.args[app.editParam]
+    if (app.editPath.len() == 0 && app.editMode != "args") { return raw }
+    Expr whole = reporter.read(raw, app.editMode, app.names)
+    Expr e = whole == null ? null : reporter.at(whole, app.editPath)
+    return e == null ? "" : expr.short(e, localNames(app))
+}
+function setArg(Session app, string value) -> void {
+    if (app.editPath.len() == 0 && app.editMode != "args") {
+        app.editBlock.args[app.editParam] = value
+    } else {
+        var got = expr.parse(value, app.names)
+        if (got is error) { return }
+        Expr e = got
+        app.canvas.obj = app.obj()
+        app.canvas.fill(Hole(app.editBlock, app.editParam, app.editMode, app.editPath, "any", 0.0, 0.0, 0.0, 0.0), e)
+    }
+    app.changed()
+}

@@ -1,0 +1,64 @@
+// 아래의 콘솔, 문제, AI 탭
+from editor.ui import UI
+import editor.player
+import editor.assistant
+from editor.session import Session, Note
+
+// 아래: 콘솔, 문제, AI
+function bottom(Session app, float x, float y, float w, float h) -> void {
+    UI u = app.ui
+    if (app.dockOpen && u.pressed && u.over(x, y - 3.0, w, 5.0)) {
+        app.grip = "dock"
+        u.pressed = false
+    }
+    if (app.grip == "dock") { app.dockHigh = maxFloat(minFloat((app.g.height() - u.my) * u.k, app.g.height() * u.k - 260.0), 90.0) }
+    app.g.rect(x, y, w, h, 0.0, app.t.bg)
+    app.g.rect(x, y, w, 1.0, 0.0, app.grip == "dock" ? app.t.main : app.t.line)
+    list<string> names = ["콘솔", "문제", "AI"]
+    float tx = x + 6.0
+    for name in names {
+        string label = name == "문제" && app.problems.len() > 0 ? "문제 ${app.problems.len()}" : name
+        bool on = app.dockOpen && app.dock == name
+        float tw = app.g.textWidth(label, 13.0, false) + 24.0
+        bool hot = u.over(tx, y + 1.0, tw, 30.0)
+        u.spot("dock:" + name, tx, y + 1.0, tw, 30.0)
+        app.g.textCenter(label, tx, y + 1.0, tw, 30.0, 13.0, false, name == "문제" && app.problems.len() > 0 ? app.t.stop : (on || hot ? app.t.ink : app.t.dim))
+        if (on) { app.g.rect(tx + 10.0, y + 28.0, tw - 20.0, 2.0, 0.0, app.t.main) }
+        if (hot && u.pressed) {
+            app.dockOpen = !(on)
+            app.dock = name
+            u.scrolls["dock"] = 1000000.0
+        }
+        tx += tw
+    }
+    if (app.dockOpen && app.dock == "콘솔" && app.console.len() > 0 && u.button(x + w - 70.0, y + 3.0, 62.0, 25.0, "지우기", "ghost")) { app.console = [] }
+    if (app.dockOpen && app.dock == "문제" && app.problems.len() > 0 && app.job == null && u.button(x + w - 100.0, y + 3.0, 92.0, 25.0, "AI로 고치기", "ghost")) { assistant.sendAsk(app, "지금 있는 문제를 고쳐 줘") }
+    if (!app.dockOpen) { return }
+    float top = y + 32.0
+    float vh = h - 34.0
+    if (app.dock == "AI") {
+        assistant.aiPanel(app, x, top, w, vh)
+        return
+    }
+    list<Note> lines = app.dock == "문제" ? app.problems : app.console
+    if (lines.len() == 0) {
+        app.g.text(app.dock == "문제" ? "문제 없음" : "실행하면 출력이 여기에 나옵니다. 블록 '콘솔 출력', 코드 this.log(\"...\")", x + 18.0, top + 4.0, 13.0, app.t.faint)
+        return
+    }
+    float content = float(lines.len()) * 21.0 + 8.0
+    float at = u.scroll("dock", x, top, w, vh, content)
+    app.g.clip(x, top, w, vh)
+    int first = maxInt(int(at / 21.0), 0)
+    for i in (first..minInt(first + int(vh / 21.0) + 1, lines.len() - 1)) {
+        Note n = lines[i]
+        float ly = top + 2.0 + float(i) * 21.0 - at
+        bool hot = n.object != "" && u.over(x, ly, w, 21.0)
+        if (hot) { app.g.rect(x + 8.0, ly, w - 20.0, 21.0, 3.0, app.t.soft) }
+        app.g.rect(x + 18.0, ly + 5.0, 3.0, 11.0, 1.0, n.kind == "problem" ? app.t.stop : app.t.faint)
+        app.g.mono(app.g.monoFit(n.text.replace("\n", "  "), 13.0, w - 50.0), x + 30.0, ly + 2.0, 13.0, n.kind == "problem" ? "#ffb3b9" : app.t.ink)
+        if (i == 0) { u.spot("note", x + 30.0, ly, 60.0, 20.0) }
+        if (hot && u.pressed) { player.goTo(app, n) }
+    }
+    app.g.unclip()
+    u.scrollBar("dock", x + w - 8.0, top, vh, at, content)
+}

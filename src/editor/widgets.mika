@@ -1,0 +1,129 @@
+// 창과 메뉴의 틀, 제목 줄
+import graphics
+import core.model
+import core.sources
+from core.gfx import Color
+from core.model import Obj
+from editor.ui import UI
+from editor.session import Session
+
+function plainShapes() -> list<string> { return ["rect", "circle", "triangle", "text"] }
+
+// 가운데에 뜨는 큰 창. 왼쪽 위에 제목, 오른쪽 위에 닫기
+function dialog(Session app, string title, float w, float h) -> bool {
+    w = minFloat(w, app.g.width() - 24.0)
+    h = minFloat(h, app.g.height() - 24.0)
+    app.g.rectAlpha(0.0, 0.0, app.g.width(), app.g.height(), 0.0, "#000000", 0.45)
+    panel(app, floor((app.g.width() - w) / 2.0), floor((app.g.height() - h) / 2.0), w, h)
+    app.g.bold(title, app.popX + 18.0, app.popY + 14.0, 15.0, app.t.ink)
+    app.g.rect(app.popX, app.popY + 45.0, w, 1.0, 0.0, app.t.line)
+    if (app.ui.button(app.popX + w - 40.0, app.popY + 9.0, 28.0, 28.0, "×", "ghost")) { app.closePopup() }
+    app.boxW = w
+    app.boxH = h
+    return app.popup != ""
+}
+function thumb(Session app, Obj o, float x, float y, float size) -> void {
+    if (o.shape == "text") {
+        app.g.textCenter("T", x, y, size, size, 14.0, true, app.t.dim)
+        return
+    }
+    for a in app.preview.group(o.name) {
+        float k = size / maxFloat(maxFloat(a.w, a.h), 1.0)
+        app.preview.drawActor(app.g, a, x + size / 2.0 - a.x * k, y + size / 2.0 + a.y * k, k, false)
+        return
+    }
+}
+function heading(Session app, string text, float x, float y, float w, string tip) -> bool {
+    app.g.text(text, x + 12.0, y + 7.0, 12.0, app.t.faint)
+    return plus(app, tip, x + w - 32.0, y + 2.0)
+}
+function plus(Session app, string tip, float x, float y) -> bool {
+    bool hit = app.ui.over(x, y, 24.0, 24.0)
+    app.ui.spot(tip, x, y, 24.0, 24.0)
+    if (hit) {
+        app.g.rect(x, y, 24.0, 24.0, 3.0, app.t.soft)
+        app.ui.tip = tip
+    }
+    Color c = app.g.color(hit ? app.t.ink : app.t.dim)
+    app.g.shapeAt(0, x + 12.0, y + 12.0, 11.0, 1.5, 0.0, c, 1.0, 0.0, c, 0.0)
+    app.g.shapeAt(0, x + 12.0, y + 12.0, 1.5, 11.0, 0.0, c, 1.0, 0.0, c, 0.0)
+    return hit && app.ui.pressed
+}
+// 여닫는 단추의 화살표. 왼쪽을 보면 닫기, 오른쪽을 보면 열기
+function sideButton(Session app, float x, float y, bool open) -> bool {
+    UI u = app.ui
+    bool hot = u.over(x, y, 24.0, 24.0)
+    string tip = open ? "계층 닫기" : "계층 열기"
+    u.spot(tip, x, y, 24.0, 24.0)
+    if (hot) {
+        app.g.rect(x, y, 24.0, 24.0, 3.0, app.t.soft)
+        u.tip = "${tip} (${app.keyHint("side")})"
+    }
+    Color c = app.g.color(hot ? app.t.ink : app.t.dim)
+    app.g.shapeAt(2, x + 12.0, y + 12.0, 9.0, 6.0, open ? 90.0 : -90.0, c, 1.0, 0.0, c, 0.0)
+    return hot && u.pressed
+}
+function numberField(Session app, string id, string label, float x, float y, float w, float value) -> float {
+    app.g.text(label, x, y + 5.0, 12.0, app.t.dim)
+    string now = "${model.numValue(value)}"
+    string text = app.ui.field("${id}:${app.picked}", x + 40.0, y, w - 40.0, 26.0, now, "")
+    if (text == now) {
+        return value
+    }
+    float v = float(text) else value
+    if (v != value) { app.changed() }
+    return v
+}
+function panel(Session app, float x, float y, float w, float h) -> void {
+    app.popX = maxFloat(minFloat(x, app.g.width() - w - 8.0), 8.0)
+    app.popY = maxFloat(minFloat(y, app.g.height() - h - 8.0), 8.0)
+    app.g.shadow(app.popX, app.popY, w, h, 0.6)
+    app.g.frame(app.popX, app.popY, w, h, 12.0, app.t.panel, "#353c4c", 1.0)
+    if (app.ui.pressed && !app.popNew && !app.ui.over(app.popX, app.popY, w, h)) {
+        app.closePopup()
+    }
+    // 팝업을 연 그 누름이 팝업 안의 단추까지 누르지 않게 한다
+    if (app.popNew) {
+        app.popNew = false
+        app.ui.pressed = false
+    }
+}
+// 이름 목록에서 하나 고르기. 고르면 번호, 아니면 -1. "-"는 구분선, "!"로 시작하면 고를 수 없고, 탭 뒤는 오른쪽에 흐리게 적는다
+function menu(Session app, list<string> labels, string current, float w) -> int {
+    float content = 10.0
+    for l in labels { content += l == "-" ? 9.0 : 28.0 }
+    float h = minFloat(content, minFloat(460.0, app.g.height() - 16.0))
+    panel(app, app.popX, app.popY, w, h)
+    int got = -1
+    float at = app.ui.scroll("popup", app.popX, app.popY, w, h, content)
+    app.g.clip(app.popX, app.popY + 4.0, w, h - 8.0)
+    float y = app.popY + 5.0 - at
+    for i in (0..labels.len() - 1) {
+        if (labels[i] == "-") {
+            app.g.rect(app.popX + 10.0, y + 4.0, w - 20.0, 1.0, 0.0, app.t.line)
+            y += 9.0
+            continue
+        }
+        bool off = labels[i].startsWith("!")
+        list<string> parts = (off ? labels[i][1:] : labels[i]).split("\t")
+        bool hot = !off && app.ui.over(app.popX + 5.0, y, w - 10.0, 27.0)
+        app.ui.spot("menu:" + parts[0], app.popX + 5.0, y, w - 10.0, 27.0)
+        if (hot || labels[i] == current) { app.g.rect(app.popX + 5.0, y, w - 10.0, 27.0, 7.0, hot ? app.t.soft : app.t.pick) }
+        float side = parts.len() > 1 ? app.g.textWidth(parts[1], 12.0, false) : 0.0
+        app.g.text(app.g.fit(parts[0], 13.0, false, w - 30.0 - side), app.popX + 15.0, y + 5.0, 13.0, off ? app.t.faint : app.t.ink)
+        if (parts.len() > 1) { app.g.text(parts[1], app.popX + w - 16.0 - side, y + 6.0, 12.0, app.t.faint) }
+        if (hot && app.ui.pressed) { got = i }
+        y += 28.0
+    }
+    app.g.unclip()
+    app.ui.scrollBar("popup", app.popX + w - 7.0, app.popY, h, at, content)
+    return got
+}
+function sourceThumb(Session app, sources.Source s, float cx, float cy, float most) -> void {
+    int handle = app.g.image(app.srcs.path(s))
+    if (handle < 0) { return }
+    float iw = float(graphics.imageWidth(handle))
+    float ih = float(graphics.imageHeight(handle))
+    float k = minFloat(most / maxFloat(maxFloat(iw, ih), 1.0), 1.0)
+    app.g.imageAt(handle, cx, cy, iw * k, ih * k, 0.0, 1.0, false)
+}

@@ -1,0 +1,139 @@
+// 고른 오브젝트의 코드와 블록을 잇는다
+import core.model
+import core.code
+from core.model import Scene, Obj, Block
+from editor.codeedit import Hint
+from editor.session import Session
+
+function types(Session app) -> dict<string:string> { return model.varTypes(app.p, app.names) }
+// 코드 편집기의 글을 오브젝트에 반영한다
+function readCode(Session app) -> void {
+    if (app.parseAt == 0.0) { return }
+    app.parseAt = 0.0
+    Scene s = app.scene()
+    Obj o = s.find(app.codeOf)
+    if (o == null) { return }
+    string text = app.code.text()
+    if (text == code.objCode(app.p, o, app.cat)) { return }
+    code.Read r = code.readObj(text, types(app), app.cat)
+    if (r.problem == "" && r.o.name != o.name && s.find(r.o.name) != null) {
+        r.problem = "같은 이름의 오브젝트가 이미 있어요: ${r.o.name}"
+        r.line = 1
+    }
+    app.touched = true
+    app.stale = true
+    app.checkStale = true
+    if (r.problem != "") {
+        o.source = text
+        o.broken = r.problem
+        o.brokenLine = r.line
+        linkBlocks(app, o)
+        return
+    }
+    for i in (0..s.objects.len() - 1) {
+        if (s.objects[i].name == o.name) { s.objects[i] = r.o }
+    }
+    r.o.file = o.file
+    r.o.seat(o)
+    if (app.picked == o.name) { app.picked = r.o.name }
+    app.codeOf = r.o.name
+    linkBlocks(app, r.o)
+    caretToBlock(app)
+}
+// 블록에서 바뀐 내용을 코드 편집기에 보인다
+function writeCode(Session app) -> void {
+    Obj o = app.obj()
+    if (o == null) {
+        app.codeOf = ""
+        return
+    }
+    if (!app.codeStale && app.codeOf == o.name || app.parseAt > 0.0) { return }
+    app.codeStale = false
+    string text = code.objCode(app.p, o, app.cat)
+    if (app.codeOf != o.name) { app.code.top() }
+    if (text != app.code.text()) { app.code.setText(text) }
+    app.codeOf = o.name
+    linkBlocks(app, o)
+    app.shownBlock = -1
+    makeHints(app, o)
+}
+function linkBlocks(Session app, Obj o) -> void {
+    app.code.errorLine = o.broken == "" ? 0 : o.brokenLine
+    app.code.errorText = o.broken
+    app.blockIds = []
+    app.blockFrom = []
+    app.blockTo = []
+    app.blockOps = []
+    if (o.broken != "") { return }
+    code.Read r = code.readObj(app.code.text(), types(app), app.cat)
+    if (r.problem != "") { return }
+    list<Block> mine = []
+    list<Block> theirs = []
+    code.arrange(o)
+    code.flat(o.scripts, mine)
+    code.flat(r.o.scripts, theirs)
+    if (mine.len() != theirs.len()) { return }
+    for i in (0..mine.len() - 1) {
+        if (mine[i].op == "loose") { continue }
+        app.blockIds.push(mine[i].id)
+        app.blockOps.push(mine[i].op)
+        app.blockFrom.push(theirs[i].line)
+        app.blockTo.push(theirs[i].endLine)
+    }
+}
+function caretToBlock(Session app) -> void {
+    // 커서가 있는 줄을 담은 가장 안쪽 블록
+    int line = app.code.row + 1
+    int best = 0
+    int size = 1000000
+    for i in (0..app.blockIds.len() - 1) {
+        int n = app.blockTo[i] - app.blockFrom[i]
+        if (app.blockFrom[i] <= line && line <= app.blockTo[i] && n <= size) {
+            best = app.blockIds[i]
+            size = n
+        }
+    }
+    if (best != app.canvas.selected) {
+        app.canvas.selected = best
+        app.canvas.follow = best != 0
+    }
+    markBlock(app, false)
+}
+function markBlock(Session app, bool scroll) -> void {
+    app.shownBlock = app.canvas.selected
+    app.code.markFrom = 0
+    for i in (0..app.blockIds.len() - 1) {
+        if (app.blockIds[i] == app.canvas.selected) {
+            app.code.markFrom = app.blockFrom[i]
+            app.code.markTo = app.blockTo[i]
+            app.code.markColor = app.cat.color(app.blockOps[i])
+            if (scroll) {
+                float y = float(app.blockFrom[i] - 1) * app.code.high
+                if (y < app.code.y || y > app.code.y + 300.0) { app.code.y = maxFloat(y - 100.0, 0.0) }
+            }
+        }
+    }
+}
+function makeHints(Session app, Obj o) -> void {
+    list<Hint> out = []
+    code.Writer w = code.Writer(app.p, o, app.cat)
+    for n in app.p.varNames { out.push(Hint("vars.", n, n, "")) }
+    for n in o.fieldNames { out.push(Hint("this.", n, n, "")) }
+    for d in o.scripts {
+        if (d.op == "def") { out.push(Hint("this.", d.args[0], d.args[0] + "(" + (d.args[1] == "" ? ")" : ""), d.args[1])) }
+    }
+    for s in app.cat.all {
+        if (s.method == "") { continue }
+        string args = w.args(model.newBlock(s), s)
+        string text = "${s.method}(${args})"
+        if (s.hat) { text = "${s.method}(${args == "" ? "" : args + ", "}function() -> void {\n    \n})" }
+        out.push(Hint("this.", s.method, text, s.help))
+    }
+    for n in ["vars.", "angle", "onGround", "visible", "physics = \"body\"", "touching(\"", "key(\"", "pressed(\"", "distance(\"", "angleTo(\"", "count(\"", "other(\"", "random(", "loadData(\"", "mouseX()", "mouseY()", "mouseDown()", "time()", "text(", "number(", "round(", "floor(", "sqrt(", "clamp(", "lerp(", "sign(", "sees(\"", "cooldown(\"", "chance(", "approach(", "angleDiff(", "rayHit(", "pad(", "loadText(\"", "stateName()", "stateTime()", "animFrame()", "received()", "rightDown()", "onScreen()", "onWall()"] {
+        out.push(Hint("this.", n.split("(")[0].split(" ")[0], n, ""))
+    }
+    for n in ["function", "return", "continue", "break", "string", "float", "this.", "super", "true", "false", "null", "list<float>"] { out.push(Hint("", n, n, "")) }
+    out.push(Hint("", "while", "while (true) {\n    \n}", "계속 반복. 안에서 this.tick()을 부른다"))
+    out.push(Hint("", "for", "for i in (1..10) {\n    \n}", "개수만큼 반복"))
+    app.code.hints = out
+}

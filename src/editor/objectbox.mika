@@ -1,0 +1,144 @@
+// 오브젝트 추가 창
+import graphics
+import core.sources
+import editor.files
+from editor.ui import UI
+import editor.objects
+import editor.assets
+import editor.transfer
+import editor.widgets
+from editor.session import Session
+
+// library 폴더의 그림(png jpg bmp)과 오브젝트(.mika). 하위 폴더 이름이 분류가 된다
+function readLibrary(Session app) -> void {
+    app.shelf = []
+    app.shelfCats = ["전체"]
+    list<string> dirs = [""]
+    list<string> top = file.list("library") else []
+    top.sort()
+    for n in top {
+        if (file.isDir("library/" + n)) {
+            dirs.push(n + "/")
+            app.shelfCats.push(n)
+        }
+    }
+    for d in dirs {
+        list<string> names = file.list("library/" + d) else []
+        names.sort()
+        for n in names {
+            // 오브젝트 파일과 이름이 같은 그림은 그 오브젝트의 미리 보기다
+            if (files.isImage(n.lower()) && files.stem(n) + ".mika" in names) { continue }
+            if (files.isImage(n.lower()) || n.endsWith(".mika")) { app.shelf.push(d + n) }
+        }
+    }
+}
+function openObjects(Session app) -> void {
+    readLibrary(app)
+    app.openPopup("objects", 0.0, 0.0)
+    app.ui.scrolls["objects.grid"] = 0.0
+}
+function objectsPopup(Session app) -> void {
+    UI u = app.ui
+    if (!widgets.dialog(app, "오브젝트 추가", 700.0, 500.0)) { return }
+    float x = app.popX + 18.0
+    float y = app.popY + 58.0
+    float w = app.boxW - 36.0
+    list<string> tabs = ["오브젝트", "가져오기", "새로 만들기"]
+    int at = u.segments(x, y, 330.0, 30.0, tabs, app.addTab)
+    if (at != app.addTab) {
+        app.addTab = at
+        u.scrolls["objects.grid"] = 0.0
+    }
+    y += 44.0
+    float h = app.popY + app.boxH - 14.0 - y
+    if (at == 0) {
+        if (app.shelf.len() == 0) {
+            app.g.textCenter("기본 오브젝트는 준비 중입니다", x, y + h / 2.0 - 40.0, w, 24.0, 15.0, true, app.t.ink)
+            app.g.textCenter("library 폴더에 그림이나 오브젝트 파일을 넣으면 여기에 나옵니다", x, y + h / 2.0 - 12.0, w, 24.0, 13.0, false, app.t.dim)
+            return
+        }
+        float cx = x
+        for c in app.shelfCats {
+            float cw = app.g.textWidth(c, 13.0, false) + 22.0
+            if (u.button(cx, y, cw, 26.0, c, c == app.shelfCat ? "pick" : "ghost")) { app.shelfCat = c }
+            cx += cw + 4.0
+        }
+        list<string> shown = []
+        for n in app.shelf {
+            if (app.shelfCat == "전체" || n.startsWith(app.shelfCat + "/")) { shown.push(n) }
+        }
+        string got = pictures(app, shown, "library/", x, y + 34.0, w, h - 34.0)
+        if (got != "") {
+            app.closePopup()
+            transfer.bring(app, "library/" + got)
+        }
+    } else if (at == 1) {
+        app.g.frame(x, y, w, 120.0, 6.0, app.t.edit, app.t.line, 1.0)
+        app.g.textCenter("그림(PNG, JPG, BMP)이나 다른 프로젝트의 오브젝트 파일(.mika)", x, y + 18.0, w, 22.0, 13.0, false, app.t.ink)
+        app.g.textCenter("창으로 끌어다 놓아도 됩니다", x, y + 40.0, w, 20.0, 12.0, false, app.t.dim)
+        if (u.button(x + w / 2.0 - 65.0, y + 72.0, 130.0, 32.0, "파일 고르기...", "main")) {
+            app.closePopup()
+            assets.choose_(app, "import", "오브젝트 가져오기", "그림과 오브젝트|*.png;*.jpg;*.jpeg;*.bmp;*.mika", "many")
+            return
+        }
+        list<string> mine = []
+        for s in app.srcs.all { mine.push(s.file) }
+        app.g.text(mine.len() == 0 ? "소스 저장소가 비어 있습니다" : "소스 저장소의 그림", x, y + 134.0, 12.0, app.t.dim)
+        string got = pictures(app, mine, app.folder + "/sources/", x, y + 156.0, w, h - 156.0)
+        sources.Source src = got == "" ? null : app.srcs.find(got)
+        if (src != null) {
+            app.closePopup()
+            assets.imageObject(app, src)
+        }
+    } else {
+        list<string> names = ["빈 오브젝트", "글상자"]
+        list<string> helps = ["네모에서 시작해 크기, 색, 그림을 정한다", "점수판이나 설명처럼 글을 보여 준다"]
+        for i in (0..1) {
+            float by = y + float(i) * 74.0
+            bool hot = u.over(x, by, w, 64.0)
+            app.g.frame(x, by, w, 64.0, 5.0, hot ? app.t.soft : app.t.edit, hot ? app.t.main : app.t.line, 1.0)
+            if (i == 0) { app.g.rect(x + 20.0, by + 19.0, 26.0, 26.0, 3.0, "#4dabf7") } else { app.g.textCenter("T", x + 14.0, by + 16.0, 38.0, 32.0, 26.0, true, app.t.ink) }
+            app.g.bold(names[i], x + 68.0, by + 13.0, 14.0, app.t.ink)
+            app.g.text(helps[i], x + 68.0, by + 35.0, 12.0, app.t.dim)
+            u.spot(names[i], x, by, w, 64.0)
+            if (hot && u.pressed) {
+                app.closePopup()
+                objects.addObject(app, i == 0 ? "오브젝트" : "글상자", i == 0 ? "rect" : "text")
+                return
+            }
+        }
+    }
+}
+// 그림 격자. 누른 것의 이름
+function pictures(Session app, list<string> names, string dir, float x, float y, float w, float h) -> string {
+    int across = maxInt(int(w / 104.0), 1)
+    float cell = floor(w / float(across))
+    float content = float((names.len() + across - 1) / across) * 112.0
+    float at = app.ui.scroll("objects.grid", x, y, w, h, content)
+    string got = ""
+    app.g.clip(x, y, w, h)
+    for i in (0..names.len() - 1) {
+        float cx = x + float(i % across) * cell
+        float cy = y + float(i / across) * 112.0 - at
+        if (cy > y + h || cy < y - 112.0) { continue }
+        bool hot = app.ui.over(cx, cy, cell - 6.0, 106.0)
+        app.ui.spot("item:" + names[i], cx, cy, cell - 6.0, 106.0)
+        app.g.frame(cx, cy, cell - 6.0, 106.0, 5.0, hot ? app.t.soft : app.t.edit, hot ? app.t.main : app.t.edit, 1.0)
+        string base = names[i].split("/")[-1]
+        string shown = files.isImage(names[i].lower()) ? names[i] : files.stem(names[i]) + ".png"
+        int handle = app.g.image(dir + shown)
+        if (handle >= 0) {
+            float iw = float(graphics.imageWidth(handle))
+            float ih = float(graphics.imageHeight(handle))
+            float k = minFloat(minFloat((cell - 26.0) / maxFloat(iw, 1.0), 66.0 / maxFloat(ih, 1.0)), 1.0)
+            app.g.imageAt(handle, cx + cell / 2.0 - 3.0, cy + 41.0, iw * k, ih * k, 0.0, 1.0, false)
+        } else {
+            app.g.textCenter("{ }", cx, cy + 20.0, cell - 6.0, 40.0, 18.0, true, app.t.faint)
+        }
+        app.g.textCenter(app.g.fit(files.stem(base), 12.0, false, cell - 18.0), cx, cy + 82.0, cell - 6.0, 18.0, 12.0, false, app.t.ink)
+        if (hot && app.ui.pressed) { got = names[i] }
+    }
+    app.g.unclip()
+    app.ui.scrollBar("objects.grid", x + w - 5.0, y, h, at, content)
+    return got
+}

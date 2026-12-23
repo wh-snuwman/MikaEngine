@@ -1,0 +1,58 @@
+// 맨 위 메뉴 줄
+import editor.files
+from editor.ui import UI
+import editor.player
+import editor.objectbox
+import editor.sourcebox
+from editor.session import Session
+
+// DOCS가 열 주소. 문서를 만들면 여기에 적는다
+function docsUrl(Session app) -> string { return "" }
+function openDocs(Session app) -> void {
+    if (docsUrl(app) == "") {
+        app.say("문서는 준비 중이에요")
+    } else {
+        files.shell("start \"\" \"${docsUrl(app)}\"")
+    }
+}
+function topBar(Session app, float w) -> void {
+    UI u = app.ui
+    app.g.rect(0.0, 0.0, w, 48.0, 0.0, app.t.bg)
+    app.g.rect(0.0, 47.0, w, 1.0, 0.0, app.t.line)
+    app.g.imageAt(app.g.image("src/assets/logo.png"), 23.0, 24.0, 22.0, 22.0, 0.0, 1.0, false)
+    float x = 42.0
+    list<string> names = ["파일", "편집", "오브젝트", "소스", "설정", "DOCS"]
+    list<string> kinds = ["file", "edit", "objects", "sources", "settings", "docs"]
+    for i in (0..names.len() - 1) {
+        float mw = app.g.textWidth(names[i], 13.0, false) + 20.0
+        bool open = app.popup == kinds[i]
+        bool hot = u.over(x, 8.0, mw, 32.0)
+        if (hot || open) { app.g.rect(x, 8.0, mw, 32.0, 8.0, app.t.soft) }
+        app.g.textCenter(names[i], x, 8.0, mw, 32.0, 13.0, false, hot || open ? app.t.ink : app.t.dim)
+        u.spot("top:" + names[i], x, 8.0, mw, 32.0)
+        if (hot && u.pressed) {
+            u.stopEdit()
+            if (kinds[i] == "docs") {
+                openDocs(app)
+            } else if (kinds[i] == "sources") {
+                sourcebox.openSources(app)
+            } else if (kinds[i] == "objects") {
+                if (!app.running()) { objectbox.openObjects(app) }
+            } else {
+                app.keyWait = ""
+                app.openPopup(kinds[i], x, 46.0)
+            }
+        }
+        x += mw + 2.0
+    }
+    string state = app.saveAt > 0.0 || app.touched ? "저장하는 중" : (app.unsaved ? "저장 안 됨" : "저장됨")
+    bool news = app.status != "" && time.now() < app.statusEnd
+    float sx = maxFloat(app.midX + app.midW + 14.0, x + 14.0)
+    app.g.text(app.g.fit(news ? app.status : "${app.p.name}  ·  ${state}", 13.0, false, w - sx - 130.0), sx, 15.0, 13.0, news ? app.t.ink : app.t.faint)
+    if (app.buildFor == "export") {
+        u.button(w - 118.0, 8.0, 108.0, 32.0, "빌드 ${int(time.now() - app.buildStart)}초", "off")
+    } else if (u.button(w - 118.0, 8.0, 108.0, 32.0, "exe 빌드", "plain")) {
+        player.export(app)
+    }
+    u.hint(w - 118.0, 8.0, 108.0, 32.0, "Mika로 컴파일해 혼자 실행되는 게임을 만든다 (${app.keyHint("build")})")
+}

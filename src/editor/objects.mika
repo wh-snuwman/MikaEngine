@@ -1,0 +1,320 @@
+// 오브젝트와 장면 다루기: 추가, 복제, 이름, 그룹, 순서, 정렬
+import core.model
+from core.model import Scene, Obj
+import editor.outline
+import editor.sync
+from editor.session import Session
+
+function addObject(Session app, string name, string shape) -> Obj {
+    Scene s = app.scene()
+    Obj o = Obj(model.freeName(s, name), shape)
+    if (shape == "text") {
+        o.text = "글자"
+        o.color = "#ffffff"
+        o.h = 32.0
+    }
+    s.objects.push(o)
+    app.picked = o.name
+    app.also = []
+    app.changed()
+    return o
+}
+function duplicateObject(Session app) -> void {
+    Scene s = app.scene()
+    list<string> made = []
+    for n in app.chosen() {
+        Obj o = s.find(n)
+        if (o.broken != "") { continue }
+        Obj c = model.copyObj(o)
+        c.name = model.freeName(s, o.name)
+        c.file = ""
+        c.x += 30.0
+        c.y -= 30.0
+        s.objects.push(c)
+        made.push(c.name)
+    }
+    if (made.len() == 0) { return }
+    model.tidyGroups(s)
+    app.picked = made[-1]
+    app.also = made
+    app.changed()
+}
+function deleteObject(Session app) -> void {
+    Scene s = app.scene()
+    list<string> names = app.chosen()
+    if (names.len() == 0) { return }
+    s.objects = s.objects.filter(function(Obj o) -> bool { return !(o.name in names) })
+    app.picked = s.objects.len() > 0 ? s.objects[-1].name : ""
+    app.also = []
+    app.changed()
+    app.say("${names.len() > 1 ? "${names.len()}개" : names[0]}을(를) 지웠어요. ${app.keyHint("undo")}로 되돌릴 수 있어요")
+}
+function rename(Session app, string old, string name) -> void {
+    Scene s = app.scene()
+    Obj o = s.find(old)
+    string clean = name.trim().replace("\"", "").replace("\\", "")
+    if (o == null || clean == "" || clean == old || o.broken != "") { return }
+    if (s.find(clean) != null || clean in ["edge", "mouse", "self"]) {
+        app.say("쓸 수 없는 이름이에요: " + clean)
+        return
+    }
+    for other in s.objects {
+        model.renameIn(other.scripts, app.cat, old, clean)
+        if (old in other.text) { other.text = model.renameText("text", other.text, old, clean, false, app.names) }
+    }
+    o.name = clean
+    o.file = ""
+    if (app.picked == old) { app.picked = clean }
+    if (old in app.also) { app.also = [] }
+    app.changed()
+}
+function deletePicked(Session app) -> void {
+    Obj o = app.obj()
+    if (app.canvas.selected == 0) {
+        deleteObject(app)
+    } else if (o != null && o.broken == "") {
+        app.canvas.remove(app.canvas.selected)
+        app.canvas.selected = 0
+    }
+}
+// 고른 것을 모두 옮긴다. 잠근 것은 그대로 둔다
+function nudge(Session app, float dx, float dy) -> void {
+    for n in app.chosen() {
+        Obj o = app.scene().find(n)
+        if (o.locked || o.broken != "") { continue }
+        o.x += dx
+        o.y += dy
+    }
+    app.changed()
+}
+// 목록이나 무대에서 오브젝트를 눌렀을 때. Ctrl 하나씩 더하기, Shift 사이 모두
+function choose(Session app, string name) -> void {
+    list<string> now = app.chosen()
+    if (app.ui.ctrl) {
+        if (!(name in now)) {
+            now.push(name)
+            app.picked = name
+        } else if (now.len() > 1) {
+            now.remove(name)
+            if (app.picked == name) { app.picked = now[-1] }
+        }
+        app.also = now
+    } else if (app.ui.shift && app.picked != "") {
+        app.also = []
+        bool inside = false
+        for r in outline.rows(app.scene(), app.folded) {
+            if (r.o == null) { continue }
+            bool edge = r.o.name == name || r.o.name == app.picked
+            if (inside || edge) { app.also.push(r.o.name) }
+            if (edge) { inside = !inside && name != app.picked }
+        }
+    } else if (!(name in now)) {
+        app.picked = name
+        app.also = []
+    } else {
+        app.picked = name
+    }
+}
+function seatOf(Session app, list<string> names, string what) -> bool {
+    for n in names {
+        Obj o = app.scene().find(n)
+        if (what == "active" && !o.active || what == "hidden" && !o.hidden || what == "locked" && !o.locked) { return false }
+    }
+    return true
+}
+function setSeat(Session app, list<string> names, string what, bool on) -> void {
+    for n in names {
+        Obj o = app.scene().find(n)
+        if (what == "active") { o.active = on }
+        if (what == "hidden") { o.hidden = on }
+        if (what == "locked") { o.locked = on }
+    }
+    app.changed()
+}
+function makeGroup(Session app) -> void {
+    list<string> names = app.chosen()
+    if (names.len() == 0) { return }
+    Scene s = app.scene()
+    string name = outline.freeGroup(s)
+    string before = ""
+    for o in outline.front(s) {
+        if (o.name in names) {
+            before = o.name
+            break
+        }
+    }
+    // 다른 그룹의 가운데에 새 그룹이 생기지 않게, 그 그룹 앞으로 뺀다
+    string old = s.find(before).group
+    if (old != "") { before = outline.members(s, old)[0] }
+    outline.move(s, names, before, name, false)
+    app.changed()
+    askGroup(app, name)
+}
+function askGroup(Session app, string name) -> void {
+    app.groupName = name
+    app.fresh = name
+    app.openPopup("regroup", app.ui.mx, app.ui.my)
+    app.ui.startEdit("fresh", name)
+}
+function renameGroup(Session app, string old, string raw) -> void {
+    string name = model.groupLabel(raw)
+    if (name == "" || name == old) { return }
+    if (name in model.groupNames(app.scene())) {
+        app.say("같은 이름의 그룹이 있어요: " + name)
+        return
+    }
+    for o in app.scene().objects {
+        if (o.group == old) { o.group = name }
+    }
+    if (old in app.folded) {
+        app.folded.remove(old)
+        app.folded.push(name)
+    }
+    app.changed()
+}
+function ungroup(Session app, list<string> names) -> void {
+    Scene s = app.scene()
+    for n in names {
+        Obj o = s.find(n)
+        // 그룹 가운데에서 꺼내면 그룹 뒤로 나온다
+        if (o.group != "") { outline.move(s, [n], outline.after(s, o.group), "", false) }
+    }
+    app.changed()
+}
+function dissolve(Session app, string group) -> void {
+    for o in app.scene().objects {
+        if (o.group == group) { o.group = "" }
+    }
+    app.changed()
+}
+// 새 변수 이름. 한글로 쓰면 영문 이름으로 바꾼다
+function freeName(Session app, string raw) -> string {
+    if (raw.trim() == "") { return "" }
+    string name = model.ident(raw.trim())
+    if (app.names.reserved(name)) { name += "Value" }
+    if (name != raw.trim()) { app.say("코드에서 쓸 수 있게 ${name}(으)로 만들었어요") }
+    return name
+}
+function renameScene(Session app, string raw) -> void {
+    string old = app.scene().name
+    string name = raw.trim().replace("\"", "")
+    if (name == "" || app.p.scene(name) != null) { return }
+    app.scene().name = name
+    for s in app.p.scenes {
+        for o in s.objects {
+            model.eachArg(o.scripts, app.cat, function(string kind, string v) -> string { return kind == "scene" && v == old ? name : v })
+        }
+    }
+}
+function showScene(Session app, int i) -> void {
+    if (i < 0 || i >= app.p.scenes.len() || i == app.sceneAt) { return }
+    sync.readCode(app)
+    app.sceneAt = i
+    app.stale = true
+    app.also = []
+    app.pickFirst()
+    app.canvas.selected = 0
+}
+function addScene(Session app) -> void {
+    int k = app.p.scenes.len() + 1
+    while (app.p.scene("장면${k}") != null) { k += 1 }
+    app.p.scenes.push(Scene("장면${k}"))
+    app.sceneAt = app.p.scenes.len() - 1
+    app.picked = ""
+    app.changed()
+}
+// 목록에서 위아래로. 0이면 맨 위, 2면 맨 아래
+function stepObject(Session app, int by) -> void {
+    list<Obj> all = outline.front(app.scene())
+    if (all.len() == 0) { return }
+    int at = 0
+    for i in (0..all.len() - 1) {
+        if (all[i].name == app.picked) { at = i }
+    }
+    sync.readCode(app)
+    app.picked = all[(at + by + all.len()) % all.len()].name
+    app.also = []
+    app.canvas.selected = 0
+}
+// 고른 것 가운데 고칠 수 있는 것
+function movable(Session app) -> list<Obj> {
+    list<Obj> out = []
+    for n in app.chosen() {
+        Obj o = app.scene().find(n)
+        if (o != null && !o.locked && o.broken == "") { out.push(o) }
+    }
+    return out
+}
+// 그리는 순서. 뒤에 있을수록 앞에 보인다
+function restack(Session app, string what) -> void {
+    Scene s = app.scene()
+    list<string> names = app.chosen()
+    if (names.len() == 0) { return }
+    list<Obj> moved = []
+    list<Obj> rest = []
+    int low = -1
+    for i in (0..s.objects.len() - 1) {
+        Obj o = s.objects[i]
+        if (o.name in names) {
+            if (low < 0) { low = rest.len() }
+            moved.push(o)
+        } else {
+            rest.push(o)
+        }
+    }
+    if (moved.len() == 0) { return }
+    int at = what == "toFront" ? rest.len() : (what == "toBack" ? 0 : minInt(maxInt(low + (what == "forward" ? 1 : -1), 0), rest.len()))
+    for i in (0..moved.len() - 1) { rest.insert(at + i, moved[i]) }
+    s.objects = rest
+    model.tidyGroups(s)
+    app.changed()
+}
+// 여럿이면 고른 것들의 둘레에, 하나면 화면에 맞춘다
+function align(Session app, string what) -> void {
+    list<Obj> list_ = movable(app)
+    if (list_.len() == 0) { return }
+    float left = 0.0 - float(app.p.width) / 2.0
+    float right = float(app.p.width) / 2.0
+    float bottom = 0.0 - float(app.p.height) / 2.0
+    float top = float(app.p.height) / 2.0
+    if (list_.len() > 1) {
+        left = list_[0].x - list_[0].w / 2.0
+        right = list_[0].x + list_[0].w / 2.0
+        bottom = list_[0].y - list_[0].h / 2.0
+        top = list_[0].y + list_[0].h / 2.0
+        for o in list_ {
+            left = minFloat(left, o.x - o.w / 2.0)
+            right = maxFloat(right, o.x + o.w / 2.0)
+            bottom = minFloat(bottom, o.y - o.h / 2.0)
+            top = maxFloat(top, o.y + o.h / 2.0)
+        }
+    }
+    if (what == "spreadH" || what == "spreadV") {
+        bool h = what == "spreadH"
+        if (list_.len() < 3) { return }
+        for i in (1..list_.len() - 1) {
+            Obj one = list_[i]
+            int j = i - 1
+            while (j >= 0 && (h ? list_[j].x > one.x : list_[j].y > one.y)) {
+                list_[j + 1] = list_[j]
+                j -= 1
+            }
+            list_[j + 1] = one
+        }
+        float from_ = h ? list_[0].x : list_[0].y
+        float gap = ((h ? list_[-1].x : list_[-1].y) - from_) / float(list_.len() - 1)
+        for i in (0..list_.len() - 1) {
+            if (h) { list_[i].x = floor(from_ + gap * float(i) + 0.5) } else { list_[i].y = floor(from_ + gap * float(i) + 0.5) }
+        }
+    } else {
+        for o in list_ {
+            if (what == "alignLeft") { o.x = left + o.w / 2.0 }
+            if (what == "alignRight") { o.x = right - o.w / 2.0 }
+            if (what == "alignTop") { o.y = top - o.h / 2.0 }
+            if (what == "alignBottom") { o.y = bottom + o.h / 2.0 }
+            if (what == "alignCenter") { o.x = floor((left + right) / 2.0 + 0.5) }
+            if (what == "alignMiddle") { o.y = floor((top + bottom) / 2.0 + 0.5) }
+        }
+    }
+    app.changed()
+}

@@ -1,0 +1,303 @@
+// 함수 만들기 창
+import core.model
+import core.expr
+import core.code
+from core.model import Obj, Block
+from editor.ui import UI
+import editor.reporter
+from core.expr import Expr
+import editor.args
+import editor.widgets
+from editor.session import Session
+
+function openFunc(Session app, Block d) -> void {
+    if (app.obj() == null || app.obj().broken != "") { return }
+    app.fnDef = d
+    app.fnName = d == null ? "myFunction" : d.args[0]
+    app.fnTypes = []
+    app.fnNames = []
+    app.fnFrom = []
+    if (d != null) {
+        model.ParamList ps = model.readParams(d.args[1])
+        for i in (0..ps.names.len() - 1) {
+            app.fnTypes.push(ps.types[i])
+            app.fnNames.push(ps.names[i])
+            app.fnFrom.push(i)
+        }
+    }
+    app.fnRet = 0
+    app.fnVars = []
+    app.fnInits = []
+    app.fnKeep = []
+    if (d != null) {
+        list<string> rets = ["", "float", "string", "bool"]
+        for i in (0..3) {
+            if (d.args.len() > 2 && rets[i] == d.args[2]) { app.fnRet = i }
+        }
+        // 함수 맨 앞의 지역 변수 블록이 창에서 다루는 지역변수다
+        int i = 0
+        while (i < d.body.len() && d.body[i].op == "local") {
+            app.fnVars.push(d.body[i].args[0])
+            app.fnInits.push(d.body[i].args[1])
+            app.fnKeep.push(i)
+            i += 1
+        }
+    }
+    app.openPopup("func", 0.0, 0.0)
+    app.ui.startEdit("fn.name", app.fnName)
+}
+function funcPopup(Session app) -> void {
+    UI u = app.ui
+    float tall = 278.0 + float(app.fnNames.len() + app.fnVars.len()) * 40.0
+    if (!widgets.dialog(app, app.fnDef == null ? "함수 만들기" : "함수 편집", 560.0, tall)) { return }
+    float x = app.popX + 18.0
+    float y = app.popY + 58.0
+    float w = app.boxW - 36.0
+    app.g.text("함수 이름", x, y + 7.0, 13.0, app.t.dim)
+    app.fnName = u.field("fn.name", x + 90.0, y, w - 90.0, 30.0, app.fnName, "이름")
+    y += 44.0
+    app.g.text("결과값", x, y + 7.0, 13.0, app.t.dim)
+    app.fnRet = u.segments(x + 90.0, y, w - 90.0, 30.0, ["결과 없음", "숫자 값", "글 값", "참/거짓 값"], app.fnRet)
+    y += 44.0
+    int gone = -1
+    list<string> kinds = ["num", "str", "bool"]
+    for i in (0..app.fnNames.len() - 1) {
+        int on = 0
+        for k in (0..2) {
+            if (kinds[k] == app.fnTypes[i]) { on = k }
+        }
+        int now = u.segments(x, y, 210.0, 30.0, ["숫자", "글", "참/거짓"], on)
+        app.fnTypes[i] = kinds[now]
+        app.fnNames[i] = u.field("fn.p${i}", x + 220.0, y, w - 260.0, 30.0, app.fnNames[i], "매개변수 이름")
+        u.spot("fn.drop:${i}", x + w - 30.0, y, 30.0, 30.0)
+        if (u.button(x + w - 30.0, y, 30.0, 30.0, "×", "ghost")) { gone = i }
+        y += 40.0
+    }
+    if (gone >= 0) {
+        u.stopEdit()
+        u.doneId = ""
+        app.fnTypes.pop(gone)
+        app.fnNames.pop(gone)
+        app.fnFrom.pop(gone)
+        return
+    }
+    list<string> adds = ["+ 숫자", "+ 글", "+ 참/거짓"]
+    list<string> bases = ["value", "word", "flag"]
+    for k in (0..2) {
+        u.spot("fn.add:${kinds[k]}", x + float(k) * 100.0, y + 8.0, 92.0, 32.0)
+        if (u.button(x + float(k) * 100.0, y + 8.0, 92.0, 32.0, adds[k], "plain") && app.fnNames.len() < 8) {
+            u.stopEdit()
+            app.fnTypes.push(kinds[k])
+            app.fnNames.push("${bases[k]}${app.fnNames.len() + 1}")
+            app.fnFrom.push(-1)
+        }
+    }
+    y += 48.0
+    int lost = -1
+    for i in (0..app.fnVars.len() - 1) {
+        app.g.text("지역변수", x, y + 7.0, 13.0, app.t.dim)
+        app.fnVars[i] = u.field("fn.l${i}", x + 90.0, y, 180.0, 30.0, app.fnVars[i], "이름")
+        app.g.text("=", x + 280.0, y + 7.0, 13.0, app.t.dim)
+        app.fnInits[i] = u.field("fn.v${i}", x + 300.0, y, w - 340.0, 30.0, app.fnInits[i], "처음 값")
+        u.spot("fn.lose:${i}", x + w - 30.0, y, 30.0, 30.0)
+        if (u.button(x + w - 30.0, y, 30.0, 30.0, "×", "ghost")) { lost = i }
+        y += 40.0
+    }
+    if (lost >= 0) {
+        u.stopEdit()
+        u.doneId = ""
+        app.fnVars.pop(lost)
+        app.fnInits.pop(lost)
+        app.fnKeep.pop(lost)
+        return
+    }
+    u.spot("fn.local", x, y + 4.0, 130.0, 32.0)
+    if (u.button(x, y + 4.0, 130.0, 32.0, "+ 지역변수", "plain") && app.fnVars.len() < 8) {
+        u.stopEdit()
+        app.fnVars.push("local${app.fnVars.len() + 1}")
+        app.fnInits.push("0")
+        app.fnKeep.push(-1)
+    }
+    u.spot("fn.ok", x + w - 100.0, y + 4.0, 100.0, 32.0)
+    if (u.button(x + w - 100.0, y + 4.0, 100.0, 32.0, "확인", "main") || u.submitted && u.focus == "fn.name") {
+        u.stopEdit()
+        u.submitted = false
+        app.closePopup()
+        applyFunc(app)
+    }
+}
+// 코드에 쓸 수 있고 겹치지 않는 이름
+function goodName(Session app, string raw, string base, list<string> taken) -> string {
+    string name = raw.trim() == "" ? base : model.ident(raw.trim())
+    if (app.names.reserved(name)) { name += "Value" }
+    string free = name
+    int n = 1
+    while (free in taken) {
+        n += 1
+        free = "${name}${n}"
+    }
+    if (free != raw.trim()) { app.say("코드에서 쓸 수 있게 ${free}(으)로 만들었어요") }
+    return free
+}
+function applyFunc(Session app) -> void {
+    Obj o = app.obj()
+    if (o == null || o.broken != "") { return }
+    list<Block> all = []
+    code.flat(o.scripts, all)
+    list<string> others = []
+    for b in all {
+        if (b.op == "def" && (app.fnDef == null || b.id != app.fnDef.id)) { others.push(b.args[0]) }
+    }
+    string name = goodName(app, app.fnName, "myFunction", others)
+    list<string> params = []
+    list<string> words = []
+    dict<string:string> kinds = {"num": "float", "str": "string", "bool": "bool"}
+    for i in (0..app.fnNames.len() - 1) {
+        string p = goodName(app, app.fnNames[i], "value", words)
+        words.push(p)
+        params.push("${kinds[app.fnTypes[i]]} ${p}")
+    }
+    app.canvas.obj = o
+    app.canvas.p = app.p
+    app.canvas.scene = app.scene()
+    list<string> vars = []
+    list<string> inits = []
+    list<string> taken = words[0:]
+    for i in (0..app.fnVars.len() - 1) {
+        string v = goodName(app, app.fnVars[i], "local", taken)
+        taken.push(v)
+        vars.push(v)
+        var got = expr.parse(app.fnInits[i], app.names)
+        inits.push(got is error ? "0" : app.fnInits[i])
+    }
+    list<string> rets = ["", "float", "string", "bool"]
+    string ret = rets[app.fnRet]
+    Block d = app.fnDef
+    if (d == null) {
+        d = Block("def")
+        d.args = [name, ", ".join(params), ret]
+        for i in (0..vars.len() - 1) {
+            Block l = Block("local")
+            l.args = [vars[i], inits[i]]
+            d.body.push(l)
+        }
+        if (ret != "") {
+            Block g = Block("give")
+            g.args = [model.retDefault(ret)]
+            d.body.push(g)
+        }
+        app.canvas.addTop([d], -1)
+    } else {
+        string old = d.args[0]
+        string before = d.args[2]
+        model.ParamList was = model.readParams(d.args[1])
+        // 부르는 곳부터 새 이름과 값 순서에 맞춘다
+        list<Expr> fill = []
+        for i in (0..words.len() - 1) {
+            var e = expr.parse(app.fnTypes[i] == "bool" ? "false" : (app.fnTypes[i] == "str" ? "\"\"" : "0"), app.names)
+            if (!(e is error)) { fill.push(e) }
+        }
+        model.remapCalls(o.scripts, app.cat, old, name, app.fnFrom, fill)
+        for b in all {
+            if (b.op != "call" || b.args.len() < 2 || b.args[0] != old) { continue }
+            Expr given = reporter.read(b.args[1], "args", app.names)
+            list<string> next = []
+            for i in (0..words.len() - 1) {
+                int from_ = app.fnFrom[i]
+                if (given != null && from_ >= 0 && from_ < given.kids.len()) {
+                    next.push(expr.short(given.kids[from_], args.localNames(app)))
+                } else {
+                    next.push(expr.short(fill[i], []))
+                }
+            }
+            b.args = [name, ", ".join(next)]
+        }
+        // 지역변수 블록을 창에 적은 대로 맞춘다
+        int head = 0
+        while (head < d.body.len() && d.body[head].op == "local") { head += 1 }
+        list<Block> front = []
+        list<string> from_names = []
+        list<string> to_names = []
+        for i in (0..vars.len() - 1) {
+            Block l = null
+            if (app.fnKeep[i] >= 0) {
+                l = d.body[app.fnKeep[i]]
+                from_names.push(l.args[0])
+                to_names.push(vars[i])
+                l.args[1] = inits[i]
+            } else {
+                l = Block("local")
+                l.args = ["newLocal${i}", inits[i]]
+                from_names.push(l.args[0])
+                to_names.push(vars[i])
+            }
+            front.push(l)
+        }
+        for i in (0..words.len() - 1) {
+            if (app.fnFrom[i] >= 0) {
+                from_names.push(was.names[app.fnFrom[i]])
+                to_names.push(words[i])
+            }
+        }
+        list<Block> body = front
+        for i in (head..d.body.len() - 1) { body.push(d.body[i]) }
+        d.body = body
+        // 서로 이름을 맞바꿔도 섞이지 않게 두 번에 걸쳐 바꾼다
+        for i in (0..from_names.len() - 1) { model.renameLocal(d.body, app.cat, from_names[i], "tmpName${i}") }
+        for i in (0..to_names.len() - 1) { model.renameLocal(d.body, app.cat, "tmpName${i}", to_names[i]) }
+        for i in (0..vars.len() - 1) { d.body[i].args[0] = vars[i] }
+        d.args = [name, ", ".join(params), ret]
+        if (ret == "") {
+            list<Block> inner = []
+            code.flat(d.body, inner)
+            for b in inner {
+                if (b.op == "give") {
+                    b.op = "stop_script"
+                    b.args = []
+                }
+            }
+        } else if (d.body.len() == 0 || d.body[-1].op != "give") {
+            Block g = Block("give")
+            g.args = [model.retDefault(ret)]
+            d.body.push(g)
+        } else if (before != ret && d.body[-1].args[0] == model.retDefault(before)) {
+            d.body[-1].args[0] = model.retDefault(ret)
+        }
+    }
+    app.canvas.selected = d.id
+    app.canvas.follow = true
+    app.changed()
+}
+function chips(Session app, list<string> items, float y, string kind, string id) -> float {
+    float cx = app.popX + 14.0
+    float cy = y
+    string got = ""
+    for item in items {
+        float w = app.g.monoWidth(item, 12.0) + 14.0
+        if (cx + w > app.popX + 426.0) {
+            cx = app.popX + 14.0
+            cy += 28.0
+        }
+        bool hot = app.ui.over(cx, cy, w, 24.0)
+        app.g.rect(cx, cy, w, 24.0, 3.0, app.t.soft)
+        if (hot) { app.g.rectAlpha(cx, cy, w, 24.0, 3.0, "#ffffff", 0.08) }
+        app.g.mono(item, cx + 7.0, cy + 5.0, 12.0, app.t.ink)
+        app.ui.spot("chip:" + item.trim(), cx, cy, w, 24.0)
+        if (hot && app.ui.pressed) { got = item }
+        cx += w + 5.0
+    }
+    if (got != "") {
+        string old = args.argValue(app)
+        string put = got
+        bool operator = got.startsWith(" ")
+        bool whole = (app.wasAll || old == "0") && !operator
+        if (kind == "text") { put = "$" + "{" + got + "}"; whole = false }
+        int at = app.wasAll ? old.len() : minInt(app.wasCaret, old.len())
+        string next = whole ? put : old[0:at] + put + old[at:]
+        app.ui.startEdit(id, next)
+        app.ui.all = false
+        app.ui.caret = whole ? next.len() : at + put.len()
+        args.setArg(app, next)
+    }
+    return cy + 32.0
+}

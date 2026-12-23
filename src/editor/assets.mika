@@ -1,0 +1,115 @@
+// 소스 등록과 그림 오브젝트
+import graphics
+import core.model
+import core.code
+import core.sources
+import editor.files
+from core.model import Obj, Block
+import editor.objects
+from editor.session import Session
+
+// 윈도우 파일 고르기 창을 띄운다. 엔진은 멈추지 않고, 고르면 pollChoose가 이어받는다
+function choose_(Session app, string purpose, string title, string filter, string name) -> void {
+    if (app.chooseDone != "" || app.ui.fake) { return }
+    app.chooseFor = purpose
+    file.write(files.work() + "/dialog.txt", "${title}\n${filter}\n${name}\n") else false
+    app.chooseDone = files.start("dialog", files.tool(purpose == "export" ? "save" : "open", "dialog"))
+}
+function imageObject(Session app, sources.Source src) -> void {
+    int handle = app.g.image(app.srcs.path(src))
+    Obj o = objects.addObject(app, src.name, "image")
+    o.image = src.name
+    loadFirst(app, o, src.name)
+    float iw = float(graphics.imageWidth(handle))
+    float ih = float(graphics.imageHeight(handle))
+    float k = iw > 0.0 && ih > 0.0 ? minFloat(minFloat(160.0 / iw, 160.0 / ih), 1.0) : 1.0
+    o.w = handle < 0 ? 80.0 : maxFloat(floor(iw * k), 1.0)
+    o.h = handle < 0 ? 80.0 : maxFloat(floor(ih * k), 1.0)
+}
+// 그 소스를 아직 로드하지 않는 오브젝트에 로드 블록을 넣는다
+function needs(Session app, Obj o, string name) -> void {
+    list<Block> all = []
+    code.flat(o.scripts, all)
+    for b in all {
+        if (b.op == "load_all" || b.op == "load_source" && b.args.len() > 0 && b.args[0] == name) { return }
+    }
+    loadFirst(app, o, name)
+}
+function reshelf(Session app) -> void {
+    app.srcs = sources.Shelf(app.folder)
+    app.stale = true
+}
+// 그림을 소스 저장소에 넣는다. 내용이 같은 파일이 이미 있으면 그것을 쓴다
+function keepSource(Session app, string path) -> sources.Source {
+    string name = path.split("/")[-1]
+    for s in app.srcs.all {
+        if (files.same(path, app.srcs.path(s))) { return s }
+    }
+    if (!file.isDir(app.folder + "/sources")) { file.mkdir(app.folder + "/sources") else false }
+    int dot = files.stem(name).len()
+    string free = name
+    int n = 1
+    while (file.exists("${app.folder}/sources/${free}") || free == "index.txt") {
+        n += 1
+        free = "${name[0:dot]} ${n}${name[dot:]}"
+    }
+    if (!files.copy(path, "${app.folder}/sources/${free}")) { return null }
+    sources.Source made = app.srcs.add(free, files.stem(name))
+    reshelf(app)
+    return made
+}
+// 게임에서는 로드해야 보이므로, 그림 오브젝트에는 로드하는 블록을 함께 넣는다
+function loadFirst(Session app, Obj o, string name) -> void {
+    Block hat = Block("on_start")
+    Block load = Block("load_source")
+    load.args.push(name)
+    hat.body.push(load)
+    o.scripts.insert(0, hat)
+}
+// 예전 게임의 images 폴더를 소스 저장소로 옮긴다
+function adoptImages(Session app) -> void {
+    if (file.exists(app.folder + "/sources/index.txt") || !file.isDir(app.folder + "/images")) { return }
+    list<string> names = file.list(app.folder + "/images") else []
+    names.sort()
+    int moved = 0
+    for n in names {
+        if (files.isImage(n.lower()) && keepSource(app, app.folder + "/images/" + n) != null) { moved += 1 }
+    }
+    if (moved == 0) { return }
+    for s in app.p.scenes {
+        for o in s.objects {
+            sources.Source src = o.shape == "image" && o.broken == "" ? app.srcs.find(o.image) : null
+            if (src == null) { continue }
+            o.image = src.name
+            loadFirst(app, o, src.name)
+        }
+    }
+    app.touched = true
+    app.print_("info", "images 폴더의 그림 ${moved}개를 소스 저장소로 옮기고 로드 블록을 넣었어요")
+}
+function renameSource(Session app, sources.Source src, string raw) -> void {
+    string name = app.srcs.freeName(raw, src)
+    string old = src.name
+    if (raw.trim() == "" || name == old) { return }
+    for s in app.p.scenes {
+        for o in s.objects {
+            if (o.image == old) { o.image = name }
+            model.eachArg(o.scripts, app.cat, function(string kind, string v) -> string { return kind == "source" && v == old ? name : v })
+        }
+    }
+    src.name = name
+    app.srcs.write()
+    reshelf(app)
+    app.changed()
+}
+// 프로젝트에서 뺀다. 파일은 .mika/trash 에 남는다
+function removeSource(Session app, sources.Source src) -> void {
+    string trash = files.work() + "/trash"
+    if (!file.isDir(trash)) { file.mkdir(trash) else false }
+    string from_ = app.srcs.path(src)
+    if (files.copy(from_, "${trash}/${src.id}-${src.file}")) { file.remove(from_) else false }
+    app.g.forgetImage(from_)
+    app.srcs.remove(src)
+    reshelf(app)
+    app.say("소스를 지웠어요: ${src.name}")
+}

@@ -1,0 +1,396 @@
+// 파일, 편집, 색, 도형, 값 고르기 메뉴와 창 고르기
+import core.gfx
+import core.model
+import core.expr
+import editor.files
+from core.blocks import Spec, Param
+from core.model import Obj, Block
+import editor.outline
+import editor.saving
+import editor.project
+import editor.player
+import editor.objects
+import editor.assets
+import editor.transfer
+import editor.args
+import editor.widgets
+import editor.preferences
+import editor.objectbox
+import editor.sourcebox
+import editor.funcbox
+import editor.finder
+from editor.session import Session
+
+function fileMenu(Session app) -> void {
+    int got = widgets.menu(app, ["새 프로젝트", "프로젝트 열기...", "예제에서 시작...", "-", "저장\t" + app.keyHint("save"), "사본 만들기", "이름 바꾸기...", "-",
+        "불러오기...", "내보내기...", app.buildFor == "export" ? "!exe 빌드\t만드는 중" : "exe 빌드\t" + app.keyHint("build"), "폴더 열기", "-", "끝내기"], "", 230.0)
+    if (got < 0) { return }
+    float x = app.popX
+    float y = app.popY
+    app.closePopup()
+    if (got == 0) {
+        project.commit(app)
+        project.create(app, "")
+    }
+    if (got == 1) { app.openPopup("open", x, y) }
+    if (got == 2) { app.openPopup("samples", x, y) }
+    if (got == 4) { transfer.saveNow(app) }
+    if (got == 5) { transfer.saveCopy(app) }
+    if (got == 6) {
+        app.fresh = app.p.name
+        app.openPopup("rename", x, y)
+        app.ui.startEdit("fresh", app.fresh)
+    }
+    if (got == 8) { assets.choose_(app, "import", "불러올 프로젝트", "Mika Engine 프로젝트|*.mikaproj;*.snuw;project.mika|모든 파일|*.*", "") }
+    if (got == 9) {
+        transfer.saveNow(app)
+        assets.choose_(app, "export", "프로젝트 내보내기", "Mika Engine 프로젝트|*.mikaproj", files.safeName(app.p.name) + ".mikaproj")
+    }
+    if (got == 10) { player.export(app) }
+    if (got == 11) { transfer.showFolder(app) }
+    if (got == 13) { app.quit = true }
+}
+function editMenu(Session app) -> void {
+    bool some = app.canvas.selected != 0 || app.obj() != null
+    int got = widgets.menu(app, [(app.undos.len() > 0 || app.touched ? "" : "!") + "되돌리기\t" + app.keyHint("undo"), (app.redos.len() > 0 ? "" : "!") + "다시 하기\t" + app.keyHint("redo"), "-",
+        (some ? "" : "!") + "복제\t" + app.keyHint("duplicate"), (some ? "" : "!") + "삭제\tDelete", "-", (app.obj() == null ? "!" : "") + "그룹으로 묶기\t" + app.keyHint("group"), (app.obj() == null ? "!" : "") + "블록 정리"], "", 220.0)
+    if (got < 0) { return }
+    app.popup = ""
+    if (got == 0) { project.undo(app, true) }
+    if (got == 1) { project.undo(app, false) }
+    if (got == 3) {
+        if (app.canvas.selected != 0) { app.canvas.duplicate(app.canvas.selected) } else { objects.duplicateObject(app) }
+    }
+    if (got == 4) { objects.deletePicked(app) }
+    if (got == 6) { objects.makeGroup(app) }
+    if (got == 7) { app.canvas.tidy() }
+}
+// 모양 고르기: 기본 도형, 글자, 프로젝트의 그림
+function shapePopup(Session app, Obj o) -> void {
+    list<string> names = widgets.plainShapes()
+    list<string> labels = []
+    for n in names { labels.push(gfx.shapeLabel(n)) }
+    labels.push("-")
+    list<string> pictures = app.srcs.names()
+    for n in pictures { labels.push("소스: " + n) }
+    if (pictures.len() == 0) { labels.push("!소스 저장소에 그림이 없음") }
+    int got = widgets.menu(app, labels, o.shape == "image" ? "소스: " + o.image : gfx.shapeLabel(o.shape), 250.0)
+    if (got < 0) { return }
+    if (got < names.len()) {
+        o.shape = names[got]
+        if (o.shape == "text" && o.text == "") { o.text = "글자" }
+    } else {
+        o.shape = "image"
+        o.image = pictures[got - names.len() - 1]
+        assets.needs(app, o, o.image)
+    }
+    app.closePopup()
+}
+function colorPopup(Session app, string current) -> string {
+    list<string> colors = "#ffffff #ced4da #868e96 #495057 #212529 #f03e3e #ff8787 #e64980 #f783ac #be4bdb #7950f2 #4263eb #1c7ed6 #4dabf7 #15aabf #12b886 #37b24d #8ce99a #82c91e #fab005 #ffd43b #ffe066 #f76707 #ff922b #c98b4a #8a6f4d #5c3d1e #cfeeff #1b2540 #000000".split(" ")
+    widgets.panel(app, app.popX, app.popY, 224.0, 226.0)
+    string got = ""
+    for i in (0..colors.len() - 1) {
+        float x = app.popX + 12.0 + float(i % 6) * 34.0
+        float y = app.popY + 12.0 + float(i / 6) * 34.0
+        app.g.frame(x, y, 29.0, 29.0, 3.0, colors[i], colors[i] == current ? "#ffffff" : app.t.line, colors[i] == current ? 2.0 : 1.0)
+        app.ui.spot("pick:" + colors[i], x, y, 29.0, 29.0)
+        if (app.ui.clicked(x, y, 29.0, 29.0)) { got = colors[i] }
+    }
+    string text = app.ui.field("hex", app.popX + 12.0, app.popY + 188.0, 200.0, 28.0, current, "#rrggbb")
+    if (text != current && gfx.validColor(text) && got == "") { return text }
+    if (got != "") { app.closePopup() }
+    return got
+}
+function argPopup(Session app) -> void {
+    Block b = app.editBlock
+    Spec s = app.cat.find(b.op)
+    int n = app.editParam
+    Param par = Param(app.editKind, s.params[n].def)
+    if (par.kind == "color") {
+        string c = colorPopup(app, b.args[n])
+        if (c != "") {
+            b.args[n] = c
+            app.changed()
+        }
+        return
+    }
+    if (args.typedKind(app, par.kind)) {
+        exprPopup(app, b, n, par.kind)
+        return
+    }
+    list<string> values = args.choices(app, par.kind)
+    list<string> labels = []
+    for v in values { labels.push(app.canvas.argLabel(par, v)) }
+    if (par.kind == "msg") { labels.push("새 신호...") }
+    if (par.kind == "var") {
+        labels.push("새 게임 변수...")
+        labels.push("새 필드 (이 오브젝트만)...")
+    }
+    if (labels.len() == 0) {
+        widgets.panel(app, app.popX, app.popY, 270.0, 40.0)
+        app.g.text(par.kind == "image" || par.kind == "source" ? "소스 저장소에 그림을 넣으세요" : "먼저 함수 블록을 만드세요", app.popX + 14.0, app.popY + 11.0, 13.0, app.t.dim)
+        return
+    }
+    bool nested = app.editPath.len() > 0 || app.editMode == "args"
+    int got = widgets.menu(app, labels, app.canvas.argLabel(par, nested ? "" : b.args[n]), 220.0)
+    if (got < 0) {
+        return
+    }
+    if (got < values.len()) {
+        if (nested) { args.setArg(app, expr.quote(values[got], "\"")) } else { b.args[n] = values[got] }
+        app.closePopup()
+        return
+    }
+    app.fresh = ""
+    app.openPopup(par.kind == "msg" ? "newmsg" : (got == values.len() ? "newvar" : "newfield"), app.popX, app.popY)
+    app.ui.startEdit("fresh", "")
+}
+function exprPopup(Session app, Block b, int n, string kind) -> void {
+    bool plain = kind in ["name", "params", "word", "comment", "mika", "sig"]
+    bool typing = kind in ["type", "ret"]
+    bool letters = kind == "text"
+    // 아래 단추를 누르면 글 칸이 먼저 닫히므로 커서 자리를 기억해 둔다
+    app.wasAll = app.ui.all
+    app.wasCaret = app.ui.caret
+    widgets.panel(app, app.popX, app.popY, 440.0, plain ? 76.0 : (typing ? 204.0 : (letters ? 180.0 : 262.0)))
+    string id = args.argId(app)
+    float x = app.popX + 14.0
+    float y = app.popY + 12.0
+    string was = args.argValue(app)
+    string text = app.ui.field(id, x, y, 412.0, 30.0, was, "")
+    if (text != was) { args.setArg(app, text) }
+    if (app.ui.submitted) {
+        app.closePopup()
+        return
+    }
+    y += 36.0
+    string problem = ""
+    if (letters) {
+        var e = expr.parseText(text, app.names)
+        if (e is error) { problem = e.message }
+    } else if (kind == "args") {
+        var e = expr.parseList(text, app.names)
+        if (e is error) { problem = e.message }
+    } else if (kind == "name") {
+        if (!expr.isIdent(text) || app.names.reserved(text)) { problem = "영문자로 시작하는 새 이름을 쓰세요" }
+    } else if (kind == "mika") {
+        if (text.trim() == "" || !expr.balanced(text)) { problem = "괄호나 따옴표의 짝이 맞지 않아요" }
+    } else if (kind == "sig" || typing) {
+        if (!expr.balanced(text)) { problem = "괄호나 따옴표의 짝이 맞지 않아요" }
+    } else if (kind == "params") {
+        if (!model.readParams(text).ok) { problem = "float power, string kind 처럼 쓰세요" }
+    } else if (!plain) {
+        var e = expr.parse(text, app.names)
+        if (e is error) { problem = e.message }
+    }
+    dict<string:string> helps = {"text": "$" + "{식} 을 넣으면 값으로 바뀐다", "params": "float, string, bool 과 이름. 여러 개는 쉼표로", "args": "매개변수 순서대로, 쉼표로 나눠 쓴다", "name": "코드에서 쓰는 영문 이름", "word": "영문이나 한글 이름", "comment": "실행되지 않는 설명", "list": "목록 변수나 [1, 2, 3]", "dict": "사전 변수나 {\"a\": 1}", "mika": "Mika 코드 그대로", "sig": app.editBlock.op == "m_new" ? "생성자가 받는 차례대로, 쉼표로 나눠 쓴다" : "형과 이름. 여러 개는 쉼표로. 없으면 비워 둔다", "type": "값의 형. 비우면 없음", "ret": "돌려주는 값의 형. 돌려주지 않으면 void"}
+    app.g.text(problem == "" ? helps.get(kind, "Mika 식. 아래를 누르면 들어간다") : problem, x, y, 12.0, problem == "" ? app.t.dim : app.t.stop)
+    if (plain) { return }
+    y += 24.0
+    if (typing) {
+        list<string> made = []
+        for d in app.obj().scripts {
+            if (d.op == "m_class") { made.push(d.args[0]) }
+        }
+        app.wasAll = true
+        if (made.len() > 0) { y = funcbox.chips(app, made[0:8], y, "expr", id) }
+        if (b.op == "m_class") { return }
+        y = funcbox.chips(app, ["int", "float", "string", "bool"], y, "expr", id)
+        funcbox.chips(app, ["list<int>", "list<float>", "list<string>", "dict<string:int>", "dict<string:string>", kind == "ret" ? "void" : "any"], y, "expr", id)
+        return
+    }
+    string mode = letters ? "text" : "expr"
+    if (kind == "cond" || kind == "test") {
+        list<string> ready = []
+        for o in app.scene().objects {
+            if (o.name != app.picked && ready.len() < 3) { ready.push("touching(\"${o.name}\")") }
+        }
+        ready.push("key(\"space\")")
+        ready.push("onGround")
+        y = funcbox.chips(app, ready, y, mode, id)
+    }
+    list<string> vars = args.localNames(app)
+    for v in app.obj().fieldNames { vars.push("this." + v) }
+    for v in app.p.varNames { vars.push(v) }
+    if (vars.len() > 0) { y = funcbox.chips(app, vars[0:12], y, mode, id) }
+    y = funcbox.chips(app, ["x", "y", "vx", "vy", "mouseX", "mouseY", "time"], y, mode, id)
+    if (!letters) {
+        y = funcbox.chips(app, ["random(1, 10)", "distance(\"mouse\")", "clamp(x, 0, 10)"], y, mode, id)
+        y = funcbox.chips(app, [" + ", " - ", " * ", " / ", " > ", " < ", " == ", " && ", " || "], y, mode, id)
+    }
+}
+function scenePopup(Session app) -> void {
+    list<string> labels = ["이름 바꾸기", "배경색", "위로 옮기기"]
+    if (app.p.scenes.len() > 1) { labels.push("장면 삭제") }
+    int got = widgets.menu(app, labels, "", 170.0)
+    if (got == 0) {
+        app.fresh = app.scene().name
+        app.openPopup("rescene", app.popX, app.popY)
+        app.ui.startEdit("fresh", app.fresh)
+    } else if (got == 1) {
+        app.openPopup("background", app.popX, app.popY)
+    } else if (got == 2) {
+        if (app.sceneAt > 0) {
+            app.p.scenes.insert(app.sceneAt - 1, app.p.scenes.pop(app.sceneAt))
+            app.sceneAt -= 1
+        }
+        app.closePopup()
+    } else if (got == 3) {
+        app.p.scenes.pop(app.sceneAt)
+        app.sceneAt = 0
+        app.pickFirst()
+        app.closePopup()
+    }
+}
+function popups(Session app) -> void {
+    string kind = app.popup
+    Obj o = app.obj()
+    if (kind == "arg") {
+        argPopup(app)
+    } else if (kind == "block") {
+        list<string> labels = ["복제", "삭제", "코드에서 보기"]
+        bool func = app.editBlock.op == "def" || app.editBlock.op == "call"
+        if (func) { labels.push("함수 편집...") }
+        int got = widgets.menu(app, labels, "", 160.0)
+        if (got == 3) {
+            Block d = app.editBlock.op == "def" ? app.editBlock : app.canvas.defOf(app.editBlock.args[0])
+            app.closePopup()
+            if (d != null) { funcbox.openFunc(app, d) }
+        } else if (got >= 0) {
+            int id = app.editBlock.id
+            if (got == 0) { app.canvas.duplicate(id) }
+            if (got == 1) { app.canvas.remove(id) }
+            if (got == 2) { app.canvas.codeBlock = app.editBlock }
+            app.closePopup()
+        }
+    } else if (kind == "blank") {
+        int got = widgets.menu(app, ["블록 정리"], "", 150.0)
+        if (got >= 0) {
+            app.canvas.tidy()
+            app.closePopup()
+        }
+    } else if (kind == "object") {
+        list<string> names = app.chosen()
+        if (names.len() == 0) {
+            app.closePopup()
+            return
+        }
+        bool grouped = false
+        for n in names { grouped = grouped || app.scene().find(n).group != "" }
+        bool active = objects.seatOf(app, names, "active")
+        bool hidden = objects.seatOf(app, names, "hidden")
+        bool locked = objects.seatOf(app, names, "locked")
+        list<string> labels = ["복제", "삭제", "그룹으로 묶기", active ? "비활성으로" : "활성으로", hidden ? "편집 화면에 보이기" : "편집 화면에서 숨기기", locked ? "잠금 풀기" : "잠그기", "맨 앞으로", "맨 뒤로"]
+        if (grouped) { labels.push("그룹에서 꺼내기") }
+        int got = widgets.menu(app, labels, "", 180.0)
+        if (got >= 0) {
+            app.closePopup()
+            if (got == 0) { objects.duplicateObject(app) }
+            if (got == 1) { objects.deleteObject(app) }
+            if (got == 2) { objects.makeGroup(app) }
+            if (got == 3) { objects.setSeat(app, names, "active", !active) }
+            if (got == 4) { objects.setSeat(app, names, "hidden", !hidden) }
+            if (got == 5) { objects.setSeat(app, names, "locked", !locked) }
+            if (got == 6 || got == 7) {
+                outline.move(app.scene(), names, got == 6 ? outline.front(app.scene())[0].name : "", "", false)
+                app.changed()
+            }
+            if (got == 8) { objects.ungroup(app, names) }
+        }
+    } else if (kind == "group") {
+        list<string> names = outline.members(app.scene(), app.groupName)
+        if (names.len() == 0) {
+            app.closePopup()
+            return
+        }
+        bool active = objects.seatOf(app, names, "active")
+        bool hidden = objects.seatOf(app, names, "hidden")
+        bool locked = objects.seatOf(app, names, "locked")
+        int got = widgets.menu(app, ["이름 바꾸기...", "모두 고르기", active ? "비활성으로" : "활성으로", hidden ? "편집 화면에 보이기" : "편집 화면에서 숨기기", locked ? "잠금 풀기" : "잠그기", "그룹 풀기", "모두 삭제"], "", 180.0)
+        if (got >= 0) {
+            app.closePopup()
+            if (got == 0) { objects.askGroup(app, app.groupName) }
+            if (got == 1 || got == 6) {
+                app.picked = names[0]
+                app.also = names
+            }
+            if (got == 2) { objects.setSeat(app, names, "active", !active) }
+            if (got == 3) { objects.setSeat(app, names, "hidden", !hidden) }
+            if (got == 4) { objects.setSeat(app, names, "locked", !locked) }
+            if (got == 5) { objects.dissolve(app, app.groupName) }
+            if (got == 6) { objects.deleteObject(app) }
+        }
+    } else if (kind == "shape" && o != null) {
+        shapePopup(app, o)
+    } else if (kind == "objects") {
+        objectbox.objectsPopup(app)
+    } else if (kind == "sources") {
+        sourcebox.sourcesPopup(app)
+    } else if (kind == "func") {
+        funcbox.funcPopup(app)
+    } else if (kind == "find" || kind == "replace" || kind == "gotoLine") {
+        finder.codePopup(app, kind)
+    } else if (kind == "settings") {
+        preferences.settingsPopup(app)
+    } else if (kind == "file") {
+        fileMenu(app)
+    } else if (kind == "edit") {
+        editMenu(app)
+    } else if (kind == "color" && o != null) {
+        string c = colorPopup(app, o.color)
+        if (c != "") {
+            o.color = c
+            app.changed()
+        }
+    } else if (kind == "background") {
+        string c = colorPopup(app, app.scene().background)
+        if (c != "") {
+            app.scene().background = c
+            app.changed()
+        }
+    } else if (kind == "scene") {
+        scenePopup(app)
+    } else if (kind == "samples") {
+        list<string> samples = files.folders("samples")
+        int got = widgets.menu(app, samples, "", 220.0)
+        if (got >= 0) {
+            app.closePopup()
+            project.commit(app)
+            project.create(app, samples[got])
+        }
+    } else if (kind == "open") {
+        list<string> names = files.folders("projects")
+        int got = widgets.menu(app, names, app.folder.replace("projects/", ""), 260.0)
+        if (got >= 0) {
+            app.closePopup()
+            project.commit(app)
+            project.open(app, "projects/" + names[got])
+        }
+    } else if (kind in ["newmsg", "newvar", "newfield", "rescene", "rename", "regroup"]) {
+        widgets.panel(app, app.popX, app.popY, 270.0, 50.0)
+        app.fresh = app.ui.field("fresh", app.popX + 10.0, app.popY + 10.0, 180.0, 30.0, app.fresh, kind == "newvar" || kind == "newfield" ? "score" : "이름")
+        if (app.ui.submitted || app.ui.button(app.popX + 198.0, app.popY + 10.0, 62.0, 30.0, "확인", "main")) {
+            string name = app.fresh.trim()
+            if (kind == "rescene") {
+                objects.renameScene(app, name)
+            } else if (kind == "regroup") {
+                objects.renameGroup(app, app.groupName, name)
+            } else if (kind == "rename") {
+                if (name != "") { app.p.name = name.replace("\"", "") }
+                saving.retitle(app)
+            } else if (kind == "newmsg") {
+                if (name != "") { app.editBlock.args[app.editParam] = name }
+            } else {
+                name = objects.freeName(app, name)
+                bool field = kind == "newfield"
+                if (name != "" && field && o != null && !(name in o.fields)) { o.setField(name, "0") }
+                if (name != "" && !field && !(name in app.p.vars)) { app.p.setVar(name, "0") }
+                if (name != "" && app.editBlock != null) { app.editBlock.args[app.editParam] = field ? "this." + name : name }
+            }
+            app.closePopup()
+        }
+    } else {
+        app.closePopup()
+    }
+}
