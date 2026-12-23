@@ -25,14 +25,20 @@ function freeFolder(string base, string name) -> string {
     return "${path} ${n}"
 }
 // 명령 창을 띄우지 않고 배치 명령을 실행하고 끝날 때까지 기다린다 (최대 15초)
+// 배치 파일을 새로 쓴다. 앞에 켠 cmd가 끝나면서 아직 쥐고 있으면 잠깐 기다린다. 못 쓴 채로 켜면 앞의 명령이 다시 돈다
+function batch(string path, string done, string text) -> bool {
+    for i in (1..100) {
+        if (file.exists(done)) { file.remove(done) else false }
+        var wrote = file.write(path, text)
+        if (!(wrote is error) && !file.exists(done)) { return true }
+        time.sleep(0.02)
+    }
+    return false
+}
 function shell(string commands) -> bool {
     string dir = work()
     string done = dir + "/shell.txt"
-    if (file.exists(done)) {
-        file.remove(done) else false
-    }
-    file.write(dir + "/shell.bat", "@echo off\r\nchcp 65001 >nul\r\n" + commands + "\r\n(echo %errorlevel%)> " + dir + "\\shell.txt & exit\r\n") else false
-    if (!launch("cmd /c " + dir + "\\shell.bat")) {
+    if (!batch(dir + "/shell.bat", done, "@echo off\r\nchcp 65001 >nul\r\n" + commands + "\r\n(echo %errorlevel%)> " + dir + "\\shell.txt & exit\r\n") || !launch("cmd /c " + dir + "\\shell.bat")) {
         return false
     }
     float t0 = time.now()
@@ -97,8 +103,7 @@ function runTool(string mode, string input) -> string {
 function start(string name, string commands) -> string {
     string dir = work()
     string done = "${dir}/${name}.done"
-    if (file.exists(done)) { file.remove(done) else false }
-    file.write("${dir}/${name}.bat", "@echo off\r\nchcp 65001 >nul\r\n" + commands + "\r\n(echo %errorlevel%)> \"%~dp0" + name + ".done\" & exit\r\n") else false
+    if (!batch("${dir}/${name}.bat", done, "@echo off\r\nchcp 65001 >nul\r\n" + commands + "\r\n(echo %errorlevel%)> \"%~dp0" + name + ".done\" & exit\r\n")) { return "" }
     return launch("cmd /c ${dir}\\${name}.bat") ? done : ""
 }
 // 아직이면 "", 끝났으면 종료 코드
