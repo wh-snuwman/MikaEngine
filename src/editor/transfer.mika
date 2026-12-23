@@ -1,0 +1,162 @@
+// 가져오기와 내보내기
+import graphics
+import core.model
+import core.store
+import core.sources
+import editor.files
+from core.model import Obj
+import editor.saving
+import editor.project
+import editor.sync
+import editor.assets
+from editor.session import Session
+
+function dropFiles(Session app) -> void {
+    if (app.popup == "objects") { app.closePopup() }
+    for i in (0..graphics.droppedFileCount() - 1) {
+        string path = graphics.droppedFilePath(i).replace("\\", "/")
+        if (app.popup == "sources") { addSource(app, path) } else { bring(app, path) }
+    }
+}
+function showFolder(Session app) -> void {
+    saving.save(app)
+    if (!app.ui.fake) { files.shell("explorer ${files.quoted(app.folder)}") }
+}
+function saveNow(Session app) -> void {
+    sync.readCode(app)
+    project.record(app)
+    saving.save(app)
+    app.say("저장했어요")
+}
+function saveCopy(Session app) -> void {
+    saveNow(app)
+    string to = files.freeFolder("projects", app.p.name + " 사본")
+    if (!files.copyFolder(app.folder, to)) {
+        app.say("사본을 만들지 못했어요")
+        return
+    }
+    project.open(app, to)
+    app.p.name = to.split("/")[-1]
+    saving.retitle(app)
+    app.touched = true
+    app.say("사본을 만들어 열었어요: " + to)
+}
+function pollChoose(Session app) -> void {
+    if (app.chooseDone == "") { return }
+    string code = files.finished(app.chooseDone)
+    if (code == "") { return }
+    app.chooseDone = ""
+    if (code != "0") {
+        app.say("파일 고르기 창을 열지 못했어요")
+        return
+    }
+    string text = file.read(files.work() + "/dialog.out") else ""
+    for line in text.replace("\r", "").split("\n") {
+        string path = line.trim().replace("\\", "/")
+        if (path == "") { continue }
+        if (app.chooseFor == "export") {
+            exportTo(app, path)
+        } else if (app.chooseFor == "source") {
+            addSource(app, path)
+        } else {
+            bring(app, path)
+        }
+    }
+}
+function exportTo(Session app, string path) -> void {
+    bool ok = files.runTool("pack", "${app.folder}\n${path}\n") == "0"
+    app.say(ok ? "내보냈어요: " + path : "내보내지 못했어요: " + path)
+    app.print_(ok ? "info" : "problem", (ok ? "프로젝트를 내보냈어요: " : "프로젝트를 내보내지 못했어요: ") + path)
+}
+// 바깥 파일 하나를 들여온다: 프로젝트(.mikaproj, project.mika), 그림, 오브젝트(.mika)
+function addSource(Session app, string path) -> void {
+    if (!files.isImage(path.lower())) {
+        app.say("소스로 넣을 수 있는 것은 그림이에요")
+        return
+    }
+    sources.Source s = assets.keepSource(app, path)
+    app.say(s == null ? "그림을 복사하지 못했어요" : "소스 저장소에 넣었어요: #${s.id} ${s.name}")
+}
+function bring(Session app, string path) -> void {
+    string name = path.split("/")[-1]
+    string low = name.lower()
+    if (low.endsWith(".mikaproj") || low.endsWith(".snuw") || low.endsWith(".zip") || low == "project.mika") {
+        importProject(app, path)
+    } else if (files.isImage(low)) {
+        importImage(app, path)
+    } else if (low.endsWith(".mika") && !(low in ["main.mika", "_scene.mika"])) {
+        importObject(app, path)
+    } else {
+        app.say("들여올 수 없는 파일이에요: ${name}")
+    }
+}
+function importProject(Session app, string path) -> void {
+    list<string> parts = path.split("/")
+    bool whole = parts[-1].lower() == "project.mika"
+    // 이미 이 엔진의 프로젝트면 복사하지 않고 연다
+    if (whole && parts.len() > 2 && parts[-3] == "projects" && files.same(path, "projects/${parts[-2]}/project.mika")) {
+        project.commit(app)
+        project.open(app, "projects/" + parts[-2])
+        return
+    }
+    string base = whole ? parts[-2] : files.stem(parts[-1])
+    string to = files.freeFolder("projects", base)
+    bool ok = whole ? files.copyFolder(path[0:path.len() - 13], to) : files.runTool("unpack", "${path}\n${to}\n") == "0"
+    if (!ok || !file.exists(to + "/project.mika")) {
+        app.say("프로젝트 파일이 아니거나 읽을 수 없어요: " + parts[-1])
+        return
+    }
+    sync.readCode(app)
+    project.record(app)
+    if (project.open(app, to)) { app.say("프로젝트를 불러왔어요: " + app.p.name) }
+}
+function importImage(Session app, string path) -> void {
+    sources.Source src = assets.keepSource(app, path)
+    if (src == null) {
+        app.say("그림을 복사하지 못했어요")
+        return
+    }
+    assets.imageObject(app, src)
+}
+function importObject(Session app, string path) -> void {
+    list<string> parts = path.split("/")
+    string text = (file.read(path) else "").replace("\r", "")
+    Obj o = store.objFromText(text, parts[-1], sync.types(app), app.cat)
+    if (o.broken != "") {
+        app.say("오브젝트 파일이 아니에요: ${parts[-1]}")
+        return
+    }
+    // 그림은 가져온 곳의 소스 저장소에, 예전 파일은 옆이나 images 폴더에 있다
+    if (o.image != "") {
+        string dir = path[0:path.len() - parts[-1].len()]
+        sources.Shelf theirs = sources.Shelf(dir + "../..")
+        sources.Source found = theirs.find(o.image)
+        list<string> spots = [dir + o.image, dir + "../../images/" + o.image]
+        if (found != null) { spots.insert(0, theirs.path(found)) }
+        for at in spots {
+            if (file.exists(at)) {
+                sources.Source kept = assets.keepSource(app, at)
+                if (kept != null) {
+                    string was = o.image
+                    o.image = kept.name
+                    model.eachArg(o.scripts, app.cat, function(string kind, string v) -> string { return kind == "source" && v == was ? kept.name : v })
+                    assets.needs(app, o, kept.name)
+                }
+                break
+            }
+        }
+    }
+    string name = model.freeName(app.scene(), o.name)
+    if (name != o.name) { model.renameIn(o.scripts, app.cat, o.name, name) }
+    o.name = name
+    // 화면이 더 큰 게임에서 온 것이 무대 밖에 숨지 않게 한다
+    if (fabs(o.x) > float(app.p.width) / 2.0 || fabs(o.y) > float(app.p.height) / 2.0) {
+        o.x = 0.0
+        o.y = 0.0
+    }
+    app.scene().objects.push(o)
+    app.picked = name
+    app.also = []
+    app.changed()
+    app.say("오브젝트를 가져왔어요: " + name)
+}

@@ -1,0 +1,375 @@
+// 단축키가 하는 일
+import core.blocks
+import core.model
+import core.code
+import editor.keymap
+import editor.files
+from core.blocks import Spec
+from core.model import Scene, Obj, Block
+from editor.ui import UI
+import editor.outline
+import editor.project
+import editor.sync
+import editor.player
+import editor.objects
+import editor.assets
+import editor.transfer
+import editor.zones
+import editor.objectbox
+import editor.sourcebox
+import editor.funcbox
+import editor.topbar
+import editor.hierarchy
+from editor.session import Session
+
+// 누른 키를 단축키 표에서 찾아 실행한다
+function shortcuts(Session app) -> void {
+    UI u = app.ui
+    if (app.keyWait != "") {
+        if (u.key(256)) { app.keyWait = "" }
+        return
+    }
+    if (app.popup == "" && (app.hit("run") || app.hit("runHere"))) {
+        if (app.running()) { player.stop(app) } else { player.play(app, app.hit("runHere")) }
+    }
+    if (u.key(256)) {
+        if (app.popup != "") {
+            app.closePopup()
+        } else if (u.focus != "") {
+            u.stopEdit()
+        } else if (app.big) {
+            app.big = false
+        } else if (app.running()) {
+            player.stop(app)
+        } else if (app.canvas.selected != 0) {
+            app.canvas.selected = 0
+        } else {
+            app.also = []
+        }
+    }
+    if (app.popup != "") { return }
+    if (u.focus == "" || u.focus == "code") {
+        if (app.hit("undo")) { project.undo(app, true) } else if (app.hit("redo")) { project.undo(app, false) }
+        if (app.hit("build")) { player.export(app) }
+        if (app.hit("side")) { hierarchy.toggleTree(app) }
+        if (app.hit("save")) { transfer.saveNow(app) }
+    }
+    bool free = u.focus == "" && !app.running()
+    if (free) {
+        if (app.hit("group")) { objects.makeGroup(app) } else if (app.hit("ungroup")) { objects.ungroup(app, app.chosen()) }
+        if (app.hit("duplicate")) {
+            if (app.canvas.selected != 0) { app.canvas.duplicate(app.canvas.selected) } else { objects.duplicateObject(app) }
+        }
+    }
+    for k in u.keys {
+        if (k == 256) { continue }
+        string keys = keymap.combo(u.ctrl, u.shift, u.alt, k)
+        if (app.set.owner(keys, "") != "") { continue }
+        if (u.focus == "code" && app.code.map.find("code", keys) != "") { continue }
+        string scope = app.canvas.selected != 0 ? "block" : "object"
+        string what = free ? app.code.map.find(scope, keys) : ""
+        if (what == "") {
+            scope = "any"
+            what = app.code.map.find(scope, keys)
+        }
+        // 게임이 도는 동안의 글자와 방향키는 게임의 것이다
+        if (what == "" || app.running() && !(what in ["restart", "run", "bigView", "quit", "docs", "toggleDock", "consoleDock", "clearConsole"])) { continue }
+        act(app, scope, what)
+        if (app.popup != "" || app.quit) { return }
+    }
+}
+// 단축키 하나가 하는 일. 모르는 이름이면 false
+function act(Session app, string scope, string what) -> bool {
+    if (scope == "block") { return blockAct(app, what) }
+    if (scope == "object") { return objectAct(app, what) }
+    if (scope == "code") { return app.code.command(what) }
+    return appAct(app, what)
+}
+function appAct(Session app, string what) -> bool {
+    UI u = app.ui
+    float cx = app.g.width() / 2.0 - 130.0
+    if (what == "docs") {
+        topbar.openDocs(app)
+    } else if (what == "newProject") {
+        project.commit(app)
+        project.create(app, "")
+    } else if (what == "openProject") {
+        app.openPopup("open", cx, 120.0)
+    } else if (what == "import") {
+        assets.choose_(app, "import", "불러올 프로젝트", "Mika Engine 프로젝트|*.mikaproj;*.snuw;project.mika|모든 파일|*.*", "")
+    } else if (what == "export") {
+        transfer.saveNow(app)
+        assets.choose_(app, "export", "프로젝트 내보내기", "Mika Engine 프로젝트|*.mikaproj", files.safeName(app.p.name) + ".mikaproj")
+    } else if (what == "saveCopy") {
+        transfer.saveCopy(app)
+    } else if (what == "showFolder") {
+        transfer.showFolder(app)
+    } else if (what == "settings") {
+        app.keyWait = ""
+        app.openPopup("settings", cx, 120.0)
+    } else if (what == "quit") {
+        app.quit = true
+    } else if (what == "closeTop") {
+        if (app.big) { app.big = false } else { app.dockOpen = false }
+    } else if (what == "run") {
+        if (!app.running()) { player.play(app, false) }
+    } else if (what == "restart") {
+        player.stop(app)
+        player.play(app, false)
+    } else if (what == "build") {
+        player.export(app)
+    } else if (what == "bigView") {
+        if (!app.running()) { player.play(app, false) }
+        app.big = !app.big
+    } else if (what == "cycleView") {
+        app.view = (app.view + 1) % 3
+    } else if (what == "viewBlocks" || what == "viewSplit" || what == "viewCode") {
+        u.stopEdit()
+        app.view = what == "viewBlocks" ? 0 : (what == "viewSplit" ? 1 : 2)
+    } else if (what == "nextProblem" || what == "prevProblem") {
+        int n = app.problems.len()
+        if (n == 0) {
+            app.say("문제 없음")
+        } else {
+            app.problemAt = (app.problemAt + (what == "nextProblem" ? 1 : n - 1)) % n
+            player.goTo(app, app.problems[app.problemAt])
+        }
+    } else if (what == "toggleDock") {
+        app.dockOpen = !app.dockOpen
+    } else if (what == "consoleDock" || what == "problemsDock" || what == "aiDock") {
+        app.dock = what == "consoleDock" ? "콘솔" : (what == "problemsDock" ? "문제" : "AI")
+        app.dockOpen = true
+        if (what == "aiDock") { u.startEdit("ai", app.ask) }
+    } else if (what == "clearConsole") {
+        app.console = []
+    } else if (what.startsWith("scene")) {
+        objects.showScene(app, (int(what[5:]) else 1) - 1)
+    } else if (what == "nextScene" || what == "prevScene") {
+        int n = app.p.scenes.len()
+        objects.showScene(app, (app.sceneAt + (what == "nextScene" ? 1 : n - 1)) % n)
+    } else if (what == "newScene") {
+        objects.addScene(app)
+    } else if (what == "nextObject" || what == "prevObject") {
+        objects.stepObject(app, what == "nextObject" ? 1 : -1)
+    } else if (what == "fileMenu" || what == "editMenu") {
+        app.openPopup(what == "fileMenu" ? "file" : "edit", 52.0, 46.0)
+    } else if (what == "objects") {
+        if (!app.running()) { objectbox.openObjects(app) }
+    } else if (what == "sourceStore") {
+        sourcebox.openSources(app)
+    } else if (what == "findBlock") {
+        if (app.view == 2) { app.view = 1 }
+        u.startEdit("find", "")
+    } else if (what == "tidy") {
+        if (app.obj() != null) { app.canvas.tidy() }
+    } else if (what == "zoomIn" || what == "zoomOut") {
+        zones.zoomArea(app, what == "zoomIn" ? 1 : -1)
+    } else if (what == "zoomReset") {
+        zones.zoomArea(app, 0)
+    } else if (what == "toggleGrid" || what == "toggleSnap" || what == "toggleSound" || what == "nextTheme") {
+        if (what == "toggleGrid") { app.set.set("showGrid", app.set.text("showGrid") == "0" ? "40" : "0") }
+        if (what == "toggleSnap") { app.set.set("snap", app.set.text("snap") == "1" ? "10" : "1") }
+        if (what == "toggleSound") { app.set.set("sound", app.set.on("sound") ? "off" : "on") }
+        if (what == "nextTheme") {
+            string now = app.set.text("theme")
+            app.set.set("theme", now == "navy" ? "gray" : (now == "gray" ? "black" : "navy"))
+        }
+        app.apply()
+    } else if (what == "redo") {
+        project.undo(app, false)
+    } else {
+        return false
+    }
+    return true
+}
+function blockAct(Session app, string what) -> bool {
+    if (!(what in ["delete", "copy", "cut", "paste", "prevBlock", "nextBlock", "parentBlock", "childBlock", "firstBlock", "lastBlock", "blockUp", "blockDown", "showCode", "editArg", "tidy"])) { return false }
+    Obj o = app.obj()
+    if (o == null || o.broken != "") { return true }
+    app.canvas.obj = o
+    app.canvas.p = app.p
+    app.canvas.scene = app.scene()
+    list<Block> all = []
+    code.flat(o.scripts, all)
+    all = all.filter(function(Block b) -> bool { return b.op != "loose" })
+    var at = app.canvas.locate(app.canvas.selected)
+    Block now = at == null ? null : at.parent[at.index]
+    int i = -1
+    for k in (0..all.len() - 1) {
+        if (now != null && all[k].id == now.id) { i = k }
+    }
+    if (what == "paste") {
+        if (app.blockClip != null) {
+            Block made = model.copyBlock(app.blockClip)
+            app.canvas.append(made)
+            app.canvas.selected = made.id
+            app.changed()
+        }
+    } else if (what == "tidy") {
+        app.canvas.tidy()
+    } else if (what == "firstBlock" || what == "lastBlock") {
+        if (all.len() > 0) { app.canvas.selected = all[what == "firstBlock" ? 0 : all.len() - 1].id }
+    } else if (now == null) {
+        return true
+    } else if (what == "delete") {
+        app.canvas.remove(now.id)
+        app.canvas.selected = 0
+    } else if (what == "copy" || what == "cut") {
+        now = app.canvas.whole(now)
+        app.blockClip = model.copyBlock(now)
+        if (what == "cut") {
+            app.canvas.remove(now.id)
+            app.canvas.selected = 0
+        }
+    } else if (what == "prevBlock" || what == "nextBlock") {
+        int to = i + (what == "prevBlock" ? -1 : 1)
+        if (to >= 0 && to < all.len()) { app.canvas.selected = all[to].id }
+    } else if (what == "childBlock") {
+        if (now.body.len() > 0) { app.canvas.selected = now.body[0].id }
+    } else if (what == "parentBlock") {
+        for b in all {
+            for k in b.body {
+                if (k.id == now.id) { app.canvas.selected = b.id }
+            }
+            for k in b.other {
+                if (k.id == now.id) { app.canvas.selected = b.id }
+            }
+        }
+    } else if (what == "blockUp" || what == "blockDown") {
+        int to = at.index + (what == "blockUp" ? -1 : 1)
+        if (to >= 0 && to < at.parent.len()) {
+            Block moved = at.parent.pop(at.index)
+            at.parent.insert(to, moved)
+            app.canvas.changed = true
+        }
+    } else if (what == "showCode") {
+        app.canvas.codeBlock = now
+    } else if (what == "editArg") {
+        Spec s = app.cat.find(now.op)
+        if (now.op == "def") {
+            funcbox.openFunc(app, now)
+        } else if (s != null && s.params.len() > 0) {
+            app.canvas.askMode = "expr"
+            app.canvas.askPath = []
+            app.canvas.askKind = s.params[0].kind
+            app.canvas.askBlock = now
+            app.canvas.askParam = 0
+            app.canvas.askX = app.midX + app.midW + 270.0
+            app.canvas.askY = 120.0
+        }
+    }
+    return true
+}
+function objectAct(Session app, string what) -> bool {
+    UI u = app.ui
+    Scene s = app.scene()
+    dict<string:float> dx = {"nudgeLeft": -1.0, "nudgeRight": 1.0, "nudgeUp": 0.0, "nudgeDown": 0.0, "jumpLeft": -10.0, "jumpRight": 10.0, "jumpUp": 0.0, "jumpDown": 0.0}
+    dict<string:float> dy = {"nudgeLeft": 0.0, "nudgeRight": 0.0, "nudgeUp": 1.0, "nudgeDown": -1.0, "jumpLeft": 0.0, "jumpRight": 0.0, "jumpUp": 10.0, "jumpDown": -10.0}
+    dict<string:float> wide = {"wider": 1.0, "narrower": -1.0, "taller": 0.0, "shorter": 0.0, "muchWider": 10.0, "muchNarrower": -10.0, "muchTaller": 0.0, "muchShorter": 0.0}
+    dict<string:float> high = {"wider": 0.0, "narrower": 0.0, "taller": 1.0, "shorter": -1.0, "muchWider": 0.0, "muchNarrower": 0.0, "muchTaller": 10.0, "muchShorter": -10.0}
+    dict<string:float> grow = {"bigger": 1.1, "smaller": 0.9, "muchBigger": 1.5, "muchSmaller": 0.667}
+    if (what in dx) {
+        float step = app.set.num("nudge")
+        if (objects.movable(app).len() > 0) { objects.nudge(app, dx[what] * step, dy[what] * step) }
+    } else if (what in wide || what in grow) {
+        for o in objects.movable(app) {
+            float nw = what in wide ? o.w + wide[what] : floor(o.w * grow[what] + 0.5)
+            float nh = what in wide ? o.h + high[what] : floor(o.h * grow[what] + 0.5)
+            o.w = maxFloat(nw, 4.0)
+            o.h = maxFloat(nh, 4.0)
+            app.changed()
+        }
+    } else if (what == "rotateRight" || what == "rotateLeft" || what == "resetRotation") {
+        for o in objects.movable(app) {
+            o.angle = what == "resetRotation" ? 0.0 : o.angle + (what == "rotateRight" ? -15.0 : 15.0)
+            app.changed()
+        }
+    } else if (what.startsWith("alpha")) {
+        for o in objects.movable(app) {
+            o.alpha = float(what[5:]) else 100.0
+            app.changed()
+        }
+    } else if (what == "toggleVisible" || what == "toggleFixed" || what == "cyclePhysics") {
+        list<string> kinds = blocks.physicsNames()
+        for o in objects.movable(app) {
+            if (what == "toggleVisible") { o.visible = !o.visible }
+            if (what == "toggleFixed") { o.fixed = !o.fixed }
+            if (what == "cyclePhysics") {
+                int at = 0
+                for i in (0..kinds.len() - 1) {
+                    if (kinds[i] == o.physics) { at = i }
+                }
+                o.physics = kinds[(at + 1) % kinds.len()]
+            }
+            app.changed()
+        }
+    } else if (what == "toggleHidden" || what == "toggleLock" || what == "toggleActive") {
+        list<string> names = app.chosen()
+        string seat = what == "toggleHidden" ? "hidden" : (what == "toggleLock" ? "locked" : "active")
+        if (names.len() > 0) { objects.setSeat(app, names, seat, !objects.seatOf(app, names, seat)) }
+    } else if (what == "delete") {
+        objects.deleteObject(app)
+    } else if (what == "copy" || what == "cut") {
+        if (app.chosen().len() == 0) { return true }
+        app.objClip = []
+        for n in app.chosen() {
+            Obj o = s.find(n)
+            if (o.broken == "") { app.objClip.push(model.copyObj(o)) }
+        }
+        if (what == "cut") { objects.deleteObject(app) } else { app.say("${app.objClip.len()}개를 복사했어요") }
+    } else if (what == "paste" || what == "pasteInPlace") {
+        list<string> made = []
+        for o in app.objClip {
+            Obj c = model.copyObj(o)
+            c.name = model.freeName(s, o.name)
+            c.file = ""
+            if (what == "paste") {
+                c.x += 30.0
+                c.y -= 30.0
+            }
+            s.objects.push(c)
+            made.push(c.name)
+        }
+        if (made.len() > 0) {
+            model.tidyGroups(s)
+            app.picked = made[-1]
+            app.also = made
+            app.changed()
+        }
+    } else if (what == "selectAll" || what == "invertSelection") {
+        list<string> now = []
+        if (what != "selectAll") { now = app.chosen() }
+        list<string> next = []
+        for o in s.objects {
+            if (!(o.name in now)) { next.push(o.name) }
+        }
+        app.also = next
+        app.picked = next.len() > 0 ? next[-1] : ""
+    } else if (what == "deselect") {
+        app.also = []
+        app.picked = ""
+    } else if (what == "rename") {
+        Obj o = app.obj()
+        if (o != null && o.broken == "") { u.startEdit("name:" + o.name, o.name) }
+    } else if (what == "nextObject" || what == "prevObject") {
+        objects.stepObject(app, what == "nextObject" ? 1 : -1)
+    } else if (what == "firstObject" || what == "lastObject") {
+        list<Obj> all = outline.front(s)
+        if (all.len() > 0) {
+            sync.readCode(app)
+            app.picked = all[what == "firstObject" ? 0 : all.len() - 1].name
+            app.also = []
+        }
+    } else if (what in ["forward", "backward", "toFront", "toBack"]) {
+        objects.restack(app, what)
+    } else if (what.startsWith("align") || what.startsWith("spread")) {
+        objects.align(app, what)
+    } else if (what == "newObject" || what == "newText") {
+        objects.addObject(app, what == "newObject" ? "오브젝트" : "글상자", what == "newObject" ? "rect" : "text")
+    } else if (what == "colorPicker") {
+        if (app.obj() != null) { app.openPopup("color", app.midX + 20.0, 260.0) }
+    } else {
+        return false
+    }
+    return true
+}

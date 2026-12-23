@@ -1,0 +1,198 @@
+// 무대와 그 아래 실행 막대
+from core.model import Obj
+from core.runtime import Runner
+from core.world import Actor
+from editor.ui import UI
+import editor.player
+import editor.objects
+from editor.session import Session
+
+function PLAYBAR() -> float { return 44.0 }       // 게임 화면 아래 막대의 높이
+
+// 게임 화면 아래의 막대: 왼쪽에 실행, 오른쪽에 크게 보기
+function playBar(Session app, float x, float y, float w) -> void {
+    UI u = app.ui
+    app.g.rect(x, y, w, PLAYBAR(), 0.0, app.t.bg)
+    app.g.rect(x, y, w, 1.0, 0.0, app.t.line)
+    app.g.rect(x, y + PLAYBAR() - 1.0, w, 1.0, 0.0, app.t.line)
+    float by = y + 7.0
+    if (!app.running()) {
+        if (u.iconButton(x + 12.0, by, 92.0, 30.0, "play", "실행", "go")) { player.play(app, false) }
+        u.hint(x + 12.0, by, 92.0, 30.0, "${app.keyHint("run")}. ${app.keyHint("runHere")}는 지금 장면부터")
+    } else if (u.iconButton(x + 12.0, by, 92.0, 30.0, "stop", "정지", "stop")) {
+        player.stop(app)
+    }
+    if (u.iconButton(x + w - 116.0, by, 104.0, 30.0, app.big ? "shrink" : "expand", app.big ? "작게 보기" : "크게 보기", "ghost")) {
+        if (!app.running()) { player.play(app, false) }
+        app.big = !app.big
+    }
+}
+function refreshPreview(Session app) -> void {
+    if (app.stale || app.preview == null) {
+        app.preview = Runner(app.p, app.folder, app.cat, app.sound)
+        app.preview.everything = true
+        app.preview.anySource = true
+        app.preview.resetVars()
+        app.preview.load(app.scene().name, false)
+        for o in app.scene().objects {
+            if (o.active && !o.hidden) { continue }
+            for a in app.preview.group(o.name) { a.visible = false }
+        }
+        app.stale = false
+    }
+}
+function stage(Session app, float x, float y, float w, float h) -> void {
+    UI u = app.ui
+    float s = maxFloat(minFloat(w / float(app.p.width), h / float(app.p.height)), 0.01)
+    // 편집할 때만 키우고 옮긴다. 게임은 언제나 화면에 맞춘다
+    float k = app.running() ? 1.0 : app.zoneOf("무대")
+    s *= k
+    app.sw = float(app.p.width) * s
+    app.sh = float(app.p.height) * s
+    float farX = maxFloat((app.sw - w) / 2.0, 0.0)
+    float farY = maxFloat((app.sh - h) / 2.0, 0.0)
+    if (!u.down) { app.panning = false }
+    if (u.space && u.pressed && !app.running() && u.over(x, y, w, h)) {
+        app.panning = true
+        app.panFromX = u.mx - app.panX
+        app.panFromY = u.my - app.panY
+        u.pressed = false
+    }
+    if (app.panning) {
+        app.panX = u.mx - app.panFromX
+        app.panY = u.my - app.panFromY
+    }
+    if (!app.running()) {
+        app.panX = maxFloat(minFloat(app.panX, farX), 0.0 - farX)
+        app.panY = maxFloat(minFloat(app.panY, farY), 0.0 - farY)
+    }
+    app.sx = x + (w - app.sw) / 2.0 + (k == 1.0 ? 0.0 : app.panX)
+    app.sy = y + (h - app.sh) / 2.0 + (k == 1.0 ? 0.0 : app.panY)
+    app.g.rect(x, y, w, h, 0.0, "#0b0e12")
+    float wx = (u.mx - app.sx - app.sw / 2.0) / s
+    float wy = (app.sy + app.sh / 2.0 - u.my) / s
+    bool over = u.over(app.sx, app.sy, app.sw, app.sh) && u.over(x, y, w, h)
+    u.spot("stage", app.sx + app.sw / 2.0 - 2.0, app.sy + app.sh / 2.0 - 2.0, 4.0, 4.0)
+    if (app.world != null) {
+        Runner run = app.world
+        run.input.read(u.focus == "" && app.popup == "" && !u.fake)
+        for k in app.held { run.input.held[k] = true }
+        run.input.mouseX = wx
+        run.input.mouseY = wy
+        run.input.down = u.down && over
+        run.input.rightHeld = u.rightWas && over
+        if (u.rightPressed && over) { run.input.rightClicked = true }
+        if (u.pressed && over) {
+            u.stopEdit()
+            run.input.clicked = true
+        }
+        app.g.bump = 0.0
+        run.draw(app.g, app.sx, app.sy, app.sw, app.sh)
+        app.g.bump = 2.0
+        return
+    }
+    refreshPreview(app)
+    app.g.bump = 0.0
+    app.g.clip(x, y, w, h)
+    app.preview.draw(app.g, app.sx, app.sy, app.sw, app.sh)
+    app.g.unclip()
+    app.g.bump = 2.0
+    if (app.running()) {
+        app.g.rectAlpha(app.sx, app.sy, app.sw, app.sh, 0.0, "#0b0e12", 0.72)
+        string text = app.buildFor == "play" ? "컴파일하는 중  ${int(time.now() - app.buildStart)}초" : "실행 중"
+        app.g.textCenter(text, app.sx, app.sy, app.sw, app.sh, 14.0, false, app.t.ink)
+        return
+    }
+    Obj o = app.obj()
+    app.g.clip(x, y, w, h)
+    app.g.clip(app.sx, app.sy, app.sw, app.sh)
+    float gap = app.set.num("showGrid")
+    if (gap > 0.0) {
+        for i in (int(0.0 - float(app.p.width) / 2.0 / gap)..int(float(app.p.width) / 2.0 / gap)) { app.g.rectAlpha(app.sx + app.sw / 2.0 + float(i) * gap * s, app.sy, 1.0, app.sh, 0.0, "#8d99a9", i == 0 ? 0.6 : 0.25) }
+        for i in (int(0.0 - float(app.p.height) / 2.0 / gap)..int(float(app.p.height) / 2.0 / gap)) { app.g.rectAlpha(app.sx, app.sy + app.sh / 2.0 + float(i) * gap * s, app.sw, 1.0, 0.0, "#8d99a9", i == 0 ? 0.6 : 0.25) }
+    }
+    if (app.scene().objects.len() == 0) {
+        app.g.rectAlpha(app.sx, app.sy + app.sh / 2.0 - 30.0, app.sw, 60.0, 0.0, "#0b0e12", 0.72)
+        app.g.textCenter("오브젝트가 없습니다", app.sx, app.sy + app.sh / 2.0 - 24.0, app.sw, 24.0, 14.0, true, app.t.ink)
+        app.g.textCenter("그림을 끌어다 놓거나 상단의 오브젝트에서 추가하세요", app.sx, app.sy + app.sh / 2.0, app.sw, 22.0, 12.0, false, app.t.dim)
+    }
+    float bw = 0.0
+    for n in app.chosen() {
+        Obj each = app.scene().find(n)
+        if (n != app.picked) { app.g.outline(app.sx + app.sw / 2.0 + (each.x - each.w / 2.0) * s - 2.0, app.sy + app.sh / 2.0 - (each.y + each.h / 2.0) * s - 2.0, each.w * s + 4.0, each.h * s + 4.0, "#7fa5ff", 1.0) }
+    }
+    if (o != null) {
+        bw = o.w
+        for a in app.preview.group(o.name) { bw = a.w }
+        float bx = app.sx + app.sw / 2.0 + (o.x - bw / 2.0) * s
+        float by = app.sy + app.sh / 2.0 - (o.y + o.h / 2.0) * s
+        app.g.outline(bx - 2.0, by - 2.0, bw * s + 4.0, o.h * s + 4.0, app.t.main, 1.5)
+        app.g.frame(bx + bw * s - 3.0, by + o.h * s - 3.0, 8.0, 8.0, 1.0, "#ffffff", app.t.main, 1.5)
+        u.spot("handle", bx + bw * s - 1.0, by + o.h * s - 1.0, 4.0, 4.0)
+        u.spot("body", bx + bw * s / 2.0 - 1.0, by + o.h * s / 2.0 - 1.0, 2.0, 2.0)
+        if (o.broken == "" && !o.locked && u.pressed && u.over(bx + bw * s - 6.0, by + o.h * s - 6.0, 14.0, 14.0)) {
+            app.dragKind = "size"
+            u.stopEdit()
+        }
+    }
+    app.g.unclip()
+    app.g.unclip()
+    if (u.pressed && over && app.dragKind == "") {
+        u.stopEdit()
+        int i = app.preview.actors.len() - 1
+        Actor hit = null
+        while (i >= 0 && hit == null) {
+            Actor a = app.preview.actors[i]
+            Obj each = app.scene().find(a.name)
+            bool free = each != null && each.active && !each.hidden && !each.locked
+            if (free && fabs(wx - a.x) <= maxFloat(a.w / 2.0, 6.0) && fabs(wy - a.y) <= maxFloat(a.h / 2.0, 6.0)) { hit = a }
+            i -= 1
+        }
+        if (hit != null) {
+            if (!u.ctrl && !u.shift && !(hit.name in app.chosen())) { app.also = [] }
+            if (u.ctrl) { objects.choose(app, hit.name) } else { app.picked = hit.name }
+            o = app.obj()
+            if (o != null && o.broken == "") {
+                app.dragKind = "move"
+                app.dragX = wx - o.x
+                app.dragY = wy - o.y
+            }
+        }
+    }
+    if (app.dragKind != "" && o != null) {
+        if (u.down) {
+            float step = app.set.num("snap")
+            float nx = floor((wx - app.dragX) / step + 0.5) * step
+            float ny = floor((wy - app.dragY) / step + 0.5) * step
+            if (app.dragKind == "move" && (nx != o.x || ny != o.y)) {
+                objects.nudge(app, nx - o.x, ny - o.y)
+            } else if (app.dragKind == "size") {
+                float left = o.x - bw / 2.0
+                float top = o.y + o.h / 2.0
+                float nw = maxFloat(floor(wx - left + 0.5), 4.0)
+                float nh = maxFloat(floor(top - wy + 0.5), 4.0)
+                if (o.shape == "text") { nw = o.w }
+                if ((u.shift || o.shape == "image") && o.h > 0.0) { nh = maxFloat(floor(nw * o.h / o.w + 0.5), 4.0) }
+                if (nw != o.w || nh != o.h) {
+                    if (o.shape != "text") { o.x = left + nw / 2.0 }
+                    o.y = top - nh / 2.0
+                    o.w = nw
+                    o.h = nh
+                    app.changed()
+                }
+            }
+        } else {
+            app.dragKind = ""
+        }
+    } else if (!u.down) {
+        app.dragKind = ""
+    }
+    if (over && app.set.on("coords")) {
+        string at = "${int(floor(wx))}, ${int(floor(wy))}"
+        float tw = app.g.monoWidth(at, 11.0)
+        float right = minFloat(app.sx + app.sw, x + w)
+        float low = minFloat(app.sy + app.sh, y + h)
+        app.g.rectAlpha(right - tw - 14.0, low - 20.0, tw + 10.0, 16.0, 3.0, "#0b0e12", 0.7)
+        app.g.mono(at, right - tw - 9.0, low - 18.0, 11.0, app.t.dim)
+    }
+}

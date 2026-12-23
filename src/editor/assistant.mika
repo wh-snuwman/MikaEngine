@@ -1,0 +1,113 @@
+// AI에게 부탁하기와 AI 탭
+import core.model
+import editor.ai
+import editor.files
+from core.blocks import Catalog
+from editor.ui import UI
+from editor.ai import Job, Turn
+import editor.project
+import editor.sync
+import editor.player
+from editor.session import Session
+
+function sendAsk(Session app, string text) -> void {
+    if (text.trim() == "" || app.job != null) {
+        return
+    }
+    app.dock = "AI"
+    app.dockOpen = true
+    if (app.backend == "") {
+        app.history.push(Turn("error", "AI가 연결되지 않았어요. Claude Code를 설치해 로그인하거나 ANTHROPIC_API_KEY 환경 변수를 정한 뒤 엔진을 다시 켜 주세요."))
+        return
+    }
+    sync.readCode(app)
+    player.recheck(app)
+    list<string> bad = []
+    for n in app.problems { bad.push(n.text) }
+    for n in app.console {
+        if (n.kind == "problem" && !(n.text in bad)) { bad.push(n.text) }
+    }
+    string prompt = ai.userPrompt(app.p, app.cat, app.scene(), app.picked, app.history, bad, text)
+    app.history.push(Turn("me", text))
+    Job j = Job(text)
+    j.scene = app.scene().name
+    j.by = app.backend
+    j.model = app.set.text("aiModel")
+    j.effort = app.set.text("aiEffort")
+    j.tries = int(app.set.num("aiTries"))
+    app.job = j
+    async ai.work(j, Catalog(), model.parseProject(model.dump(app.p)) else app.p, prompt, files.work())
+}
+function pollAsk(Session app) -> void {
+    if (app.job == null || !app.job.done) {
+        return
+    }
+    Job j = app.job
+    app.job = null
+    if (!j.ok) {
+        app.history.push(Turn("error", j.problem))
+        return
+    }
+    app.history.push(Turn("ai", j.reply == "" ? "적용했어요." : j.reply))
+    if (j.result != null) {
+        player.stop(app)
+        sync.readCode(app)
+        project.record(app)
+        project.setProject(app, j.result)
+        for i in (0..app.p.scenes.len() - 1) {
+            if (app.p.scenes[i].name == j.scene) { app.sceneAt = i }
+        }
+        if (app.scene().find(j.object) != null) { app.picked = j.object }
+        if (app.obj() == null) { app.pickFirst() }
+        app.console = []
+        app.touched = true
+        app.say("AI가 바꾼 내용을 넣었어요. ${app.keyHint("undo")}로 취소할 수 있어요")
+    }
+}
+function aiPanel(Session app, float x, float y, float w, float h) -> void {
+    UI u = app.ui
+    list<string> lines = []
+    list<string> colors = []
+    for t in app.history {
+        for line in app.g.wrap(t.text, 13.0, false, w - 60.0) {
+            lines.push(line)
+            colors.push(t.who == "me" ? app.t.dim : (t.who == "error" ? app.t.stop : app.t.ink))
+        }
+    }
+    if (app.job != null) {
+        lines.push("${app.job.step}  ${int(time.now() - app.job.started)}초")
+        colors.push(app.t.warn)
+    }
+    float vh = h - 40.0
+    float content = float(lines.len()) * 21.0 + 6.0
+    // 새 줄이 생기면 맨 아래를 보여 준다
+    if (u.scrolls.get("chatlen", 0.0) != float(lines.len())) {
+        u.scrolls["chatlen"] = float(lines.len())
+        u.scrolls["chat"] = 100000.0
+    }
+    float at = u.scroll("chat", x, y, w, vh, content)
+    app.g.clip(x, y, w, vh)
+    if (lines.len() == 0) { app.g.text("게임 전체를 읽고 Mika 파일을 직접 고칩니다. 검사와 실행을 통과한 결과만 적용됩니다.", x + 18.0, y + 4.0, 13.0, app.t.faint) }
+    for i in (0..lines.len() - 1) { app.g.text(lines[i], x + 18.0, y + 3.0 + float(i) * 21.0 - at, 13.0, colors[i]) }
+    app.g.unclip()
+    u.scrollBar("chat", x + w - 8.0, y, vh, at, content)
+    bool busy = app.job != null
+    float iy = y + h - 36.0
+    app.ask = u.field("ai", x + 12.0, iy, w - 108.0, 30.0, app.ask, "예) 적이 플레이어를 발견하면 속도를 올려 추격하게 해 줘")
+    bool go = u.focus == "ai" && u.submitted
+    if (busy) {
+        if (u.button(x + w - 90.0, iy, 80.0, 30.0, "중단", "plain")) {
+            app.job.cancel = true
+            app.job = null
+            app.history.push(Turn("error", "요청을 중단했어요."))
+        }
+    } else if (u.button(x + w - 90.0, iy, 80.0, 30.0, "보내기", "main")) {
+        go = true
+    }
+    if (go && !busy && app.ask.trim() != "") {
+        string text = app.ask
+        app.ask = ""
+        u.stopEdit()
+        sendAsk(app, text)
+    }
+}

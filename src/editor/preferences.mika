@@ -1,0 +1,188 @@
+// 설정 창
+from editor.ui import UI
+import editor.settings
+import editor.saving
+import editor.transfer
+import editor.widgets
+from editor.session import Session
+
+function settingsPopup(Session app) -> void {
+    UI u = app.ui
+    settings.Settings s = app.set
+    if (!widgets.dialog(app, "설정", 780.0, 560.0)) { return }
+    float x = app.popX
+    float y = app.popY + 46.0
+    float h = app.boxH - 46.0
+    list<string> tabs = ["일반", "화면", "블록", "코드", "무대", "실행", "AI", "프로젝트", "단축키"]
+    app.g.rect(x + 150.0, y, 1.0, h, 0.0, app.t.line)
+    for i in (0..tabs.len() - 1) {
+        float ty = y + 8.0 + float(i) * 32.0
+        bool on = tabs[i] == app.setTab
+        bool hot = u.over(x + 8.0, ty, 134.0, 30.0)
+        u.spot("tab:" + tabs[i], x + 8.0, ty, 134.0, 30.0)
+        if (on || hot) { app.g.rect(x + 8.0, ty, 134.0, 30.0, 8.0, on ? app.t.pick : app.t.soft) }
+        app.g.text(tabs[i], x + 20.0, ty + 7.0, 13.0, on ? "#ffffff" : app.t.ink)
+        if (hot && u.pressed) {
+            u.stopEdit()
+            app.setTab = tabs[i]
+            app.keyWait = ""
+        }
+    }
+    if (u.button(x + 8.0, y + h - 38.0, 134.0, 28.0, "모두 기본값으로", "ghost")) {
+        s.reset()
+        app.apply()
+        app.say("설정을 기본값으로 되돌렸어요")
+    }
+    float rx = x + 170.0
+    float rw = app.boxW - 190.0
+    float ry = y + 10.0
+    if (app.setTab == "프로젝트") {
+        projectSettings(app, rx, ry, rw)
+        return
+    }
+    if (app.setTab == "단축키") {
+        keySettings(app, rx, ry, rw)
+        return
+    }
+    for o in s.all {
+        if (o.tab != app.setTab) { continue }
+        settingRow(app, o, rx, ry, rw)
+        ry += 54.0
+    }
+    if (app.setTab == "AI") { app.g.text(app.g.fit(app.backend == "" ? "지금은 연결되어 있지 않습니다" : "지금 연결: " + (app.backend == "api" ? "API" : "Claude Code") + ". API 키는 이 화면에 적지 않고 환경 변수에서 읽습니다", 12.0, false, rw), rx, ry + 8.0, 12.0, app.t.dim) }
+    if (app.setTab == "화면") {
+        if (u.button(rx, ry + 8.0, 150.0, 28.0, "패널 크기 처음대로", "plain")) {
+            app.center = 0.0
+            app.split = 0.5
+            app.dockHigh = 176.0
+        }
+    }
+}
+function rowText(Session app, string label, string help, float x, float y, float w, float room) -> void {
+    app.g.text(label, x, y + (help == "" ? 13.0 : 5.0), 13.0, app.t.ink)
+    if (help != "") { app.g.text(app.g.fit(help, 12.0, false, room), x, y + 24.0, 12.0, app.t.faint) }
+    app.g.rect(x, y + 49.0, w, 1.0, 0.0, app.t.soft)
+}
+function settingRow(Session app, settings.Option o, float x, float y, float w) -> void {
+    UI u = app.ui
+    float room = w
+    if (o.kind == "pick") {
+        float each = 40.0
+        for n in o.names { each = maxFloat(each, app.g.textWidth(n, 13.0, false) + 22.0) }
+        room = w - each * float(o.names.len()) - 12.0
+    } else if (o.kind != "switch") { room = w - 190.0 }
+    rowText(app, o.label, o.help, x, y, w, room)
+    string now = app.set.text(o.id)
+    string next = now
+    float right = x + w
+    if (o.kind == "switch") {
+        bool on = now == "on"
+        float bx = right - 38.0
+        u.spot("set:" + o.id, bx, y + 10.0, 38.0, 20.0)
+        app.g.rect(bx, y + 11.0, 38.0, 20.0, 10.0, on ? app.t.main : app.t.soft)
+        app.g.rect(on ? bx + 21.0 : bx + 3.0, y + 14.0, 14.0, 14.0, 7.0, on ? "#ffffff" : app.t.dim)
+        if (u.clicked(x, y, w, 48.0)) { next = on ? "off" : "on" }
+    } else {
+        int at = 0
+        for i in (0..o.values.len() - 1) {
+            if (o.values[i] == now) { at = i }
+        }
+        if (o.kind == "pick") {
+            float each = 40.0
+            for n in o.names { each = maxFloat(each, app.g.textWidth(n, 13.0, false) + 22.0) }
+            float bw = each * float(o.names.len())
+            int got = u.segments(right - bw, y + 7.0, bw, 28.0, o.names, at)
+            for i in (0..o.names.len() - 1) { u.spot("set:${o.id}:${o.values[i]}", right - bw + each * float(i), y + 7.0, each, 28.0) }
+            next = o.values[got]
+        } else if (o.kind == "step") {
+            float bx = right - 160.0
+            app.g.rect(bx, y + 7.0, 160.0, 28.0, 4.0, app.t.bg)
+            app.g.textCenter(o.names[at], bx + 30.0, y + 7.0, 100.0, 28.0, 13.0, false, app.t.ink)
+            if (u.button(bx + 2.0, y + 9.0, 26.0, 24.0, "<", at > 0 ? "ghost" : "off")) { next = o.values[at - 1] }
+            if (u.button(bx + 132.0, y + 9.0, 26.0, 24.0, ">", at < o.values.len() - 1 ? "ghost" : "off")) { next = o.values[at + 1] }
+            u.spot("set:${o.id}:prev", bx + 2.0, y + 9.0, 26.0, 24.0)
+            u.spot("set:${o.id}:next", bx + 132.0, y + 9.0, 26.0, 24.0)
+        } else {
+            for i in (0..o.values.len() - 1) {
+                float bx = right - 30.0 * float(o.values.len() - i)
+                app.g.frame(bx + 3.0, y + 9.0, 24.0, 24.0, 12.0, o.values[i], i == at ? "#ffffff" : o.values[i], 2.0)
+                u.spot("set:${o.id}:${o.values[i]}", bx + 3.0, y + 9.0, 24.0, 24.0)
+                if (u.clicked(bx, y + 6.0, 30.0, 30.0)) { next = o.values[i] }
+            }
+        }
+    }
+    if (next != now) {
+        app.set.set(o.id, next)
+        app.apply()
+        if (o.id == "view") { app.view = int(next) else 1 }
+    }
+}
+function projectSettings(Session app, float x, float y, float w) -> void {
+    UI u = app.ui
+    rowText(app, "이름", "창 제목과 내보내는 파일의 이름", x, y, w, w - 270.0)
+    string name = u.field("set.name", x + w - 260.0, y + 7.0, 260.0, 28.0, app.p.name, "이름").replace("\"", "")
+    if (name.trim() != "" && name != app.p.name) {
+        app.p.name = name
+        saving.retitle(app)
+        app.touched = true
+    }
+    y += 54.0
+    rowText(app, "게임 화면 크기", "가로와 세로. 엔터를 누르면 바뀐다", x, y, w, w - 180.0)
+    string wide = u.field("set.w", x + w - 172.0, y + 7.0, 78.0, 28.0, string(app.p.width), "960")
+    app.g.textCenter("×", x + w - 94.0, y + 7.0, 16.0, 28.0, 13.0, false, app.t.dim)
+    string high = u.field("set.h", x + w - 78.0, y + 7.0, 78.0, 28.0, string(app.p.height), "540")
+    int nw = u.focus == "set.w" && !u.submitted ? app.p.width : minInt(maxInt(int(wide) else app.p.width, 160), 4096)
+    int nh = u.focus == "set.h" && !u.submitted ? app.p.height : minInt(maxInt(int(high) else app.p.height, 120), 4096)
+    if (nw != app.p.width || nh != app.p.height) {
+        app.p.width = nw
+        app.p.height = nh
+        app.changed()
+    }
+    if (u.submitted) { u.stopEdit() }
+    y += 54.0
+    rowText(app, "폴더", app.folder, x, y, w, w - 120.0)
+    if (u.button(x + w - 100.0, y + 9.0, 100.0, 28.0, "폴더 열기", "plain")) { transfer.showFolder(app) }
+    y += 54.0
+    int count = 0
+    for s in app.p.scenes { count += s.objects.len() }
+    app.g.text("장면 ${app.p.scenes.len()}개, 오브젝트 ${count}개, 게임 변수 ${app.p.varNames.len()}개", x, y + 8.0, 12.0, app.t.dim)
+}
+function keySettings(Session app, float x, float y, float w) -> void {
+    UI u = app.ui
+    app.g.text(app.keyWait == "" ? "바꿀 동작을 누른 뒤 새 키를 누르세요" : "새 키를 누르세요. Esc는 취소", x, y + 4.0, 12.0, app.keyWait == "" ? app.t.dim : app.t.warn)
+    y += 28.0
+    for k in app.set.keys {
+        string combo = app.set.text("key." + k.id)
+        app.g.text(k.label, x, y + 8.0, 13.0, app.t.ink)
+        bool on = app.keyWait == k.id
+        if (u.button(x + w - 150.0, y + 2.0, 150.0, 28.0, on ? "..." : settings.keyLabel(combo), on ? "main" : "plain")) {
+            app.keyWait = on ? "" : k.id
+            return
+        }
+        u.spot("key:" + k.id, x + w - 150.0, y + 2.0, 150.0, 28.0)
+        app.g.rect(x, y + 34.0, w, 1.0, 0.0, app.t.soft)
+        y += 38.0
+    }
+    if (app.keyWait == "") { return }
+    for code in u.keys {
+        bool f = code >= 290 && code <= 301
+        if (!f && !(code >= 65 && code <= 90 || code >= 48 && code <= 57)) { continue }
+        if (!f && !u.ctrl) {
+            app.say("글자 키는 Ctrl과 함께 눌러 주세요")
+            continue
+        }
+        string with_ = (u.ctrl ? "C" : "") + (u.shift ? "S" : "")
+        string combo = with_ == "" ? string(code) : with_ + "+" + string(code)
+        string used = app.set.owner(combo, app.keyWait)
+        // 글을 쓸 때 늘 쓰는 키는 내주지 않는다
+        if (combo in ["C+65", "C+67", "C+86", "C+88"]) { used = "글 편집" }
+        if (used != "") {
+            app.say("${settings.keyLabel(combo)}은(는) 이미 쓰고 있어요: ${used}")
+            return
+        }
+        app.set.set("key." + app.keyWait, combo)
+        app.keyWait = ""
+        app.apply()
+        return
+    }
+}

@@ -1,0 +1,152 @@
+// 블록과 코드를 쓰는 곳
+import core.store
+import editor.ai
+from core.blocks import Spec
+from core.model import Obj
+from editor.ui import UI
+import editor.sync
+import editor.args
+import editor.funcbox
+from editor.session import Session
+
+// 오른쪽: 블록과 코드
+function work(Session app, float x, float y, float w, float h) -> void {
+    UI u = app.ui
+    Obj o = app.obj()
+    app.g.rect(x, y, w, 34.0, 0.0, app.t.bg)
+    if (o != null) {
+        string name = ai.fileOf(o)
+        float tw = app.g.monoWidth(name, 13.0) + 28.0
+        app.g.rect(x, y, tw, 34.0, 0.0, app.t.edit)
+        app.g.rect(x, y, tw, 2.0, 0.0, o.broken != "" ? app.t.stop : app.t.main)
+        app.g.mono(name, x + 14.0, y + 9.0, 13.0, app.t.ink)
+        if (w - tw > 300.0) { app.g.mono(app.g.monoFit("${app.folder}/scenes/${store.safe(app.scene().name)}", 12.0, w - tw - 240.0), x + tw + 12.0, y + 10.0, 12.0, app.t.faint) }
+    }
+    app.view = u.segments(x + w - 198.0, y + 4.0, 190.0, 26.0, ["블록", "분할", "코드"], app.view)
+    float top = y + 34.0
+    float ch = h - 34.0
+    app.canvas.p = app.p
+    app.canvas.scene = app.scene()
+    app.canvas.obj = o
+    sync.writeCode(app)
+    float px = x
+    float cw = w
+    float cy = top
+    float eh = ch
+    // 목록은 배율만큼 넓어지되 반을 넘지 않는다
+    float fk = app.zoneOf("블록")
+    float pk = app.zoneOf("블록 목록")
+    float pw = w < 560.0 ? floor(w * 0.5) : 252.0
+    if (pk != 1.0) {
+        pw = minFloat(floor(252.0 * pk), floor(w * 0.5))
+        pk = minFloat(pk, maxFloat(pw / 252.0, 0.6))
+    }
+    float bx = x + pw
+    float bw = w - pw
+    float bh = ch
+    if (app.view < 2) {
+        bool empty = app.canvas.held == null && app.canvas.pull == null
+        app.area("블록 목록", x, top, pw, ch)
+        u.enter(pk)
+        app.canvas.palette(x / pk, top / pk, pw / pk, ch / pk)
+        u.leave()
+        // 목록에서 집은 자리를 블록 필드의 좌표로 바꾼다
+        if (empty && (app.canvas.held != null || app.canvas.pull != null)) {
+            app.canvas.pressX *= pk / fk
+            app.canvas.pressY *= pk / fk
+        }
+        // 폭이 넉넉하면 나란히, 좁으면 위아래로 나눈다
+        bool tall = app.view == 1 && bw < 440.0
+        if (app.view == 1 && !tall) { bw = floor((w - pw) * app.split) }
+        if (tall) { bh = floor(ch * app.split) }
+        bool edge = tall ? u.over(bx, top + bh - 3.0, bw, 6.0) : u.over(bx + bw - 3.0, top, 5.0, ch)
+        if (app.view == 1 && u.pressed && edge) {
+            app.grip = "split"
+            u.pressed = false
+        }
+        if (app.grip == "split") { app.split = maxFloat(minFloat(tall ? (u.my - top) / ch : (u.mx - bx) / (w - pw), 0.8), 0.2) }
+        app.area("블록", bx, top, bw, bh)
+        u.enter(fk)
+        app.canvas.scripts(bx / fk, top / fk, bw / fk, bh / fk)
+        u.leave()
+        px = tall ? bx : bx + bw
+        cw = x + w - px
+        if (tall) {
+            cy = top + bh
+            eh = ch - bh
+            app.g.rect(px, cy, cw, 1.0, 0.0, app.t.line)
+            cy += 1.0
+            eh -= 1.0
+        }
+    }
+    if (app.view > 0 && o != null) {
+        app.g.rect(px, cy, 1.0, eh, 0.0, app.t.line)
+        float ck = app.zoneOf("코드")
+        app.area("코드", px, cy, cw, eh)
+        u.enter(ck)
+        app.code.draw((px + 1.0) / ck, cy / ck, (cw - 1.0) / ck, eh / ck)
+        u.leave()
+        if (app.code.changed) {
+            app.code.changed = false
+            app.parseAt = time.now() + 0.18
+            app.touched = true
+        } else if (app.code.moved && app.parseAt == 0.0) {
+            sync.caretToBlock(app)
+        }
+        app.code.moved = false
+    } else if (app.view > 0) {
+        app.g.rect(px, cy, cw, eh, 0.0, app.t.edit)
+    }
+    if (app.shownBlock != app.canvas.selected) { sync.markBlock(app, true) }
+    if (app.canvas.codeBlock != null) {
+        int id = app.canvas.codeBlock.id
+        app.canvas.codeBlock = null
+        app.canvas.held = null
+        if (app.view == 0) { app.view = 1 }
+        for i in (0..app.blockIds.len() - 1) {
+            if (app.blockIds[i] == id) { app.code.goLine(app.blockFrom[i]) }
+        }
+    }
+    if (app.view < 2) {
+        u.enter(fk)
+        app.canvas.dragging(x / fk, pw / fk, bx / fk, top / fk, bw / fk, bh / fk)
+        u.leave()
+        u.enter(pk)
+        app.canvas.peeking()
+        u.leave()
+    }
+    if (app.canvas.changed) {
+        app.canvas.changed = false
+        app.changed()
+    }
+    if (app.canvas.askBlock != null) {
+        app.editBlock = app.canvas.askBlock
+        app.editParam = app.canvas.askParam
+        app.canvas.askBlock = null
+        app.editPath = app.canvas.askPath
+        app.editMode = app.canvas.askMode
+        app.editKind = app.canvas.askKind
+        Spec s = app.cat.find(app.editBlock.op)
+        while (app.editBlock.args.len() < s.params.len()) { app.editBlock.args.push(s.params[app.editBlock.args.len()].def) }
+        // 여러 줄은 칸에서 고칠 수 없으므로 코드에서 고친다
+        if ("\n" in args.argValue(app)) {
+            app.canvas.codeBlock = app.editBlock
+            return
+        }
+        app.openPopup("arg", app.canvas.askX * fk, app.canvas.askY * fk + 4.0)
+        if (args.typedKind(app, app.editKind)) { u.startEdit(args.argId(app), args.argValue(app)) }
+    }
+    if (app.canvas.menuBlock != null) {
+        app.editBlock = app.canvas.menuBlock
+        app.canvas.menuBlock = null
+        app.openPopup("block", u.mx, u.my)
+    }
+    if (app.canvas.askFunc) {
+        app.canvas.askFunc = false
+        funcbox.openFunc(app, app.canvas.askDef)
+    }
+    if (app.canvas.menuBlank) {
+        app.canvas.menuBlank = false
+        app.openPopup("blank", u.mx, u.my)
+    }
+}

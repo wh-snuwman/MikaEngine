@@ -1,0 +1,179 @@
+// 프로젝트 열기, 되돌리기, 바깥에서 바뀐 파일 읽기
+import core.model
+import core.code
+import core.store
+import core.sources
+import editor.files
+from core.blocks import Catalog
+from core.model import Project, Scene
+import editor.saving
+import editor.sync
+import editor.player
+import editor.assets
+from editor.session import Session
+
+// 예전 형식(project.json)은 Mika 파일로 바꾸고, 원본은 project.old.json으로 남긴다
+function convert(string folder, Catalog cat) -> Project {
+    Project p = model.parseProject(file.read(folder + "/project.json") else "") else return
+    model.modernize(p, cat)
+    dict<string:string> disk = {}
+    store.save(folder, store.filesOf(p, cat), disk) else return
+    if (!files.copy(folder + "/project.json", folder + "/project.old.json")) { return error("원본을 옮겨 두지 못했어요") }
+    file.remove(folder + "/project.json") else return
+    return p
+}
+function openFolder(string folder, Catalog cat) -> Project {
+    if (file.exists(folder + "/project.mika")) { return store.loadFolder(folder, cat) }
+    return convert(folder, cat)
+}
+
+function open(Session app, string folder) -> bool {
+    bool old = !file.exists(folder + "/project.mika")
+    var got = openFolder(folder, app.cat)
+    if (got is error) {
+        app.say("열 수 없어요: " + got.message)
+        return false
+    }
+    Project p = got
+    player.stop(app)
+    saving.save(app)
+    if (app.job != null) {
+        app.job.cancel = true
+        app.job = null
+    }
+    app.folder = folder
+    app.console = []
+    setProject(app, p)
+    readDisk(app)
+    app.sceneAt = 0
+    app.srcs = sources.Shelf(folder)
+    assets.adoptImages(app)
+    app.pickFirst()
+    app.snap = model.dump(app.p)
+    app.undos = []
+    app.redos = []
+    app.history = []
+    app.readyKey = ""
+    app.warmAt = time.now() + 1.0
+    app.code.top()
+    file.write(files.work() + "/last.txt", folder) else false
+    if (!file.exists(folder + "/build.bat")) { saving.writeBat(app) }
+    saving.retitle(app)
+    if (old) { app.print_("info", "예전 형식의 게임을 Mika 파일로 바꿨어요. 원본: ${folder}/project.old.json") }
+    return true
+}
+function readDisk(Session app) -> void {
+    app.disk = {}
+    for path in store.filesOf(app.p, app.cat).paths {
+        string text = file.read(app.folder + "/" + path) else ""
+        if (text != "") { app.disk[path] = text }
+    }
+}
+function setProject(Session app, Project p) -> void {
+    app.p = p
+    app.popup = ""
+    app.canvas.held = null
+    app.canvas.drag = []
+    app.canvas.was = []
+    app.canvas.target = null
+    app.canvas.selected = 0
+    app.stale = true
+    app.codeStale = true
+    app.codeOf = ""
+    app.checkStale = true
+}
+function create(Session app, string sample) -> void {
+    string name = sample == "" ? "새 게임" : sample
+    string path = files.freeFolder("projects", name)
+    file.mkdir(path) else false
+    if (sample == "") {
+        Project p = Project("새 게임")
+        p.setVar("score", "0")
+        Scene s = Scene("게임")
+        p.scenes.push(s)
+        dict<string:string> disk = {}
+        store.save(path, store.filesOf(p, app.cat), disk) else false
+    } else {
+        files.copyFolder("samples/" + sample, path)
+    }
+    if (!file.isDir(path + "/sources")) { file.mkdir(path + "/sources") else false }
+    open(app, path)
+}
+// 바뀐 것이 있으면 되돌리기 목록에 올리고 곧 저장한다
+function commit(Session app) -> void {
+    if (!app.touched) { return }
+    if (app.ui.down || app.ui.focus != "" && app.ui.focus != "ai" && app.ui.focus != "code" && app.ui.focus != "find") {
+        return
+    }
+    // 코드는 잠깐 멈췄을 때마다 한 단계로 묶는다
+    if (app.ui.focus == "code" && (app.parseAt > 0.0 || time.now() - app.code.typedAt < 0.6)) { return }
+    record(app)
+}
+function saveLater(Session app) -> void {
+    app.unsaved = true
+    if (app.set.on("autosave")) { app.saveAt = time.now() + app.set.num("saveDelay") }
+}
+function record(Session app) -> void {
+    app.touched = false
+    for s in app.p.scenes {
+        for o in s.objects { code.arrange(o) }
+    }
+    string now = model.dump(app.p)
+    if (now == app.snap) {
+        return
+    }
+    app.undos.push(app.snap)
+    while (float(app.undos.len()) > app.set.num("undos")) { app.undos.pop(0) }
+    app.redos.clear()
+    app.snap = now
+    saveLater(app)
+}
+function undo(Session app, bool back) -> void {
+    sync.readCode(app)
+    if (app.touched) {
+        record(app)
+    }
+    list<string> source = back ? app.undos : app.redos
+    if (source.len() == 0) {
+        app.say(back ? "되돌릴 것이 없어요" : "다시 할 것이 없어요")
+        return
+    }
+    string text = source.pop()
+    int at = 0
+    for i in (0..app.scene().objects.len() - 1) {
+        if (app.scene().objects[i].name == app.picked) { at = i }
+    }
+    if (back) { app.redos.push(app.snap) } else { app.undos.push(app.snap) }
+    app.snap = text
+    setProject(app, model.parseProject(text) else app.p)
+    // 이름이 바뀐 것을 되돌렸으면 같은 자리의 오브젝트를 고른다
+    if (app.obj() == null && at < app.scene().objects.len()) { app.picked = app.scene().objects[at].name }
+    if (app.obj() == null) { app.pickFirst() }
+    saveLater(app)
+}
+// 다른 프로그램(VS Code, 다른 AI)이 파일을 고치면 바로 반영한다
+function watch(Session app) -> void {
+    if (app.folder == "" || time.now() < app.lookAt || !app.set.on("watch") || app.unsaved || app.saveAt > 0.0 || app.touched || app.parseAt > 0.0) {
+        return
+    }
+    app.lookAt = time.now() + 1.0
+    bool same = true
+    for path in app.disk {
+        string text = file.read(app.folder + "/" + path) else app.disk[path]
+        if (text != app.disk[path] && text != "") { same = false }
+    }
+    if (same) { return }
+    var got = store.loadFolder(app.folder, app.cat)
+    if (got is error) {
+        for path in app.disk { app.disk[path] = file.read(app.folder + "/" + path) else app.disk[path] }
+        app.print_("problem", "바깥에서 바뀐 파일을 읽을 수 없어요: " + got.message)
+        return
+    }
+    string old = app.picked
+    setProject(app, got)
+    readDisk(app)
+    app.picked = old
+    if (app.obj() == null) { app.pickFirst() }
+    app.touched = true
+    app.say("바깥에서 바뀐 파일을 불러왔어요")
+}

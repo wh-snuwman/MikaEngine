@@ -1,0 +1,280 @@
+// 실행, 정지, 컴파일, exe 내보내기, 콘솔과 문제 목록
+import core.model
+import core.code
+import core.store
+import editor.ai
+import editor.files
+from core.runtime import Runner
+import editor.saving
+import editor.sync
+from editor.session import Session, Note
+
+function recheck(Session app) -> void {
+    if (!app.checkStale) { return }
+    app.checkStale = false
+    list<Note> out = []
+    for line in model.check(app.p, app.cat) { out.push(noteOf(app, line)) }
+    app.problems = out
+}
+// "장면 > 오브젝트: 까닭"에서 갈 곳을 찾는다
+function noteOf(Session app, string text) -> Note {
+    Note n = Note("problem", text)
+    int colon = text.indexOf(": ")
+    int arrow = text.indexOf(" > ")
+    if (arrow > 0 && colon > arrow) {
+        n.scene = text[0:arrow]
+        n.object = text[arrow + 3:colon]
+        string rest = text[colon + 2:]
+        int at = rest.indexOf("번째 줄")
+        if (at > 0) { n.line = int(rest[0:at]) else 0 }
+    }
+    return n
+}
+function goTo(Session app, Note n) -> void {
+    for i in (0..app.p.scenes.len() - 1) {
+        if (app.p.scenes[i].name == n.scene) {
+            app.sceneAt = i
+            app.stale = true
+        }
+    }
+    if (app.scene().find(n.object) == null) { return }
+    app.picked = n.object
+    if (n.line > 0) {
+        if (app.view == 0) { app.view = 1 }
+        sync.writeCode(app)
+        app.code.goLine(n.line)
+    }
+}
+function play(Session app, bool here) -> void {
+    sync.readCode(app)
+    app.ui.stopEdit()
+    recheck(app)
+    if (app.set.on("clear")) { app.console = [] }
+    if (app.set.on("bigPlay")) { app.big = true }
+    app.logSeen = 0
+    for s in app.p.scenes {
+        for o in s.objects {
+            if (o.broken != "") {
+                app.dock = "문제"
+                app.dockOpen = true
+                app.say("코드 오류를 먼저 고쳐 주세요")
+                return
+            }
+        }
+    }
+    if (model.needsBuild(app.p)) {
+        saving.save(app)
+        string key = filesKey(app)
+        if (key == app.readyKey) {
+            launch(app)
+        } else if (app.buildDone != "" && app.buildKey == key) {
+            app.buildFor = "play"
+        } else {
+            startBuild(app, "play")
+        }
+        return
+    }
+    app.world = Runner(app.p, app.folder, app.cat, app.sound)
+    app.world.start(here ? app.scene().name : "")
+    app.last = time.now()
+}
+function pullLog(Session app) -> void {
+    if (app.world == null) { return }
+    for line in app.world.printed { app.print_("info", line) }
+    app.world.printed.clear()
+    while (app.logSeen < app.world.log.len()) {
+        app.print_("problem", app.world.log[app.logSeen])
+        app.logSeen += 1
+    }
+}
+function stop(Session app) -> void {
+    pullLog(app)
+    if (app.world != null) { app.world.stopAll() }
+    app.world = null
+    app.big = false
+    app.stale = true
+    if (app.buildFor == "play") { app.buildFor = "warm" }
+    if (app.runDone != "") {
+        int child = app.childWindow()
+        if (child != 0) { PostMessageA(child, 16, 0, 0) }
+    }
+}
+function filesKey(Session app) -> string {
+    store.Files f = store.filesOf(app.p, app.cat)
+    string s = ""
+    for path in f.paths {
+        s += path + "\n"
+        // 편집기에서만 쓰는 상태(블록 자리, 숨김)가 바뀌었다고 다시 컴파일하지 않는다
+        for line in f.text[path].split("\n") {
+            int at = path.endsWith("_scene.mika") ? line.indexOf("})  // ") : -1
+            s += (at < 0 ? line : line[0:at + 2]) + "\n"
+        }
+    }
+    return s
+}
+function startBuild(Session app, string purpose) -> void {
+    saving.save(app)
+    app.exeTurn = (app.exeTurn + 1) % 4
+    app.buildExe = ".mika/play${app.exeTurn}.exe"
+    app.buildKey = filesKey(app)
+    app.buildFor = purpose
+    app.buildStart = time.now()
+    app.buildDone = files.start("build${app.exeTurn}", files.buildCommands(app.folder, app.buildExe, ".mika/build.log"))
+    if (app.buildDone == "") {
+        app.buildFor = ""
+        app.print_("problem", "컴파일러를 시작하지 못했어요")
+    }
+}
+function pollBuild(Session app) -> void {
+    string code_ = files.finished(app.buildDone)
+    if (app.buildDone == "") {
+        // 코드 블록이 있는 게임은 고친 뒤 미리 컴파일해 둔다
+        if (app.set.on("warm") && app.warmAt > 0.0 && time.now() > app.warmAt && app.saveAt == 0.0 && !app.touched) {
+            app.warmAt = 0.0
+            if (model.needsBuild(app.p) && app.problems.len() == 0) {
+                string key = filesKey(app)
+                if (key != app.readyKey && key != app.failedKey) { startBuild(app, "warm") }
+            }
+        }
+        return
+    }
+    if (code_ == "") { return }
+    string purpose = app.buildFor
+    app.buildDone = ""
+    app.buildFor = ""
+    if (code_ == "0") {
+        app.readyKey = app.buildKey
+        app.readyExe = app.buildExe
+        if (purpose == "play") { launch(app) }
+        if (purpose == "export") { pack(app) }
+        return
+    }
+    app.failedKey = app.buildKey
+    string text = file.read(".mika/build.log") else ""
+    Note n = compileNote(app, text.trim() == "" ? "컴파일하지 못했어요. mika가 PATH에 있는지 확인해 주세요" : text.trim())
+    app.problems.push(n)
+    app.print_("problem", n.text)
+    if (purpose != "warm") {
+        app.dock = "문제"
+        app.dockOpen = true
+        goTo(app, n)
+    }
+}
+// mika: ... at line 12, column 3 in '...\scenes\게임\플레이어.mika'
+function compileNote(Session app, string text) -> Note {
+    Note n = Note("problem", text)
+    string path = text.replace("\\", "/")
+    int at = path.indexOf("scenes/")
+    int line = text.indexOf("at line ")
+    if (line >= 0) { n.line = int(text[line + 8:].split(",")[0]) else 0 }
+    if (at < 0) {
+        guessPlace(app, n, text)
+        return n
+    }
+    list<string> parts = path[at:].split("'")[0].split("/")
+    for s in app.p.scenes {
+        if (parts.len() < 3 || store.safe(s.name) != parts[1]) { continue }
+        for o in s.objects {
+            if (ai.fileOf(o) == parts[2]) {
+                n.scene = s.name
+                n.object = o.name
+                n.text = "${s.name} > ${o.name}: ${n.line}번째 줄: ${text[0:maxInt(line, 0)].replace("mika: ", "").trim()}"
+            }
+        }
+    }
+    return n
+}
+// 문법 오류에는 파일 이름이 없다. 그 줄 그 칸에 그 글자가 있는 파일을 찾는다
+function guessPlace(Session app, Note n, string text) -> void {
+    int col = text.indexOf("column ")
+    list<string> quoted = text.split("'")
+    if (col < 0 || n.line == 0 || quoted.len() < 3) { return }
+    int c = int(text[col + 7:].split(" ")[0].trim()) else 0
+    for s in app.p.scenes {
+        for o in s.objects {
+            list<string> lines = code.objCode(app.p, o, app.cat).split("\n")
+            if (n.object != "" || !model.objNeedsBuild(o) || n.line > lines.len()) { continue }
+            string line = lines[n.line - 1]
+            if (c > 0 && c <= line.len() && line[c - 1:].startsWith(quoted[1])) {
+                n.scene = s.name
+                n.object = o.name
+                n.text = "${s.name} > ${o.name}: ${n.line}번째 줄: 여기에 올 수 없는 글자예요: ${quoted[1]}"
+            }
+        }
+    }
+}
+function launch(Session app) -> void {
+    // 앞에 켠 게임이 아직 끝나는 중일 수 있으므로 배치와 기록 파일을 번갈아 쓴다
+    app.runTurn = (app.runTurn + 1) % 16
+    file.write(".mika/play${app.runTurn}.log", "") else false
+    app.runLog = 0
+    app.runParent = app.embed ? app.window : 0
+    app.runRect = stageRect(app)
+    string embed = app.runParent == 0 ? "" : " --embed ${app.runParent} ${app.runRect}"
+    string exe = "\"%~dp0..\\" + app.readyExe.replace("/", "\\") + "\""
+    app.runDone = files.start("run${app.runTurn}", "cd /d \"%~dp0..\"\r\n${exe} --folder \"${app.folder}\" --log .mika/play${app.runTurn}.log${embed}${!app.embed ? " --dump 60 > .mika/print${app.runTurn}.log 2>&1" : " > .mika/print${app.runTurn}.log 2>&1"}")
+    app.runPrint = 0
+}
+function stageRect(Session app) -> string {
+    float k = app.g.scale
+    return "${int(app.sx * k)} ${int(app.sy * k)} ${int(app.sw * k)} ${int(app.sh * k)}"
+}
+function pollRun(Session app) -> void {
+    if (app.runDone == "") { return }
+    string text = file.read(".mika/play${app.runTurn}.log") else ""
+    list<string> lines = text.split("\n")
+    while (app.runLog < lines.len() - 1) {
+        string line = lines[app.runLog].replace("\r", "")
+        app.print_(line.startsWith("[문제] ") ? "problem" : "info", line.replace("[문제] ", ""))
+        app.runLog += 1
+    }
+    // 코드에서 print로 쓴 글과, 실행 중에 난 Mika 오류
+    text = app.embed ? file.read(".mika/print${app.runTurn}.log") else "" : ""
+    lines = text.split("\n")
+    while (app.runPrint < lines.len() - 1) {
+        string line = lines[app.runPrint].replace("\r", "")
+        app.print_(line.startsWith("mika:") ? "problem" : "info", line)
+        app.runPrint += 1
+    }
+    string rect = stageRect(app)
+    if (rect != app.runRect) {
+        app.runRect = rect
+        int child = app.childWindow()
+        float k = app.g.scale
+        if (child != 0) { MoveWindow(child, int(app.sx * k), int(app.sy * k), int(app.sw * k), int(app.sh * k), 1) }
+    }
+    string end = files.finished(app.runDone)
+    if (end != "") {
+        app.runDone = ""
+        if (end != "0") { app.print_("problem", "게임이 오류로 끝났어요 (코드 ${end})") }
+    }
+}
+function export(Session app) -> void {
+    sync.readCode(app)
+    recheck(app)
+    if (app.problems.len() > 0) {
+        app.dock = "문제"
+        app.dockOpen = true
+        app.say("문제를 먼저 고쳐 주세요")
+        return
+    }
+    saving.save(app)
+    if (filesKey(app) == app.readyKey) {
+        pack(app)
+    } else if (app.buildDone != "" && app.buildKey == filesKey(app)) {
+        app.buildFor = "export"
+    } else {
+        startBuild(app, "export")
+    }
+}
+// 만든 exe를 콘솔 창이 안 뜨는 프로그램으로 바꾸고 그림과 함께 export 폴더에 넣는다
+function pack(Session app) -> void {
+    string name = files.safeName(app.p.name)
+    string dir = "export/" + name
+    string exe = "${dir}/${name}.exe"
+    bool ok = files.shell("if not exist export mkdir export\r\nif not exist ${files.quoted(dir)} mkdir ${files.quoted(dir)}\r\ncopy /y ${files.quoted(app.readyExe)} ${files.quoted(exe)} >nul || exit /b\r\npowershell -NoProfile -Command \"$p='${exe.replace("'", "''").replace("%", "%%")}'; $b=[IO.File]::ReadAllBytes($p); $b[[BitConverter]::ToInt32($b,0x3c)+92]=2; [IO.File]::WriteAllBytes($p,$b)\"")
+    if (ok && file.isDir(app.folder + "/sources")) { files.copyFolder(app.folder + "/sources", dir + "/sources") }
+    app.say(ok ? "${exe} 를 만들었어요" : "exe를 만들지 못했어요. 만든 게임이 켜져 있으면 닫아 주세요")
+    app.print_(ok ? "info" : "problem", ok ? "빌드 완료: ${exe}" : "빌드 실패: ${exe}")
+    if (ok && !app.ui.fake) { files.shell("explorer ${files.quoted(dir)}") }
+}

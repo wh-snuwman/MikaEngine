@@ -1,0 +1,56 @@
+// 영역마다의 배율
+import core.gfx
+import editor.settings
+from editor.session import Session
+
+// 마우스가 있는 영역. 없으면 ""
+function areaHere(Session app) -> string {
+    for name in app.areas {
+        if (app.areas[name].has(app.ui.mx, app.ui.my)) { return name }
+    }
+    return ""
+}
+// by: 1 키우기, -1 줄이기, 0 처음대로. 영역 밖이면 화면 전체를 바꾼다
+function zoomArea(Session app, int by) -> void {
+    string name = areaHere(app)
+    if (name == "") {
+        settings.Option o = app.set.find("zoom")
+        int at = 0
+        for i in (0..o.values.len() - 1) {
+            if (o.values[i] == app.set.text("zoom")) { at = i }
+        }
+        app.set.set("zoom", by == 0 ? "100" : o.values[minInt(maxInt(at + by, 0), o.values.len() - 1)])
+        app.apply()
+        app.say("화면 전체 ${app.set.text("zoom")}%")
+        return
+    }
+    list<int> steps = [60, 70, 80, 90, 100, 110, 125, 150, 175, 200]
+    float was = app.zoneOf(name)
+    int now = int(was * 100.0 + 0.5)
+    int next = 100
+    if (by > 0) {
+        next = 200
+        for i in (0..steps.len() - 1) {
+            if (steps[steps.len() - 1 - i] > now) { next = steps[steps.len() - 1 - i] }
+        }
+    } else if (by < 0) {
+        next = 60
+        for one in steps {
+            if (one < now) { next = one }
+        }
+    }
+    app.set.set("zone." + name, "${next}")
+    float k = float(next) / 100.0
+    // 마우스 아래에 있던 것이 그 자리에 남는다
+    gfx.Rect r = app.areas[name]
+    float dx = app.ui.mx - r.x
+    float dy = app.ui.my - r.y
+    if (name == "블록") {
+        app.canvas.side += dx / was - dx / k
+        app.ui.scrolls["scripts"] = app.ui.scrolls.get("scripts", 0.0) + dy / was - dy / k
+    } else if (name == "무대") {
+        app.panX = dx - r.w / 2.0 - (dx - r.w / 2.0 - app.panX) * k / was
+        app.panY = dy - r.h / 2.0 - (dy - r.h / 2.0 - app.panY) * k / was
+    }
+    app.say("${name} ${next}%")
+}
