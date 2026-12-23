@@ -16,10 +16,58 @@ expect native yes
 shot 17_embedded
 expect playing yes
 expect console mika
+# 무대가 다른 탭 뒤로 가면 끼운 게임 창도 숨고, 돌아오면 다시 보인다. 게임은 계속 돈다
+until childshown yes
+press C+3
+move grip:편집 side:장면:tab
+until childshown no
+expect native yes
+expect seen:장면 no
+tap 게임
+until childshown yes
+expect native yes
+shot 18_tabbed
 stop
 until native no
 expect playing no
 expect console mika
+move grip:편집 side:장면:bottom
+wait 3
+expect layout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI]|속성)
+# 무대를 별도 창으로 떼면 끼운 게임도 따라가고, 닫으면 함께 돌아온다
+play
+until child yes
+until childshown yes
+expect childhome main
+childfocus
+wait 3
+expect childkeys yes
+move grip:장면 away
+until childhome float
+until childshown yes
+expect childkeys yes
+expect native yes
+shot 19_float
+closefloat 장면
+until childhome main
+until childshown yes
+expect native yes
+wait 60
+expect native yes
+stop
+until native no
+expect layout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI]|속성)
+# 무대가 별도 창에 있을 때 켜도 그 창에 끼워진다
+move grip:장면 away
+wait 5
+play
+until child yes
+until childhome float
+until childshown yes
+stop
+until native no
+closefloat 장면
+wait 5
 # 끼운 게임이 키를 받는다: F5를 누르면 게임이 스스로 끝난다
 play
 until child yes

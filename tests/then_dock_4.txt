@@ -1,0 +1,37 @@
+# 깨진 파일이면 처음 배치로 연다
+wait 10
+expect layout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI]|속성)
+expect fits yes
+move grip:속성 side:계층:tab
+wait 3
+expect layout ([계층+속성/파일]|[장면/편집/콘솔+문제+터미널+AI])
+# 가려진 계층은 도구 막대의 단추로 꺼낸다. 닫으면 남은 창이 자리를 채우고, 창 메뉴로 다시 연다
+expect seen:계층 no
+tap 계층_열기
+wait 3
+expect seen:계층 yes
+press C+B
+wait 3
+expect tree closed
+expect seen:속성 yes
+expect fits yes
+tap top:창
+wait 3
+tap menu:계층
+wait 3
+expect tree open
+expect seen:계층 yes
+tap 속성_표시
+wait 3
+expect fits yes
+tap 속성_표시
+wait 3
+# 가운데에 놓아도 탭으로 합쳐진다. 탭 줄에서 끌면 차례가 바뀐다
+move grip:파일 side:계층:center
+wait 3
+expect layout (계층+속성+파일|[장면/편집/콘솔+문제+터미널+AI])
+move grip:계층 side:파일:tab
+wait 3
+expect layout (속성+파일+계층|[장면/편집/콘솔+문제+터미널+AI])
+expect fits yes
+put layout.json {"layout":{"row":[{"tabs":["장면"]},{"tabs":["계층"]}]}}

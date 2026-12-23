@@ -1,0 +1,30 @@
+# 다시 켜도 별도 창이 그대로 나온다
+wait 10
+expect layout ([계층/파일]|콘솔+문제+터미널+AI|속성) ~ 편집 ~ 장면
+expect floats 2
+expect float:편집 yes
+expect float:장면 yes
+expect fits yes
+expect popup
+# 끌어서 붙이면 처음 배치로 돌아온다
+move grip:장면 side:콘솔:top
+wait 5
+move grip:편집 side:장면:bottom
+wait 5
+expect layout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI]|속성)
+expect floats 0
+expect fits yes
+# 본 창의 마지막 창은 뗄 수 없고, 되돌리기는 별도 창도 모두 닫는다
+move grip:AI away
+wait 5
+move grip:터미널 side:AI:center
+wait 5
+expect layout ([계층/파일]|[장면/편집/콘솔+문제]|속성) ~ AI+터미널
+tap top:창
+wait 3
+tap menu:기본_배치로_되돌리기
+wait 5
+expect layout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI]|속성)
+expect floats 0
+# 다음 번에는 화면 밖에 있던 것으로 저장된 파일을 연다
+put layout.json {"version":1,"right":true,"layout":{"row":[{"tabs":["계층"]},{"col":[{"tabs":["장면"]},{"tabs":["편집"]}]}]},"windows":[{"x":-29000,"y":-29000,"w":500,"h":400,"layout":{"tabs":["속성","모르는 창","파일"]}},{"x":"글","y":300,"w":1,"h":null,"layout":{"tabs":["콘솔","속성","문제","터미널","AI"],"front":"문제"}},{"x":1,"layout":{"tabs":["콘솔"]}},7]}

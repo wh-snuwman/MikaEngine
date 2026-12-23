@@ -5,8 +5,9 @@ from editor.session import Session
 
 // 마우스가 있는 영역. 없으면 ""
 function areaHere(Session app) -> string {
+    // "콘솔#AI"처럼 한 배율을 여러 창이 함께 쓴다
     for name in app.areas {
-        if (app.areas[name].has(app.ui.mx, app.ui.my)) { return name }
+        if (app.inArea(name)) { return name.split("#")[0] }
     }
     return ""
 }
@@ -42,6 +43,10 @@ function zoomArea(Session app, int by) -> void {
     app.set.set("zone." + name, "${next}")
     float k = float(next) / 100.0
     // 마우스 아래에 있던 것이 그 자리에 남는다
+    if (name != "블록" && name != "무대") {
+        app.say("${name} ${next}%")
+        return
+    }
     gfx.Rect r = app.areas[name]
     float dx = app.ui.mx - r.x
     float dy = app.ui.my - r.y

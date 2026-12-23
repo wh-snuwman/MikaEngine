@@ -1,0 +1,439 @@
+// 창 옮기기와 나누기: 자리 정하기, 탭 줄, 끌어 놓기, 경계 끌기. 배치 자체는 layout.mika에 있다.
+import editor.chrome
+import editor.dockview
+import editor.layout
+import editor.player
+import editor.termview
+from core.gfx import Rect
+from editor.layout import Layout, Node, Edge, Slot, Board
+from editor.session import Session
+from editor.ui import UI
+
+// ---- 자리 정하기 ----
+
+// 아래 창들의 배율. 처음 배치에서는 좁으면 함께 줄이고, 옮긴 뒤에는 좁은 자리에서 더 키우지만 않는다
+function lowK(Session app, float w) -> float {
+    float most = w / 330.0
+    return minFloat(app.zoneOf("콘솔"), app.layout.custom ? maxFloat(most, 1.0) : most)
+}
+function treeK(Session app, float w) -> float { return app.layout.custom ? minFloat(app.zoneOf("계층"), maxFloat(w / 206.0, 1.0)) : app.layout.treeK }
+// 왼쪽 도구 막대를 뺀 자리
+function room(Session app, float w, float top, float bottom) -> Rect { return Rect(44.0, top, w - 44.0, bottom - top) }
+function arrange(Session app, float w, float top, float bottom) -> void {
+    Layout l = app.layout
+    Rect r = room(app, w, top, bottom)
+    l.tree = app.treeOpen()
+    l.boards[0].room = r
+    if (!l.custom) {
+        plain(app, r)
+        return
+    }
+    l.strip = floor(32.0 * app.zoneOf("콘솔"))
+    for b in l.boards { l.place(b) }
+}
+// 처음 배치. 창 크기와 보기에 맞춰 크기를 정하고, 좁으면 계층과 속성을 닫는다
+function plain(Session app, Rect r) -> void {
+    Layout l = app.layout
+    Node root = l.main()
+    list<Edge> edges = []
+    l.boards[0].edges = edges
+    l.sort(root, "")
+    Node left = root.kids[0]
+    Node mid = root.kids[1]
+    Node right = root.kids[2]
+    Node low = mid.kids[2]
+    float w = r.x + r.w
+    float height = r.h
+    // 옆으로
+    float tk = minFloat(app.zoneOf("계층"), maxFloat(w * 0.23 / 206.0, 1.0))
+    float wantRight = maxFloat(l.size["right"] > 0.0 ? l.size["right"] : maxFloat(268.0, minFloat(w * 0.235, 410.0)), 268.0)
+    float wantLeft = floor(maxFloat(202.0, minFloat(w * 0.165, 286.0)) * tk)
+    if (l.size["side"] > 0.0) {
+        wantLeft = floor(maxFloat(minFloat(l.size["side"], r.w - (l.right ? wantRight : 0.0) - 425.0), 180.0))
+        tk = minFloat(tk, maxFloat(wantLeft / 190.0, 1.0))
+    }
+    l.treeK = tk
+    float leftW = left.live ? wantLeft : 0.0
+    float rightW = right.live ? minFloat(wantRight, maxFloat(r.w - leftW - 425.0, 260.0)) : 0.0
+    if (r.w - leftW - rightW < 420.0 && left.live && right.live && r.w - rightW >= 420.0) {
+        left.live = false
+        leftW = 0.0
+    }
+    if (r.w - leftW - rightW < 355.0) {
+        right.live = false
+        rightW = 0.0
+    }
+    float x = r.x + leftW
+    float rx = w - rightW
+    float midW = rx - x
+    left.part = wantLeft
+    mid.part = midW
+    right.part = right.live ? rightW : wantRight
+    left.at = Rect(r.x, r.y, leftW, height)
+    mid.at = Rect(x, r.y, midW, height)
+    right.at = Rect(rx, r.y, rightW, height)
+    // 계층과 파일
+    float fh = l.size["files"] > 0.0 ? floor(maxFloat(height * l.size["files"], 104.0 * tk)) : height * 0.31
+    fh = minFloat(fh, maxFloat(height - 292.0 * tk, 0.0))
+    if (fh < 104.0 * tk) { fh = 0.0 }
+    left.kids[0].at = Rect(r.x, r.y, leftW, height - fh)
+    left.kids[1].at = Rect(r.x, r.y + height - fh, leftW, fh)
+    left.kids[0].live = left.live
+    left.kids[1].live = left.live && fh > 0.0
+    left.kids[1].part = fh > 0.0 ? fh : height * 0.31
+    left.kids[0].part = height - left.kids[1].part
+    // 장면, 편집, 아래 창
+    bool tall = termview.isTerm(l.frontOf(low))
+    float own = l.size[tall ? "tall" : "low"]
+    float opened = own > 0.0 ? minFloat(own, maxFloat(height - 300.0, 90.0)) : minFloat(tall ? 340.0 : 176.0, height * (tall ? 0.62 : 0.36))
+    l.strip = floor(32.0 * lowK(app, midW))
+    float dock = low.shut ? l.strip : opened
+    float free = height - dock - 32.0
+    float share = l.size["stage"] > 0.0 ? l.size["stage"] : (app.view == 2 ? 0.54 : 0.25)
+    float sh = minFloat(maxFloat(32.0, floor(free * share)), maxFloat(free - 144.0, 32.0))
+    float cut = r.y + 32.0 + sh
+    float bottom = r.y + height
+    mid.kids[0].at = Rect(x, r.y, midW, 32.0 + sh)
+    mid.kids[1].at = Rect(x, cut, midW, bottom - cut - dock)
+    low.at = Rect(x, bottom - dock, midW, dock)
+    mid.kids[0].part = 32.0 + sh
+    mid.kids[1].part = maxFloat(bottom - cut - dock, 1.0)
+    low.part = opened
+    // 경계
+    if (left.live) { edges.push(Edge("${left.kids[1].tabs[0]}:right", "side", true, x - 1.0, r.y, height)) }
+    if (left.live && fh > 0.0) { edges.push(Edge("계층:bottom", "files", false, bottom - fh, r.x, leftW)) }
+    edges.push(Edge("장면:bottom", "stage", false, cut, x, midW))
+    if (!low.shut) { edges.push(Edge("편집:bottom", "low", false, bottom - dock, x, midW)) }
+    if (right.live) { edges.push(Edge("${low.tabs[0]}:right", "right", true, rx, r.y, height)) }
+}
+// 처음 배치의 경계 하나를 at까지 끈다
+function dragPlain(Session app, Rect r, Edge e, float at) -> void {
+    Layout l = app.layout
+    Node low = l.main().kids[1].kids[2]
+    if (e.role == "side") { l.size["side"] = maxFloat(minFloat(at + 1.0 - r.x, r.w - l.main().kids[2].at.w - 425.0), 180.0) }
+    if (e.role == "right") { l.size["right"] = maxFloat(r.x + r.w - at, 268.0) }
+    if (e.role == "files") { l.size["files"] = maxFloat(minFloat((r.y + r.h - at) / r.h, 0.9), 0.05) }
+    if (e.role == "stage") { l.size["stage"] = maxFloat(0.18, minFloat(0.76, (at - r.y - 32.0) / maxFloat(r.h - low.at.h - 32.0, 1.0))) }
+    if (e.role == "low") { l.size[termview.isTerm(l.frontOf(low)) ? "tall" : "low"] = maxFloat(minFloat(r.y + r.h - at, r.h - 300.0), 90.0) }
+    l.dirty = true
+}
+
+// ---- 끌기 ----
+
+// 탭이나 제목 줄을 눌렀다. panel은 끌 창, tab은 그냥 뗐을 때 고를 탭이다 ("" 이면 고를 것이 없다)
+function hold(Session app, string panel, string tab, float x, float y, float w, float h) -> void {
+    UI u = app.ui
+    u.spot("grip:" + panel, x, y, w, h)
+    if (!u.over(x, y, w, h)) { return }
+    if (u.pressed && app.layout.grab == "" && app.layout.pull == "") {
+        app.layout.grab = panel
+        app.layout.tab = tab
+        app.layout.grabX = u.mx * u.k
+        app.layout.grabY = u.my * u.k
+    } else if (u.rightPressed) {
+        app.menuPanel = panel
+        app.openPopup("windows", u.mx, u.my)
+    }
+}
+// 끄는 중의 Esc는 되돌리기고, 다른 키는 받지 않는다. 단축키보다 먼저 부른다
+function guard(Session app) -> void {
+    Layout l = app.layout
+    if (!l.carry && l.pull == "") { return }
+    if (l.carry && app.ui.key(256)) { l.release() }
+    app.ui.keys = []
+    app.ui.typed = ""
+    app.ui.flush = ""
+}
+// 누름과 끌기를 처리한다. 배치가 바뀌었으면 true
+function steer(Session app, Rect r) -> bool {
+    UI u = app.ui
+    Layout l = app.layout
+    l.boards[0].room = r
+    if (app.popup != "" || l.carry && u.rightPressed) {
+        l.release()
+        return false
+    }
+    if (l.grab != "") {
+        if (!l.carry && u.down && fabs(u.mx - l.grabX) + fabs(u.my - l.grabY) > 6.0) {
+            l.carry = true
+            app.rowHeld = ""
+        }
+        // 놓는 순간에는 Ctrl을 함께 뗐을 수 있으므로 끄는 동안의 것을 쓴다
+        if (u.down) { l.free = u.ctrl }
+        if (l.carry) { aim(app) }
+        if (u.down) { return false }
+        list<Board> next = []
+        if (l.carry) { next = l.plan }
+        string name = l.grab
+        string tab = l.carry ? "" : l.tab
+        l.release()
+        if (next.len() > 0) {
+            l.take(next)
+            l.raise = l.boardOf(name).id
+            if (layout.isLow(name)) {
+                app.dock = name
+            }
+        } else if (tab != "") {
+            click(app, tab)
+        }
+        return true
+    }
+    if (!u.down) { l.pull = "" }
+    Board on = l.board(u.hand)
+    if (on == null) {
+        l.pull = ""
+        return false
+    }
+    for e in on.edges {
+        if (u.pressed && e.rect().has(u.mx, u.my)) {
+            l.pull = e.id
+            l.pullBy = (e.row ? u.mx : u.my) - e.at
+            u.pressed = false
+        }
+    }
+    if (l.pull == "") { return false }
+    for e in on.edges {
+        if (e.id != l.pull) { continue }
+        float at = (e.row ? u.mx : u.my) - l.pullBy
+        if (at == e.at) { return false }
+        if (l.custom) { l.drag(on, e, at) } else { dragPlain(app, r, e, at) }
+        return true
+    }
+    // 끌던 경계가 없어졌다
+    l.pull = ""
+    return false
+}
+// 끌지 않고 뗀 탭
+function click(Session app, string tab) -> void {
+    Layout l = app.layout
+    app.ui.stopEdit()
+    if (tab == "게임") {
+        app.reveal("장면")
+        if (!app.running()) { player.play(app, true) }
+    } else if (tab == "장면" && app.seen("장면")) {
+        if (app.running()) { player.stop(app) }
+    } else if (layout.isLow(tab)) {
+        // 앞에 나와 있는 것을 누르면 접는다
+        if (app.seen(tab) && l.folds(tab)) { l.fold(tab, true) } else { termview.show(app, tab) }
+        app.ui.scrolls["dock:" + tab] = 1000000.0
+    } else {
+        app.reveal(tab)
+    }
+}
+// 마우스 아래의 놓을 자리를 찾아 배치와 표시할 자리를 정한다
+function aim(Session app) -> void {
+    UI u = app.ui
+    Layout l = app.layout
+    l.plan = []
+    l.ghost = null
+    l.ghostAt = u.under
+    l.mark = -1.0
+    l.out = l.free || u.under == -1
+    if (l.out) {
+        Rect size = outSize(app, l.grab)
+        float s = app.g.scale
+        l.plan = l.planOut(l.grab, u.screenX - 48.0 * s, u.screenY - 16.0 * s, size.w * s, size.h * s)
+        if (l.plan.len() > 0 && u.under >= 0) {
+            Board one = l.plan[-1]
+            l.ghost = Rect(u.underX - 48.0, u.underY - 16.0, one.w / s, one.h / s)
+        }
+        return
+    }
+    Board on = l.board(u.under)
+    if (on == null) { return }
+    Rect r = on.room
+    float mx = u.underX
+    float my = u.underY
+    if (!r.has(mx, my)) { return }
+    // 전체의 가장자리
+    float edge = 8.0
+    string side = mx < r.x + edge ? "left" : (mx >= r.x + r.w - edge ? "right" : (my < r.y + edge ? "top" : (my >= r.y + r.h - edge ? "bottom" : "")))
+    if (side != "") {
+        offer(app, "", side, "", part(r, side, 0.25))
+        return
+    }
+    for n in l.leaves(on.root) {
+        if (!n.at.has(mx, my)) { continue }
+        list<string> others = l.shownTabs(n).filter(function(string t) -> bool { return t != l.grab })
+        if (others.len() == 0) { return }
+        float line = minFloat(32.0, n.at.h)
+        if (n.shut || my < n.at.y + line) {
+            string before = ""
+            float mark = n.at.x + 2.0
+            for s in l.slots {
+                if (s.node != n.id) { continue }
+                if (before == "" && s.name != l.grab && mx < s.x + s.w / 2.0) {
+                    before = s.name
+                    mark = s.x
+                }
+                if (before == "") { mark = s.x + s.w }
+            }
+            offer(app, others[0], "tab", before, n.at)
+            if (l.plan.len() > 0) { l.mark = mark }
+            return
+        }
+        float fx = (mx - n.at.x) / n.at.w
+        float fy = (my - n.at.y - line) / maxFloat(n.at.h - line, 1.0)
+        float near = minFloat(minFloat(fx, 1.0 - fx), minFloat(fy, 1.0 - fy))
+        if (near > 0.3) {
+            offer(app, others[0], "tab", "", n.at)
+            return
+        }
+        side = near == fx ? "left" : (near == 1.0 - fx ? "right" : (near == fy ? "top" : "bottom"))
+        offer(app, others[0], side, "", part(n.at, side, 0.5))
+        return
+    }
+}
+function part(Rect r, string side, float f) -> Rect {
+    if (side == "left") { return Rect(r.x, r.y, r.w * f, r.h) }
+    if (side == "right") { return Rect(r.x + r.w * (1.0 - f), r.y, r.w * f, r.h) }
+    if (side == "top") { return Rect(r.x, r.y, r.w, r.h * f) }
+    return Rect(r.x, r.y + r.h * (1.0 - f), r.w, r.h * f)
+}
+// 따로 뗄 창의 크기: 지금 크기를 되도록 지킨다
+function outSize(Session app, string name) -> Rect {
+    Rect at = app.layout.leafAt(name).at
+    return Rect(0.0, 0.0, minFloat(maxFloat(at.w, maxFloat(layout.least(name, true), 380.0)), 900.0), minFloat(maxFloat(at.h, maxFloat(layout.least(name, false), 320.0)), 640.0))
+}
+// 끌지 않고 메뉴로 뗀다
+function tear(Session app, string name, float x, float y) -> void {
+    Rect size = outSize(app, name)
+    float s = app.g.scale
+    list<Board> next = app.layout.planOut(name, x, y, size.w * s, size.h * s)
+    if (next.len() == 0) {
+        app.say("본 창에는 창이 하나는 있어야 해요")
+        return
+    }
+    app.layout.take(next)
+    app.reveal(name)
+}
+function offer(Session app, string anchor, string side, string before, Rect ghost) -> void {
+    Layout l = app.layout
+    l.plan = l.planFor(l.grab, app.ui.under, anchor, side, before)
+    if (l.plan.len() > 0) { l.ghost = ghost }
+}
+
+// ---- 그리기 ----
+
+function cellOf(string name) -> int {
+    dict<string:int> cells = {"계층": 17, "파일": 0, "장면": 1, "게임": 21, "편집": 6, "속성": 7, "콘솔": 12, "문제": 19, "터미널": 12, "AI": 4}
+    return cells[name]
+}
+// 제목 줄이 따로 있는 창은 혼자 있을 때 탭 줄이 없다
+function bare(list<string> tabs) -> bool { return tabs.len() == 1 && tabs[0] in ["계층", "파일", "편집"] }
+// 자리 하나의 탭 줄. 그린 높이를 준다
+function strip(Session app, Node n) -> float {
+    UI u = app.ui
+    Layout l = app.layout
+    Rect r = n.at
+    list<string> tabs = l.shownTabs(n)
+    string front = l.frontOf(n)
+    // 시험이 끌어 놓을 자리
+    if (u.fake) {
+        u.spot("side:${front}:tab", r.x + r.w - 6.0, r.y + minFloat(r.h, 32.0) / 2.0 - 2.0, 4.0, 4.0)
+        u.spot("side:${front}:center", r.x + r.w / 2.0 - 2.0, r.y + 14.0 + r.h / 2.0, 4.0, 4.0)
+        for side in ["left", "right", "top", "bottom"] {
+            Rect at = part(Rect(r.x, r.y + 32.0, r.w, r.h - 32.0), side, 0.2)
+            u.spot("side:${front}:${side}", at.x + at.w / 2.0 - 2.0, at.y + at.h / 2.0 - 2.0, 4.0, 4.0)
+        }
+    }
+    if (bare(tabs)) { return 0.0 }
+    if (l.low(n)) {
+        float k = lowK(app, r.w)
+        app.area("콘솔#" + front, r.x, r.y, r.w, r.h)
+        u.enter(k)
+        float x = r.x / k
+        float y = r.y / k
+        app.g.rect(x, y, r.w / k, r.h / k, 0.0, app.t.bg)
+        app.g.rect(x, y, r.w / k, 1.0, 0.0, app.t.line)
+        float at = x + 6.0
+        list<float> widths = dockview.widths(app, tabs, r.w / k - 12.0)
+        for i in (0..tabs.len() - 1) {
+            dockview.tab(app, tabs[i], at, y + 1.0, widths[i], !n.shut && tabs[i] == front)
+            hold(app, tabs[i], tabs[i], at, y + 1.0, widths[i], 30.0)
+            l.slots.push(Slot(n.id, tabs[i], at * k, widths[i] * k))
+            at += widths[i]
+        }
+        if (!n.shut) { dockview.tools(app, front, x + r.w / k, y, x + r.w / k - at) }
+        u.leave()
+        return minFloat(32.0 * k, r.h)
+    }
+    bool alone = tabs.len() == 1 && front == "속성"
+    app.g.rect(r.x, r.y, r.w, alone ? r.h : 32.0, 0.0, alone ? app.t.panel : app.t.bg)
+    list<string> labels = []
+    list<float> widths = []
+    float all = 0.0
+    for t in tabs {
+        for label in (t == "장면" ? ["장면", "게임"] : [t]) {
+            labels.push(label)
+            float tw = t == "장면" ? 78.0 : (t == "속성" ? 82.0 : app.g.textWidth(dockview.title(app, label), 13.0, false) + 48.0)
+            widths.push(tw)
+            all += tw
+        }
+    }
+    float fit = minFloat(r.w / all, 1.0)
+    float at = r.x
+    for i in (0..labels.len() - 1) {
+        string label = labels[i]
+        string panel = label == "게임" ? "장면" : label
+        float tw = widths[i] * fit
+        bool on = panel == front && (panel != "장면" || app.running() == (label == "게임"))
+        chrome.tab(app, cellOf(label), dockview.title(app, label), at, r.y, tw, on)
+        if (label == "문제") { u.spot("문제", at, r.y, tw, 32.0) }
+        hold(app, panel, label, at, r.y, tw, 32.0)
+        if (label == "장면") { u.hint(at, r.y, tw, 32.0, "편집으로 돌아가기") }
+        if (label == "게임") { u.hint(at, r.y, tw, 32.0, "현재 장면 실행") }
+        if (label != "게임") { l.slots.push(Slot(n.id, panel, at, panel == "장면" ? tw * 2.0 : tw)) }
+        at += tw
+    }
+    float left = r.x + r.w - at
+    if (front == "장면" && left > 76.0) { app.g.textCenter(app.running() ? "100%" : "${int(app.zoneOf("무대") * 100.0)}%", r.x + r.w - 76.0, r.y, 66.0, 32.0, 12.0, false, app.t.dim) }
+    if (layout.isLow(front)) { dockview.tools(app, front, r.x + r.w, r.y, left) }
+    return 32.0
+}
+// 경계선
+function lines(Session app, Board b) -> void {
+    UI u = app.ui
+    Layout l = app.layout
+    list<Rect> guards = []
+    for e in b.edges {
+        Rect r = e.rect()
+        bool on = l.pull == e.id && !u.away() || l.pull == "" && !u.down && u.live && app.popup == "" && r.has(u.mx, u.my)
+        app.g.rect(e.row ? e.at : e.start, e.row ? e.start : e.at, e.row ? 1.0 : e.size, e.row ? e.size : 1.0, 0.0, on ? app.t.main : app.t.line)
+        u.spot("edge:" + e.id, r.x + r.w / 2.0 - 2.0, r.y + r.h / 2.0 - 2.0, 4.0, 4.0)
+        if (app.popup == "") { guards.push(r) }
+    }
+    u.guards[b.id] = guards
+}
+// 끄는 창과 놓일 자리
+function ghost(Session app, Board b) -> void {
+    UI u = app.ui
+    Layout l = app.layout
+    Rect r = b.room
+    string of = b.id == 0 ? "outer:" : "outer#${layout.panels(b.root)[0]}:"
+    u.spot(of + "left", r.x + 1.0, r.y + r.h / 2.0, 4.0, 4.0)
+    u.spot(of + "right", r.x + r.w - 5.0, r.y + r.h / 2.0, 4.0, 4.0)
+    u.spot(of + "top", r.x + r.w / 2.0, r.y + 1.0, 4.0, 4.0)
+    u.spot(of + "bottom", r.x + r.w / 2.0, r.y + r.h - 5.0, 4.0, 4.0)
+    if (!l.carry) { return }
+    if (l.ghost != null && l.ghostAt == b.id) {
+        Rect at = l.ghost
+        app.g.rectAlpha(at.x + 2.0, at.y + 2.0, at.w - 4.0, at.h - 4.0, 4.0, app.t.main, 0.22)
+        app.g.outline(at.x + 2.0, at.y + 2.0, at.w - 4.0, at.h - 4.0, app.t.main, 1.5)
+        if (l.mark >= 0.0) { app.g.rect(l.mark - 1.0, at.y + 3.0, 3.0, minFloat(at.h, 32.0) - 6.0, 1.0, app.t.main) }
+    }
+    // 이름표는 포인터가 있는 창에, 편집기 밖이면 끌기 시작한 창의 가장자리에
+    if (b.id != (u.under >= 0 ? u.under : u.hand)) { return }
+    float mx = u.under >= 0 ? u.underX : u.handX
+    float my = u.under >= 0 ? u.underY : u.handY
+    bool can = l.plan.len() > 0
+    string hint = l.out ? (can ? "별도 창으로 떼기" : "본 창의 마지막 창이에요") : "Ctrl: 별도 창"
+    float nw = app.g.textWidth(l.grab, 13.0, false)
+    float tw = nw + app.g.textWidth(hint, 12.0, false) + 32.0
+    float x = maxFloat(minFloat(mx + 12.0, app.g.width() - tw - 4.0), 4.0)
+    float y = maxFloat(minFloat(my + 6.0, app.g.height() - 30.0), 4.0)
+    app.g.shadow(x, y, tw, 26.0, 0.4)
+    app.g.frame(x, y, tw, 26.0, 4.0, can ? app.t.pick : app.t.panel, can ? app.t.main : app.t.line, 1.0)
+    app.g.text(l.grab, x + 10.0, y + 5.0, 13.0, can ? app.t.bright : app.t.dim)
+    app.g.text(hint, x + nw + 22.0, y + 6.0, 12.0, can && l.out ? app.t.bright : app.t.faint)
+}

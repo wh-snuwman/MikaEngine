@@ -9,13 +9,32 @@ from editor.theme import Theme
 
 extern function glfwGetClipboardString(string) -> string
 extern function glfwSetClipboardString(string, string) -> int
+extern function GetWindow(int, int) -> int
+extern function GetSystemMetrics(int) -> int
 
 function copyText(string text) -> void { glfwSetClipboardString("", text) }
 function pasteText() -> string { return glfwGetClipboardString("") }
 
+// 편집기가 그리는 진짜 창 하나. 0번이 본 창이고, 번호는 배치(layout.Board)의 번호와 같다
+class Face {
+    function init(int id, int handle, int window) {
+        int this.id = id
+        int this.handle = handle        // graphics의 창 번호
+        int this.window = window        // 윈도우의 창 번호
+        ime.Ime this.ime = ime.Ime(0)
+        // 화면에서 안쪽이 차지하는 자리 (픽셀)
+        int this.x = 0
+        int this.y = 0
+        int this.w = 0
+        int this.h = 0
+        bool this.shown = true
+        string this.title = ""
+    }
+}
 // 화면에 그린 스크롤 막대. 다음 프레임에 끌 수 있다
 class Bar {
-    function init(string id, float x, float y, float h, float content, float k) {
+    function init(int at, string id, float x, float y, float h, float content, float k) {
+        int this.at = at                // 그린 창
         float this.k = k                // 그린 영역의 배율
         string this.id = id
         float this.x = x
@@ -37,7 +56,20 @@ class UI {
         bool this.rightWas = false
         float this.wheel = 0.0
         string this.typed = ""
-        ime.Ime this.ime = ime.Ime(0)
+        // 창이 여럿이어도 마우스는 한 창(hand)에만 있다. 끄는 동안은 누른 창에 남는다
+        list<Face> this.faces = [Face(0, 0, 0)]
+        int this.at = 0                 // 지금 그리는 창
+        int this.hand = 0               // 없으면 -1
+        int this.under = 0              // 포인터 바로 아래의 창. 편집기 밖이면 -1, 떼어 둔 창의 제목 표시줄이면 -2
+        float this.handX = 0.0
+        float this.handY = 0.0
+        float this.underX = 0.0
+        float this.underY = 0.0
+        float this.screenX = 0.0        // 화면 전체에서의 자리 (픽셀)
+        float this.screenY = 0.0
+        Face this.typing = this.faces[0]    // 키를 받는 창
+        bool this.front = false         // 편집기의 창을 쓰는 중이다
+        ime.Ime this.ime = this.faces[0].ime
         string this.compose = ""        // 조합 중인 한글. 커서 자리에 그리기만 한다
         string this.flush = ""          // 이번 프레임의 키나 누름보다 먼저 넣어야 하는 글
         string this.fakeCompose = ""
@@ -58,7 +90,8 @@ class UI {
         bool this.space = false         // 글을 쓰지 않을 때 누르고 있는 스페이스. 화면을 끌어 옮긴다
         bool this.spaceUsed = false
         bool this.fakeSpace = false
-        dict<string:Rect> this.spots = {}   // 자동 시험이 이름으로 찾는 자리
+        dict<string:Rect> this.spots = {}   // 자동 시험이 이름으로 찾는 자리와 그 창
+        dict<string:int> this.spotAt = {}
         bool this.live = true           // false면 뒤에 깔린 화면이라 입력을 받지 않는다
         string this.focus = ""          // 글을 쓰고 있는 칸
         string this.buffer = ""
@@ -73,10 +106,12 @@ class UI {
         list<int> this.watchKeys = []   // 단축키로 정한 키
         dict<string:float> this.scrolls = {}
         list<Bar> this.bars = []
+        dict<int:list<Rect>> this.guards = {}   // 창마다의 경계. 여기를 누르면 스크롤 막대를 잡지 않는다
         Bar this.grabbed = null
         float this.grabAt = 0.0
         // 자동 시험이 넣는 입력
         bool this.fake = false
+        int this.fakeAt = 0
         float this.fakeX = 0.0
         float this.fakeY = 0.0
         bool this.fakeDown = false
@@ -107,14 +142,102 @@ class UI {
         this.k = 1.0
     }
 
+    function face(int id) -> Face {
+        for f in this.faces {
+            if (f.id == id) { return f }
+        }
+        return null
+    }
+    // 이제부터 f에 그린다. 마우스가 다른 창에 있으면 아주 먼 곳에 있는 것으로 친다
+    function turn(Face f) -> void {
+        if (this.faces.len() > 1) { graphics.setActiveWindow(f.handle) }
+        this.at = f.id
+        this.mx = f.id == this.hand ? this.handX : -100000.0
+        this.my = f.id == this.hand ? this.handY : -100000.0
+    }
+    function away() -> bool { return this.at != this.hand }
+    // 키가 눌려 있는지는 키를 받는 창에만 물어볼 수 있다. 다 물었으면 unkeyed로 돌아온다
+    function keyed() -> void {
+        if (this.faces.len() > 1) { graphics.setActiveWindow(this.typing.handle) }
+    }
+    function unkeyed() -> void {
+        if (this.faces.len() > 1) { graphics.setActiveWindow(this.face(this.at).handle) }
+    }
+    // 화면의 그 자리에 있는 창. 떼어 둔 창은 늘 본 창 위에 있다
+    function faceAt(float x, float y) -> int {
+        Face top = null
+        int cap = GetSystemMetrics(4) + GetSystemMetrics(33) + GetSystemMetrics(92)
+        int rim = GetSystemMetrics(32) + GetSystemMetrics(92)
+        for f in this.faces {
+            if (f.id == 0 || !f.shown || x < float(f.x - rim) || x >= float(f.x + f.w + rim) || y < float(f.y - cap) || y >= float(f.y + f.h + rim)) { continue }
+            if (top == null || this.above(f.window, top.window)) { top = f }
+        }
+        if (top == null) { top = this.faces[0] }
+        if (x >= float(top.x) && x < float(top.x + top.w) && y >= float(top.y) && y < float(top.y + top.h)) { return top.id }
+        return top.id == 0 ? -1 : -2
+    }
+    function above(int a, int b) -> bool {
+        int w = GetWindow(b, 3)
+        while (w != 0) {
+            if (w == a) { return true }
+            w = GetWindow(w, 3)
+        }
+        return false
+    }
+    // 포인터가 어느 창의 어디에 있는지 정한다
+    function point(bool holding) -> void {
+        Face main = this.faces[0]
+        float s = this.g.scale
+        Face from_ = main
+        float x = this.fakeX
+        float y = this.fakeY
+        if (this.fake) {
+            if (this.fakeAt > 0 && this.face(this.fakeAt) != null) { from_ = this.face(this.fakeAt) }
+        } else {
+            x = graphics.mouseX() / s
+            y = graphics.mouseY() / s
+        }
+        this.screenX = float(from_.x) + x * s
+        this.screenY = float(from_.y) + y * s
+        if (this.faces.len() == 1) {
+            this.under = this.fake ? this.fakeAt : this.faceAt(this.screenX, this.screenY)
+        } else {
+            this.under = this.fake ? (this.fakeAt < 0 ? -1 : from_.id) : this.faceAt(this.screenX, this.screenY)
+        }
+        if (this.face(this.hand) == null) { this.hand = 0 }
+        if (!holding) { this.hand = this.under == -1 ? 0 : (this.under == -2 ? -1 : this.under) }
+        if (!holding && !this.fake && this.faces.len() > 1) {
+            // 누른 창이 확실하면 그 창이다
+            for f in this.faces {
+                graphics.setActiveWindow(f.handle)
+                if (graphics.mouseDown(0) || graphics.mouseDown(1)) { this.hand = f.id }
+            }
+        }
+        Face h = this.face(this.hand)
+        this.handX = -100000.0
+        this.handY = -100000.0
+        if (h != null) {
+            // 같은 창이면 받은 값을 그대로 쓴다
+            this.handX = h.id == from_.id ? x : (this.screenX - float(h.x)) / s
+            this.handY = h.id == from_.id ? y : (this.screenY - float(h.y)) / s
+            if (this.faces.len() > 1) { graphics.setActiveWindow(h.handle) }
+        }
+        Face u = this.face(this.under)
+        if (u != null) {
+            this.underX = u.id == from_.id ? x : (this.screenX - float(u.x)) / s
+            this.underY = u.id == from_.id ? y : (this.screenY - float(u.y)) / s
+        }
+    }
     function begin() -> void {
         bool was = this.down
         bool right = false
         this.keys = []
         this.spots = {}
+        this.spotAt = {}
+        this.point(this.down || this.rightWas)
+        this.mx = this.handX
+        this.my = this.handY
         if (this.fake) {
-            this.mx = this.fakeX
-            this.my = this.fakeY
             this.down = this.fakeDown
             right = this.fakeRight
             this.typed = this.fakeText
@@ -129,14 +252,20 @@ class UI {
             this.fakeKeys = []
             this.fakeWheel = 0.0
         } else {
-            this.mx = graphics.mouseX() / this.g.scale
-            this.my = graphics.mouseY() / this.g.scale
-            this.down = graphics.mouseDown(0)
-            right = graphics.mouseDown(1)
-            bool front = this.ime.watch()
-            if (input.tapped() && front && !was) { this.down = true }
+            this.down = this.hand >= 0 && graphics.mouseDown(0)
+            right = this.hand >= 0 && graphics.mouseDown(1)
+            this.front = false
+            for f in this.faces {
+                if (!f.ime.watch()) { continue }
+                this.front = true
+                this.typing = f
+            }
+            if (this.face(this.typing.id) == null) { this.typing = this.faces[0] }
+            this.ime = this.typing.ime
+            this.keyed()
+            if (input.tapped() && this.front && !was && this.hand >= 0) { this.down = true }
             this.typed = graphics.textInput()
-            this.ime.enable(this.focus != "")
+            for f in this.faces { f.ime.enable(this.focus != "") }
             this.compose = this.focus == "" ? "" : this.ime.read()
             this.wheel = graphics.scrollY()
             this.ctrl = graphics.keyPressed(341) || graphics.keyPressed(345)
@@ -209,14 +338,19 @@ class UI {
         this.tip = ""
         this.live = true
         this.dragBar()
+        this.at = 0
+        this.unkeyed()
     }
     // 스크롤 막대를 잡은 누름은 아래에 있는 것까지 누르지 않는다
     function dragBar() -> void {
         if (!this.down) { this.grabbed = null }
+        bool kept = false
+        for r in this.guards.get(this.hand, []) { kept = kept || this.pressed && r.has(this.mx, this.my) }
         for b in this.bars {
+            if (b.at != this.hand) { continue }
             float mx = this.mx / b.k
             float my = this.my / b.k
-            if (this.pressed && mx >= b.x - 3.0 && mx < b.x + 9.0 && my >= b.y && my < b.y + b.h) {
+            if (this.pressed && !kept && mx >= b.x - 3.0 && mx < b.x + 9.0 && my >= b.y && my < b.y + b.h) {
                 float bar = maxFloat(b.h * b.h / b.content, 24.0)
                 float top = b.y + (b.h - bar) * this.scrolls.get(b.id, 0.0) / (b.content - b.h)
                 this.grabAt = my >= top && my < top + bar ? my - top : bar / 2.0
@@ -243,7 +377,10 @@ class UI {
         return true
     }
     function spot(string name, float x, float y, float w, float h) -> void {
-        if (this.fake && !(name in this.spots)) { this.spots[name] = Rect(x * this.k, y * this.k, w * this.k, h * this.k) }
+        if (this.fake && !(name in this.spots)) {
+            this.spots[name] = Rect(x * this.k, y * this.k, w * this.k, h * this.k)
+            this.spotAt[name] = this.at
+        }
     }
     function clicked(float x, float y, float w, float h) -> bool { return this.pressed && this.over(x, y, w, h) }
 
@@ -437,7 +574,7 @@ class UI {
     }
     function scrollBar(string id, float x, float y, float h, float at, float content) -> void {
         if (content > h) {
-            if (this.live) { this.bars.push(Bar(id, x, y, h, content, this.k)) }
+            if (this.live) { this.bars.push(Bar(this.at, id, x, y, h, content, this.k)) }
             float bar = maxFloat(h * h / content, 24.0)
             this.g.rectAlpha(x, y + (h - bar) * at / (content - h), 5.0, bar, 2.0, this.t.scroll, this.grabbed != null && this.grabbed.id == id ? 0.7 : 0.35)
         }

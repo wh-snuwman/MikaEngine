@@ -237,7 +237,6 @@ function explorer(Session app, float x, float y, float w, float h) -> void {
     UI u = app.ui
     stageview.refreshPreview(app)
     app.g.rect(x, y, w, h, 0.0, app.t.panel)
-    app.g.rect(x + w - 1.0, y, 1.0, h, 0.0, app.t.line)
     Scene s = app.scene()
     float cy = y + 4.0
     if (widgets.sideButton(app, x + w - 58.0, cy + 2.0, true)) {

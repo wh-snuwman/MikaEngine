@@ -1,0 +1,7 @@
+# 모르는 창, 두 번 나온 창, 이상한 숫자는 버리고, 빠진 터미널은 가까운 창에 붙인다
+wait 10
+expect layout (장면|[편집+속성/계층+파일+콘솔+문제+AI+터미널])
+expect fits yes
+expect problems 0
+shot dock_mended
+put layout.json {"layout":{"row":[{"tabs":["장면"]

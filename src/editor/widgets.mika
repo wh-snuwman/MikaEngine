@@ -4,13 +4,14 @@ import core.model
 import core.sources
 from core.gfx import Color
 from core.model import Obj
-from editor.ui import UI
+from editor.ui import UI, Face
 from editor.session import Session
 
 function plainShapes() -> list<string> { return ["rect", "circle", "triangle", "text"] }
 
 // 가운데에 뜨는 큰 창. 왼쪽 위에 제목, 오른쪽 위에 닫기
 function dialog(Session app, string title, float w, float h) -> bool {
+    if (!fitPopup(app, w, h)) { return false }
     w = minFloat(w, app.g.width() - 24.0)
     h = minFloat(h, app.g.height() - 24.0)
     app.g.rectAlpha(0.0, 0.0, app.g.width(), app.g.height(), 0.0, app.t.shadow, 0.45)
@@ -74,7 +75,26 @@ function numberField(Session app, string id, string label, float x, float y, flo
     if (v != value) { app.changed() }
     return v
 }
+// 떼어 둔 창이 팝업보다 작으면 다음 프레임부터 본 창에 띄운다
+function fitPopup(Session app, float w, float h) -> bool {
+    if (app.ui.at == 0 || app.g.width() >= w + 16.0 && app.g.height() >= h + 16.0) { return true }
+    Face from_ = app.ui.face(app.ui.at)
+    Face main = app.ui.faces[0]
+    app.popX += float(from_.x - main.x) / app.g.scale
+    app.popY += float(from_.y - main.y) / app.g.scale
+    app.popAt = 0
+    app.popW = 0.0
+    app.popNew = true
+    app.g.still = true      // 이번 프레임에는 그리지 않는다. 다 돌고 나서 editor가 되돌린다
+    return false
+}
 function panel(Session app, float x, float y, float w, float h) -> void {
+    if (!fitPopup(app, w, h)) {
+        app.ui.pressed = false
+        return
+    }
+    app.popW = w
+    app.popH = h
     app.popX = maxFloat(minFloat(x, app.g.width() - w - 8.0), 8.0)
     app.popY = maxFloat(minFloat(y, app.g.height() - h - 8.0), 8.0)
     app.g.shadow(app.popX, app.popY, w, h, 0.6)

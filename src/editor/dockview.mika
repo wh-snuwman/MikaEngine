@@ -1,61 +1,57 @@
-// 아래의 콘솔, 문제, 터미널, AI 탭
+// 콘솔, 문제, 터미널, AI 창
 from editor.ui import UI
 import editor.player
 import editor.termview
 from editor.session import Session, Note
 
-function bottom(Session app, float x, float y, float w, float h) -> void {
-    UI u = app.ui
-    if (app.dockOpen && u.pressed && u.over(x, y - 3.0, w, 5.0)) {
-        app.grip = "dock"
-        u.pressed = false
+function title(Session app, string name) -> string { return name == "문제" && app.problems.len() > 0 ? "문제 ${app.problems.len()}" : name }
+// 탭마다의 폭. 자리가 모자라면 함께 줄인다
+function widths(Session app, list<string> names, float most) -> list<float> {
+    list<float> out = []
+    float all = 0.0
+    for name in names {
+        out.push(app.g.textWidth(title(app, name), 13.0, false) + 24.0)
+        all += out[-1]
     }
-    if (app.grip == "dock") {
-        float to = maxFloat(minFloat((app.g.height() - 24.0 - u.my) * u.k, app.g.height() * u.k - 260.0), 90.0)
-        if (termview.isTerm(app.dock)) { app.termHigh = to } else { app.dockHigh = to }
+    for i in (0..out.len() - 1) { out[i] = out[i] * minFloat(most / all, 1.0) }
+    return out
+}
+function tab(Session app, string name, float x, float y, float w, bool on) -> void {
+    bool hot = app.ui.over(x, y, w, 30.0)
+    bool bad = name == "문제" && app.problems.len() > 0
+    app.ui.spot("dock:" + name, x, y, w, 30.0)
+    app.g.textCenter(app.g.fit(title(app, name), 13.0, false, w - 4.0), x, y, w, 30.0, 13.0, false, bad ? app.t.stop : (on || hot ? app.t.ink : app.t.dim))
+    if (on) { app.g.rect(x + 10.0, y + 27.0, w - 20.0, 2.0, 0.0, app.t.main) }
+}
+// 탭 줄 오른쪽 끝(right)에 두는 단추. room은 남은 폭이다
+function tools(Session app, string name, float right, float y, float room) -> void {
+    UI u = app.ui
+    if (name == "콘솔" && app.console.len() > 0 && room > 74.0 && u.button(right - 70.0, y + 3.0, 62.0, 25.0, "지우기", "ghost")) { app.console = [] }
+    if (name == "문제" && app.problems.len() > 0 && room > 104.0 && u.button(right - 100.0, y + 3.0, 92.0, 25.0, "AI로 고치기", "ghost")) { termview.command(app, "/fix") }
+    if (termview.isTerm(name) && room > 90.0 && u.button(right - 86.0, y + 3.0, 78.0, 25.0, "다시 켜기", "ghost")) { termview.restart(app, name) }
+}
+// 탭 줄 아래의 내용
+function body(Session app, string name, float x, float y, float w, float h) -> void {
+    UI u = app.ui
+    if (termview.isTerm(name)) {
+        termview.draw(app, name, x, y, w, h)
+        return
     }
     app.g.rect(x, y, w, h, 0.0, app.t.bg)
-    app.g.rect(x, y, w, 1.0, 0.0, app.grip == "dock" ? app.t.main : app.t.line)
-    list<string> names = ["콘솔", "문제", "터미널", "AI"]
-    float tx = x + 6.0
-    for name in names {
-        string label = name == "문제" && app.problems.len() > 0 ? "문제 ${app.problems.len()}" : name
-        bool on = app.dockOpen && app.dock == name
-        float tw = app.g.textWidth(label, 13.0, false) + 24.0
-        bool hot = u.over(tx, y + 1.0, tw, 30.0)
-        u.spot("dock:" + name, tx, y + 1.0, tw, 30.0)
-        app.g.textCenter(label, tx, y + 1.0, tw, 30.0, 13.0, false, name == "문제" && app.problems.len() > 0 ? app.t.stop : (on || hot ? app.t.ink : app.t.dim))
-        if (on) { app.g.rect(tx + 10.0, y + 28.0, tw - 20.0, 2.0, 0.0, app.t.main) }
-        if (hot && u.pressed) {
-            app.dockOpen = !(on)
-            app.dock = name
-            if (app.dockOpen) { termview.show(app, name) }
-            u.scrolls["dock"] = 1000000.0
-        }
-        tx += tw
-    }
-    if (app.dockOpen && app.dock == "콘솔" && app.console.len() > 0 && u.button(x + w - 70.0, y + 3.0, 62.0, 25.0, "지우기", "ghost")) { app.console = [] }
-    if (app.dockOpen && app.dock == "문제" && app.problems.len() > 0 && u.button(x + w - 100.0, y + 3.0, 92.0, 25.0, "AI로 고치기", "ghost")) { termview.command(app, "/fix") }
-    if (!app.dockOpen) { return }
-    if (termview.isTerm(app.dock)) {
-        if (u.button(x + w - 86.0, y + 3.0, 78.0, 25.0, "다시 켜기", "ghost")) { termview.restart(app) }
-        termview.draw(app, x, y + 32.0, w, h - 32.0)
-        return
-    }
-    float top = y + 32.0
-    float vh = h - 34.0
-    list<Note> lines = app.dock == "문제" ? app.problems : app.console
+    float vh = h - 2.0
+    list<Note> lines = name == "문제" ? app.problems : app.console
     if (lines.len() == 0) {
-        app.g.text(app.dock == "문제" ? "문제 없음" : "출력 없음", x + 18.0, top + 4.0, 13.0, app.t.faint)
+        app.g.text(name == "문제" ? "문제 없음" : "출력 없음", x + 18.0, y + 4.0, 13.0, app.t.faint)
         return
     }
+    string id = "dock:" + name
     float content = float(lines.len()) * 21.0 + 8.0
-    float at = u.scroll("dock", x, top, w, vh, content)
-    app.g.clip(x, top, w, vh)
+    float at = u.scroll(id, x, y, w, vh, content)
+    app.g.clip(x, y, w, vh)
     int first = maxInt(int(at / 21.0), 0)
     for i in (first..minInt(first + int(vh / 21.0) + 1, lines.len() - 1)) {
         Note n = lines[i]
-        float ly = top + 2.0 + float(i) * 21.0 - at
+        float ly = y + 2.0 + float(i) * 21.0 - at
         bool hot = n.object != "" && u.over(x, ly, w, 21.0)
         if (hot) { app.g.rect(x + 8.0, ly, w - 20.0, 21.0, 3.0, app.t.soft) }
         app.g.rect(x + 18.0, ly + 5.0, 3.0, 11.0, 1.0, n.kind == "problem" ? app.t.stop : app.t.faint)
@@ -64,5 +60,5 @@ function bottom(Session app, float x, float y, float w, float h) -> void {
         if (hot && u.pressed) { player.goTo(app, n) }
     }
     app.g.unclip()
-    u.scrollBar("dock", x + w - 8.0, top, vh, at, content)
+    u.scrollBar(id, x + w - 8.0, y, vh, at, content)
 }

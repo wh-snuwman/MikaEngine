@@ -50,11 +50,7 @@ function settingsPopup(Session app) -> void {
         ry += 54.0
     }
     if (app.setTab == "화면") {
-        if (u.button(rx, ry + 8.0, 150.0, 28.0, "패널 크기 처음대로", "plain")) {
-            app.center = 0.0
-            app.split = 0.5
-            app.dockHigh = 176.0
-        }
+        if (u.button(rx, ry + 8.0, 170.0, 28.0, "기본 배치로 되돌리기", "plain")) { app.resetLayout() }
     }
 }
 function rowText(Session app, string label, string help, float x, float y, float w, float room) -> void {

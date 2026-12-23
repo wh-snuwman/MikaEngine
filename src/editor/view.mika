@@ -49,9 +49,13 @@ class View {
         if (look) {
             this.last = now
             test.look = false
+            // 떼어 둔 창을 찍으라고 했으면 그 창을 내준다
+            var f = test.lookAt == "" ? null : e.ui.face(e.layout.boardOf(test.lookAt).id)
+            if (f != null) { graphics.setActiveWindow(f.handle) }
             this.give(e)
+            graphics.setActiveWindow(e.ui.faces[0].handle)
             _flushall()     // 모아 둔 시험 기록도 같이 내보낸다
-            graphics.swapBuffers()
+            e.present()
         }
         // 시험의 '기다리기'가 실제 화면과 같은 시간이 되도록 초당 60번으로 맞춘다
         this.tick = maxFloat(this.tick + 1.0 / 60.0, time.now() - 0.1)

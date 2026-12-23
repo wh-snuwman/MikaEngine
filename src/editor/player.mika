@@ -41,6 +41,7 @@ function goTo(Session app, Note n) -> void {
     if (app.scene().find(n.object) == null) { return }
     app.picked = n.object
     if (n.line > 0) {
+        app.reveal("편집")
         if (app.view == 0) { app.view = 1 }
         sync.writeCode(app)
         app.code.goLine(n.line)
@@ -53,11 +54,11 @@ function play(Session app, bool here) -> void {
     if (app.set.on("clear")) { app.console = [] }
     if (app.set.on("bigPlay")) { app.big = true }
     app.logSeen = 0
+    app.reveal("장면")
     for s in app.p.scenes {
         for o in s.objects {
             if (o.broken != "") {
-                app.dock = "문제"
-                app.dockOpen = true
+                app.reveal("문제")
                 app.say("코드 오류를 먼저 고쳐 주세요")
                 return
             }
@@ -159,8 +160,7 @@ function pollBuild(Session app) -> void {
     app.problems.push(n)
     app.print_("problem", n.text)
     if (purpose != "warm") {
-        app.dock = "문제"
-        app.dockOpen = true
+        app.reveal("문제")
         goTo(app, n)
     }
 }
@@ -213,7 +213,9 @@ function launch(Session app) -> void {
     file.write(".mika/play${app.runTurn}.log", "") else false
     app.runLog = 0
     app.runParent = app.embed ? app.window : 0
+    app.runHost = app.runParent
     app.runRect = stageRect(app)
+    app.childAway = false
     string embed = app.runParent == 0 ? "" : " --embed ${app.runParent} ${app.runRect}"
     string exe = "\"%~dp0..\\" + app.readyExe.replace("/", "\\") + "\""
     app.runDone = files.start("run${app.runTurn}", "cd /d \"%~dp0..\"\r\n${exe} --folder \"${files.inBatch(app.folder)}\" --log .mika/play${app.runTurn}.log${embed}${!app.embed ? " --dump 60 > .mika/print${app.runTurn}.log 2>&1" : " > .mika/print${app.runTurn}.log 2>&1"}")
@@ -240,6 +242,8 @@ function pollRun(Session app) -> void {
         app.print_(line.startsWith("mika:") ? "problem" : "info", line)
         app.runPrint += 1
     }
+    // 게임은 늘 본 창에 끼워져 켜진다. 무대가 다른 창에 있거나 옮겨 갔으면 따라간다
+    if (app.runHost != 0 && app.childWindow() != 0 && app.runHost != app.stageWindow()) { app.hostChild(app.stageWindow()) }
     string rect = stageRect(app)
     if (rect != app.runRect) {
         app.runRect = rect
@@ -247,6 +251,7 @@ function pollRun(Session app) -> void {
         float k = app.g.scale
         if (child != 0) { MoveWindow(child, int(app.sx * k), int(app.sy * k), int(app.sw * k), int(app.sh * k), 1) }
     }
+    app.hideChild(!app.big && (app.layout.carry || !app.seen("장면")))
     string end = files.finished(app.runDone)
     if (end != "") {
         app.runDone = ""
@@ -257,8 +262,7 @@ function export(Session app) -> void {
     sync.readCode(app)
     recheck(app)
     if (app.problems.len() > 0) {
-        app.dock = "문제"
-        app.dockOpen = true
+        app.reveal("문제")
         app.say("문제를 먼저 고쳐 주세요")
         return
     }

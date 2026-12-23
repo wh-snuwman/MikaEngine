@@ -10,7 +10,19 @@ import editor.args
 import editor.funcbox
 from editor.session import Session
 
-// 오른쪽: 블록과 코드
+// 고른 오브젝트를 블록 화면과 코드 편집기에 옮긴다
+function load(Session app) -> void {
+    app.canvas.p = app.p
+    app.canvas.scene = app.scene()
+    app.canvas.obj = app.obj()
+    sync.writeCode(app)
+}
+// 다른 탭에 가려져 있을 때. 그리지는 않아도 단축키와 저장은 늘 하던 대로 된다
+function away(Session app) -> void {
+    load(app)
+    settle(app, app.zoneOf("블록"))
+}
+// 블록과 코드
 function work(Session app, float x, float y, float w, float h) -> void {
     UI u = app.ui
     Obj o = app.obj()
@@ -50,10 +62,7 @@ function work(Session app, float x, float y, float w, float h) -> void {
     app.view = 2 - u.segments(x + w - 198.0, y + 4.0, 190.0, 26.0, ["코드", "분할", "블록"], 2 - app.view)
     float top = y + 34.0
     float ch = h - 34.0
-    app.canvas.p = app.p
-    app.canvas.scene = app.scene()
-    app.canvas.obj = o
-    sync.writeCode(app)
+    load(app)
     float px = x
     float cw = w
     float cy = top
@@ -82,14 +91,17 @@ function work(Session app, float x, float y, float w, float h) -> void {
         }
         // 폭이 넉넉하면 나란히, 좁으면 위아래로 나눈다
         bool tall = app.view == 1 && bw < 440.0
-        if (app.view == 1 && !tall) { bw = floor((w - pw) * app.split) }
-        if (tall) { bh = floor(ch * app.split) }
+        if (app.view == 1 && !tall) { bw = floor((w - pw) * app.layout.size["split"]) }
+        if (tall) { bh = floor(ch * app.layout.size["split"]) }
         bool edge = tall ? u.over(bx, top + bh - 3.0, bw, 6.0) : u.over(bx + bw - 3.0, top, 5.0, ch)
         if (app.view == 1 && u.pressed && edge) {
             app.grip = "split"
             u.pressed = false
         }
-        if (app.grip == "split") { app.split = maxFloat(minFloat(tall ? (u.my - top) / ch : (u.mx - bx) / (w - pw), 0.8), 0.2) }
+        if (app.grip == "split") {
+            app.layout.dirty = true
+            app.layout.size["split"] = maxFloat(minFloat(tall ? (u.my - top) / ch : (u.mx - bx) / (w - pw), 0.8), 0.2)
+        }
         app.area("블록", bx, top, bw, bh)
         u.enter(fk)
         app.canvas.scripts(bx / fk, top / fk, bw / fk, bh / fk)
@@ -140,6 +152,11 @@ function work(Session app, float x, float y, float w, float h) -> void {
         app.canvas.peeking()
         u.leave()
     }
+    settle(app, fk)
+}
+// 블록 화면이 남긴 일을 처리한다
+function settle(Session app, float fk) -> void {
+    UI u = app.ui
     if (app.canvas.changed) {
         app.canvas.changed = false
         app.changed()

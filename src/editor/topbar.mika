@@ -24,8 +24,8 @@ function topBar(Session app, float w) -> void {
     app.g.rect(0.0, 47.0, w, 1.0, 0.0, app.t.line)
     app.g.imageAt(app.g.image("src/assets/workspace-logo.png"), 23.0, 24.0, 22.0, 22.0, 0.0, 1.0, false)
     float x = 42.0
-    list<string> names = ["파일", "편집", "오브젝트", "소스", "설정", "DOCS"]
-    list<string> kinds = ["file", "edit", "objects", "sources", "settings", "docs"]
+    list<string> names = ["파일", "편집", "오브젝트", "소스", "창", "설정", "DOCS"]
+    list<string> kinds = ["file", "edit", "objects", "sources", "windows", "settings", "docs"]
     for i in (0..names.len() - 1) {
         float mw = app.g.textWidth(names[i], 13.0, false) + (w < 1020.0 ? 10.0 : 16.0)
         bool open = app.popup == kinds[i]
@@ -43,6 +43,7 @@ function topBar(Session app, float w) -> void {
                 if (!app.running()) { objectbox.openObjects(app) }
             } else {
                 app.keyWait = ""
+                app.menuPanel = ""
                 app.openPopup(kinds[i], x, 46.0)
             }
         }
@@ -55,10 +56,8 @@ function topBar(Session app, float w) -> void {
     stageview.playBar(app, controls, 8.0, 72.0)
     if (w - controls > 320.0 && !app.big) {
         if (chrome.tool(app, 14, "계층 표시", w - 238.0, 8.0, app.treeOpen())) { hierarchy.toggleTree(app) }
-        if (chrome.tool(app, 15, "하단 표시", w - 202.0, 8.0, app.dockOpen)) { app.dockOpen = !app.dockOpen }
-        if (chrome.tool(app, 16, "속성 표시", w - 166.0, 8.0, !app.hideRight)) {
-            app.hideRight = !app.hideRight
-        }
+        if (chrome.tool(app, 15, "하단 표시", w - 202.0, 8.0, app.layout.open())) { app.flipDock() }
+        if (chrome.tool(app, 16, "속성 표시", w - 166.0, 8.0, app.layout.right)) { app.layout.showRight(!app.layout.right) }
     }
     if (app.buildFor == "export") {
         u.button(w - 118.0, 8.0, 108.0, 32.0, "빌드 ${int(time.now() - app.buildStart)}초", "off")

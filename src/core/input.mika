@@ -14,15 +14,19 @@ function tapped() -> bool {
     return state % 2 != 0
 }
 
-// 진짜 마우스 포인터를 그 창의 px, py 자리(왼쪽 위가 0, 0)로 옮긴다
-function movePointer(int window, float px, float py) -> void {
-    // 창이 화면 어디에 있는지는 돌려주는 값에 들어 있다: 아래 16비트가 가로, 위 16비트가 세로. 왼쪽이나 위의 모니터면 음수다
+// 창 안쪽의 왼쪽 위가 화면 어디에 있나. 돌려주는 값에 들어 있다: 아래 16비트가 가로, 위 16비트가 세로. 왼쪽이나 위의 모니터면 음수다
+function placeOf(int window) -> list<int> {
     int at = MapWindowPoints(window, 0, "................", 1)
     int x = ((at % 65536) + 65536) % 65536
     int y = (((at - x) / 65536) % 65536 + 65536) % 65536
     if (x >= 32768) { x -= 65536 }
     if (y >= 32768) { y -= 65536 }
-    SetCursorPos(x + int(floor(px + 0.5)), y + int(floor(py + 0.5)))
+    return [x, y]
+}
+// 진짜 마우스 포인터를 그 창의 px, py 자리(왼쪽 위가 0, 0)로 옮긴다
+function movePointer(int window, float px, float py) -> void {
+    list<int> at = placeOf(window)
+    SetCursorPos(at[0] + int(floor(px + 0.5)), at[1] + int(floor(py + 0.5)))
 }
 
 class Input {

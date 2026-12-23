@@ -86,27 +86,34 @@ sealed class Runner(string root)
                 env["MIKA_VIEW"] = "1";
                 env["CLAUDE_CONFIG_DIR"] = Path.Combine(folder, "claude");
             }
-            using var child = desktop.Start(exe, args, home, env);
-            var reading = Task.Run(() => { while (child.Output.ReadLine() is { } line) if (line != "") run.Add(line); }, CancellationToken.None);
-            if (run.Test.Script == null) Started();
             string flag = Path.Combine(folder, @".mika\shot.txt");
             bool late = false;
-            long wait = 0;
-            while (!child.Wait(0))
+            int code = 0;
+            // 이어 할 시험이 있으면 같은 폴더에서 편집기를 다시 켠다
+            foreach (string command in new[] { args }.Concat(run.Test.Then.Select(t => $"projects/t --test \"{t}\"")))
             {
-                if (stop.IsCancellationRequested || (late = run.Clock.Elapsed > Limit)) { child.Kill(); break; }
-                if (File.Exists(flag)) Shoot(run, folder, flag);
-                if (Environment.TickCount64 > wait) { run.Pull(folder); wait = Environment.TickCount64 + 250; }
-                if (run.Stamp > 0) Started();
-                await Task.Delay(40, CancellationToken.None);
+                using var child = desktop.Start(exe, command, home, env);
+                var reading = Task.Run(() => { while (child.Output.ReadLine() is { } line) if (line != "") run.Add(line); }, CancellationToken.None);
+                if (run.Test.Script == null) Started();
+                long wait = 0;
+                while (!child.Wait(0))
+                {
+                    if (stop.IsCancellationRequested || (late = run.Clock.Elapsed > Limit)) { child.Kill(); break; }
+                    if (File.Exists(flag)) Shoot(run, folder, flag);
+                    if (Environment.TickCount64 > wait) { run.Pull(folder); wait = Environment.TickCount64 + 250; }
+                    if (run.Stamp > 0) Started();
+                    await Task.Delay(40, CancellationToken.None);
+                }
+                child.Wait(5000);
+                // 물려받은 통로를 쥔 손자 프로그램이 남아 있어도 여기서 멈추지 않는다
+                await Task.WhenAny(reading, Task.Delay(3000, CancellationToken.None));
+                run.Pull(folder);
+                code = child.ExitCode;
+                if (late || code != 0 || stop.IsCancellationRequested) break;
             }
-            child.Wait(5000);
-            // 물려받은 통로를 쥔 손자 프로그램이 남아 있어도 여기서 멈추지 않는다
-            await Task.WhenAny(reading, Task.Delay(3000, CancellationToken.None));
-            run.Pull(folder);
             if (late) run.Add($"시간 초과 ({Limit.TotalSeconds:n0}초)");
             run.Late = late;
-            run.State = stop.IsCancellationRequested ? State.Stopped : late || child.ExitCode != 0 ? State.Failed : State.Passed;
+            run.State = stop.IsCancellationRequested ? State.Stopped : late || code != 0 ? State.Failed : State.Passed;
         }
         catch (OperationCanceledException) { run.State = State.Stopped; }
         catch (Exception e) { run.Add("시험을 돌리지 못했어요: " + e.Message); run.State = State.Failed; }

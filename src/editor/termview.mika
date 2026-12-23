@@ -11,12 +11,11 @@ from editor.pane import Pane
 from editor.session import Session
 
 function isTerm(string dock) -> bool { return dock == "터미널" || dock == "AI" }
-function paneOf(Session app) -> Pane { return app.dock == "AI" ? app.aiPane : app.shellPane }
+function paneOf(Session app, string dock) -> Pane { return dock == "AI" ? app.aiPane : app.shellPane }
 // 탭을 열고 바로 쓸 수 있게 한다
 function show(Session app, string dock) -> void {
-    app.dock = dock
-    app.dockOpen = true
-    if (isTerm(dock)) { paneOf(app).grab = true }
+    app.reveal(dock)
+    if (isTerm(dock)) { paneOf(app, dock).grab = true }
 }
 // AI 탭에 명령을 넣는다
 function command(Session app, string text) -> void {
@@ -25,9 +24,9 @@ function command(Session app, string text) -> void {
     if (app.aiPane.state == "over") { app.aiPane.state = "off" }
     app.asks.push(text)
 }
-function restart(Session app) -> void {
-    paneOf(app).close()
-    paneOf(app).grab = true
+function restart(Session app, string dock) -> void {
+    paneOf(app, dock).close()
+    paneOf(app, dock).grab = true
 }
 // AI가 지금 화면의 게임을 보도록 저장한다
 function keep(Session app) -> void {
@@ -37,7 +36,7 @@ function keep(Session app) -> void {
 }
 // 프레임마다: 고른 글 복사, CLI가 연 게임 따라 열기
 function poll(Session app) -> void {
-    if (app.ui.focus.startsWith("term:") && (app.big || !app.dockOpen || app.ui.focus != "term:" + app.dock)) { app.ui.stopEdit() }
+    if (app.ui.focus.startsWith("term:") && (app.big || !app.seen(app.ui.focus[5:]))) { app.ui.stopEdit() }
     for p in [app.aiPane, app.shellPane] {
         if (p.copied != "") {
             if (!app.ui.fake) { ui.copyText(p.copied) }
@@ -59,12 +58,17 @@ function poll(Session app) -> void {
 }
 // 터미널 위에 놓은 파일은 경로를 적어 준다
 function dropped(Session app) -> bool {
-    if (app.popup != "" || app.big || !app.dockOpen || !isTerm(app.dock) || !("콘솔" in app.areas) || !app.areas["콘솔"].has(app.ui.mx, app.ui.my)) { return false }
-    list<string> paths = []
-    for i in (0..graphics.droppedFileCount() - 1) { paths.push(files.quoted(graphics.droppedFilePath(i))) }
-    paneOf(app).send("T " + pane.pack(" ".join(paths) + " "))
-    paneOf(app).grab = true
-    return true
+    if (app.popup != "" || app.big) { return false }
+    for dock in ["터미널", "AI"] {
+        string at = "콘솔#" + dock
+        if (!app.seen(dock) || !app.inArea(at)) { continue }
+        list<string> paths = []
+        for i in (0..graphics.droppedFileCount() - 1) { paths.push(files.quoted(graphics.droppedFilePath(i))) }
+        paneOf(app, dock).send("T " + pane.pack(" ".join(paths) + " "))
+        paneOf(app, dock).grab = true
+        return true
+    }
+    return false
 }
 function paste(Session app, Pane p) -> bool {
     string text = app.ui.fake ? "" : ui.pasteText()
@@ -91,23 +95,23 @@ function keys(Session app, Pane p) -> void {
             p.unpick()
             continue
         }
-        if (app.dock == "AI" && k == 257) { keep(app) }
+        if (p.kind == "ai" && k == 257) { keep(app) }
         p.unpick()
         p.send("K ${k} ${(u.shift ? 1 : 0) + (u.ctrl ? 2 : 0) + (u.alt ? 4 : 0)}")
     }
 }
-function draw(Session app, float x, float y, float w, float h) -> void {
+function draw(Session app, string dock, float x, float y, float w, float h) -> void {
     UI u = app.ui
-    Pane p = paneOf(app)
-    string id = "term:" + app.dock
+    Pane p = paneOf(app, dock)
+    string id = "term:" + dock
     float size = 13.0
     float cw = app.g.cell(size)
     float lh = 18.0
     int wide = maxInt(int((w - 28.0) / cw), 20)
     int high = maxInt(int((h - 4.0) / lh), 3)
-    if (app.folder != "" && (p.state == "off" || app.dock == "AI" && p.folder != app.folder)) { p.open(app.folder, wide, high) }
+    if (app.folder != "" && (p.state == "off" || dock == "AI" && p.folder != app.folder)) { p.open(app.folder, wide, high) }
     if (p.state == "on" && (wide != p.wide || high != p.high) && !u.down) { p.resize(wide, high) }
-    if (app.dock == "AI" && p.state == "on" && p.total > 0 && app.asks.len() > 0) {
+    if (dock == "AI" && p.state == "on" && p.total > 0 && app.asks.len() > 0) {
         for text in app.asks {
             p.send("T " + pane.pack(text))
             p.send("K 257 0")

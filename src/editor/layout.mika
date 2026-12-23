@@ -1,0 +1,896 @@
+// 창 배치: 어느 창이 어디에 얼마나 크게 있는가. 그리기와 누르기는 docking.mika가 한다.
+//   본 창(boards[0])과 따로 뗀 창마다 나눔 나무가 하나씩 있다. 진짜 창을 여닫는 일은 floats.mika가 한다.
+//   row는 옆으로, col은 위아래로 나눈 자리고 tabs는 창이 탭으로 모인 자리다.
+//   구조가 처음 그대로면(custom이 false) 크기는 docking.plain이 창 크기에 맞춰 정하고, 바뀌면 몫(part)대로 나눈다.
+import json
+import core.model
+from core.gfx import Rect
+
+extern function MoveFileExA(string, string, int) -> int
+
+function names() -> list<string> { return ["계층", "파일", "장면", "편집", "속성", "콘솔", "문제", "터미널", "AI"] }
+// 아래에 모여 있고 접을 수 있는 창
+function isLow(string name) -> bool { return name in ["콘솔", "문제", "터미널", "AI"] }
+// 창이 쓸 만한 가장 작은 크기
+function least(string name, bool wide) -> float {
+    if (wide) { return name == "편집" ? 340.0 : (name == "속성" ? 240.0 : (name == "계층" ? 180.0 : (name == "파일" ? 150.0 : 200.0))) }
+    return name == "편집" ? 178.0 : (name == "계층" ? 160.0 : (name == "파일" ? 90.0 : (isLow(name) ? 110.0 : 130.0)))
+}
+
+class Node {
+    function init(string kind) {
+        int this.id = 0
+        string this.kind = kind         // row col tabs
+        list<Node> this.kids = []
+        list<string> this.tabs = []
+        string this.front = ""          // 앞에 나온 탭
+        float this.part = 1.0           // 형제들 사이에서 차지하는 몫
+        Rect this.at = Rect(0.0, 0.0, 0.0, 0.0)
+        bool this.live = true           // 보일 창이 하나라도 있다
+        bool this.closed = false        // 아래 창을 접어 두었다. 접을 수 있는 자리에 있을 때만 접힌다
+        bool this.shut = false          // 지금 탭 줄만 남기고 접혀 있다
+    }
+}
+// 끌어서 크기를 바꾸는 경계
+class Edge {
+    function init(string id, string role, bool row, float at, float from_, float size) {
+        string this.id = id             // 경계 앞 창의 이름과 방향
+        string this.role = role         // 처음 배치에서만: side files stage low right
+        bool this.row = row             // 옆으로 나눈 경계 (세로줄)
+        float this.at = at
+        float this.start = from_
+        float this.size = size
+        int this.up = 0
+        int this.before = 0
+        int this.after = 0
+    }
+    function rect() -> Rect { return this.row ? Rect(this.at - 3.0, this.start, 6.0, this.size) : Rect(this.start, this.at - 3.0, this.size, 6.0) }
+}
+// 화면에 그린 탭 하나의 자리
+class Slot {
+    function init(int node, string name, float x, float w) {
+        int this.node = node
+        string this.name = name
+        float this.x = x
+        float this.w = w
+    }
+}
+// 창 하나와 그 안의 배치. 0번이 본 창이고 나머지는 따로 뗀 창이다
+class Board {
+    function init(int id, Node root) {
+        int this.id = id
+        Node this.root = root
+        list<Edge> this.edges = []
+        Rect this.room = Rect(0.0, 0.0, 0.0, 0.0)   // 그 창에서 배치가 차지하는 자리
+        // 따로 뗀 창이 화면에서 차지하는 자리 (제목 표시줄을 뺀 안쪽, 실제 픽셀)
+        float this.x = 0.0
+        float this.y = 0.0
+        float this.w = 0.0
+        float this.h = 0.0
+        bool this.placed = false        // false면 진짜 창을 이 자리로 옮겨야 한다
+    }
+}
+// 떼어 낸 창이 돌아갈 자리: near에 있는 창들의 side 쪽
+class Home {
+    function init(list<string> near, string side, string before, float share) {
+        list<string> this.near = near
+        string this.side = side
+        string this.before = before
+        float this.share = share        // 옆자리에 견준 크기
+    }
+}
+
+function leaf(list<string> tabs) -> Node {
+    Node n = Node("tabs")
+    n.tabs = tabs
+    n.front = tabs[0]
+    return n
+}
+function split(string kind, list<Node> kids) -> Node {
+    Node n = Node(kind)
+    n.kids = kids
+    return n
+}
+// 처음 배치
+function fresh() -> Node {
+    Node low = leaf(["콘솔", "문제", "터미널", "AI"])
+    low.closed = true
+    Node n = split("row", [
+        split("col", [leaf(["계층"]), leaf(["파일"])]),
+        split("col", [leaf(["장면"]), leaf(["편집"]), low]),
+        leaf(["속성"])
+    ])
+    number(n, 0)
+    return n
+}
+function number(Node n, int last) -> int {
+    last += 1
+    n.id = last
+    for k in n.kids { last = number(k, last) }
+    return last
+}
+// 구조를 글로: (옆|옆) [위/아래] 탭+탭. sorted면 탭의 차례는 보지 않는다
+function shape(Node n, bool sorted) -> string {
+    if (n.kind == "tabs") {
+        list<string> tabs = n.tabs[0:]
+        if (sorted) { tabs.sort() }
+        return "+".join(tabs)
+    }
+    list<string> out = []
+    for k in n.kids { out.push(shape(k, sorted)) }
+    return n.kind == "row" ? "(" + "|".join(out) + ")" : "[" + "/".join(out) + "]"
+}
+function copy(Node n) -> Node {
+    Node c = Node(n.kind)
+    c.id = n.id
+    c.tabs = n.tabs[0:]
+    c.front = n.front
+    c.part = n.part
+    c.closed = n.closed
+    for k in n.kids { c.kids.push(copy(k)) }
+    return c
+}
+// 그 창이 든 탭 자리. 없으면 null
+function leafOf(Node n, string name) -> Node {
+    if (name in n.tabs) { return n }
+    for k in n.kids {
+        Node got = leafOf(k, name)
+        if (got != null) { return got }
+    }
+    return null
+}
+function find(Node n, int id) -> Node {
+    if (n.id == id) { return n }
+    for k in n.kids {
+        Node got = find(k, id)
+        if (got != null) { return got }
+    }
+    return null
+}
+function parentOf(Node n, int id) -> Node {
+    for k in n.kids {
+        if (k.id == id) { return n }
+        Node got = parentOf(k, id)
+        if (got != null) { return got }
+    }
+    return null
+}
+// 그 자리에 든 창 모두
+function panels(Node n) -> list<string> {
+    list<string> out = n.tabs[0:]
+    for k in n.kids {
+        for t in panels(k) { out.push(t) }
+    }
+    return out
+}
+// names 가운데 여기 있는 것을 모두 담은 가장 작은 자리. 하나도 없으면 null
+function around(Node n, list<string> names) -> Node {
+    Node got = null
+    int hits = 0
+    for k in n.kids {
+        Node one = around(k, names)
+        if (one == null) { continue }
+        got = one
+        hits += 1
+    }
+    if (hits > 1) { return n }
+    if (hits == 1) { return got }
+    for t in n.tabs {
+        if (t in names) { return n }
+    }
+    return null
+}
+// 그 창이 지금 어디 옆에 있는지. whole이면 함께 모인 탭이 아니라 그 탭 자리의 옆을 본다
+function homeIn(Node root, string name, bool whole) -> Home {
+    Node n = leafOf(root, name)
+    if (n == null) { return null }
+    if (n.tabs.len() > 1 && !whole) {
+        int at = n.tabs.index(name)
+        return Home(n.tabs.filter(function(string t) -> bool { return t != name }), "tab", at + 1 < n.tabs.len() ? n.tabs[at + 1] : "", 0.0)
+    }
+    Node up = parentOf(root, n.id)
+    if (up == null) { return null }
+    int at = 0
+    for i in (0..up.kids.len() - 1) {
+        if (up.kids[i].id == n.id) { at = i }
+    }
+    Node by = up.kids[at > 0 ? at - 1 : 1]
+    string side = up.kind == "row" ? (at > 0 ? "right" : "left") : (at > 0 ? "bottom" : "top")
+    return Home(panels(by), side, "", n.part / maxFloat(by.part, 0.0001))
+}
+// name을 to의 side 쪽에 넣은 새 나무. to가 null이면 전체의 가장자리다. share가 0이면 to를 반으로 나눈다
+function graft(Node root, Node to, string name, string side, string before, float share) -> Node {
+    if (side == "tab") {
+        int at = to.tabs.len()
+        for i in (0..to.tabs.len() - 1) {
+            if (to.tabs[i] == before) { at = i }
+        }
+        to.tabs.insert(at, name)
+        to.front = name
+        to.closed = false
+        return root
+    }
+    Node one = leaf([name])
+    string kind = side == "left" || side == "right" ? "row" : "col"
+    bool first = side == "left" || side == "top"
+    if (to == null) {
+        if (root.kind != kind) {
+            root.part = 1.0
+            root = split(kind, [root])
+        }
+        one.part = partsOf(root) / 3.0
+        root.kids.insert(first ? 0 : root.kids.len(), one)
+        return root
+    }
+    Node up = parentOf(root, to.id)
+    if (up != null && up.kind == kind) {
+        int at = 0
+        for i in (0..up.kids.len() - 1) {
+            if (up.kids[i].id == to.id) { at = i }
+        }
+        if (share <= 0.0) { to.part /= 2.0 }
+        one.part = share <= 0.0 ? to.part : to.part * share
+        up.kids.insert(first ? at : at + 1, one)
+        return root
+    }
+    // 놓을 자리를 둘로 나눈 것으로 바꾼다
+    Node pair = split(kind, first ? [one, to] : [to, one])
+    pair.part = to.part
+    to.part = 1.0
+    one.part = share <= 0.0 ? 1.0 : share
+    if (up == null) { return pair }
+    for i in (0..up.kids.len() - 1) {
+        if (up.kids[i].id == to.id) { up.kids[i] = pair }
+    }
+    return root
+}
+// 모든 창의 구조. 따로 뗀 창은 ~ 뒤에 쓴다
+function shapes(list<Board> boards) -> string {
+    list<string> out = []
+    for b in boards { out.push(shape(b.root, false)) }
+    return " ~ ".join(out)
+}
+function lastLeaf(Node n) -> Node { return n.kids.len() == 0 ? n : lastLeaf(n.kids[-1]) }
+function partsOf(Node n) -> float {
+    float sum = 0.0
+    for k in n.kids { sum += k.part }
+    return maxFloat(sum, 0.0001)
+}
+// 빈 자리를 없애고, 하나만 남은 나눔과 겹친 나눔을 편다. 남는 것이 없으면 null
+function tidy(Node n) -> Node {
+    if (n.kind == "tabs") { return n.tabs.len() == 0 ? null : n }
+    list<Node> out = []
+    for k in n.kids {
+        Node t = tidy(k)
+        if (t == null) { continue }
+        if (t.kind == n.kind) {
+            float sum = partsOf(t)
+            for g in t.kids {
+                g.part = g.part / sum * t.part
+                out.push(g)
+            }
+        } else {
+            out.push(t)
+        }
+    }
+    if (out.len() == 0) { return null }
+    if (out.len() == 1) {
+        out[0].part = n.part
+        return out[0]
+    }
+    n.kids = out
+    return n
+}
+
+// 저장된 수. 수가 아니거나 범위를 벗어나면 other
+function within(any v, float least, float most, float other) -> float {
+    float n = float(model.toText(v)) else other
+    return n >= least && n <= most ? n : other
+}
+
+class Layout {
+    function init(string path) {
+        string this.path = path
+        list<Board> this.boards = [Board(0, fresh())]
+        int this.last = 0               // 마지막으로 뗀 창의 번호
+        dict<string:Home> this.homes = {}   // 본 창에서 뗀 창이 있던 자리
+        bool this.custom = false        // 구조가 처음과 다르다
+        bool this.dirty = false         // 저장할 것이 있다
+        bool this.right = true          // 속성을 보이나
+        bool this.tree = true           // 계층을 보이나 (설정의 tree. docking이 옮겨 적는다)
+        // 처음 배치에서 손으로 바꾼 크기. 0이면 창 크기에 맞춘다. split은 블록과 코드 사이의 비율이다
+        dict<string:float> this.size = {}
+        this.clearSizes()
+
+        // 아래는 저장하지 않는다
+        list<Slot> this.slots = []
+        float this.strip = 32.0         // 접힌 탭 줄의 높이
+        float this.treeK = 1.0
+        string this.pull = ""           // 끌고 있는 경계
+        float this.pullBy = 0.0
+        string this.grab = ""           // 잡은 창과, 누른 탭의 이름
+        string this.tab = ""
+        float this.grabX = 0.0
+        float this.grabY = 0.0
+        bool this.carry = false         // 잡은 창을 끄는 중
+        list<Board> this.plan = []      // 지금 놓으면 될 배치. 비어 있으면 놓을 수 없다
+        Rect this.ghost = null          // 놓일 자리와 그 창
+        int this.ghostAt = 0
+        bool this.free = false          // Ctrl을 누르고 있어 어디에 놓아도 따로 뗀다
+        bool this.out = false           // 놓으면 따로 떼는 자리다
+        int this.raise = 0              // 다른 창 위로 올릴 창
+        float this.mark = -1.0          // 탭 줄에서 끼어들 자리
+        this.load()
+    }
+    function clearSizes() -> void { this.size = {"side": 0.0, "files": 0.0, "stage": 0.0, "right": 0.0, "low": 0.0, "tall": 0.0, "split": 0.5} }
+    function reset() -> void {
+        this.boards = [Board(0, fresh())]
+        this.homes = {}
+        this.custom = false
+        this.right = true
+        this.clearSizes()
+        this.release()
+        this.dirty = true
+    }
+    // 끌던 것을 놓는다
+    function release() -> void {
+        this.grab = ""
+        this.carry = false
+        this.plan = []
+        this.ghost = null
+        this.mark = -1.0
+        this.free = false
+        this.out = false
+        this.pull = ""
+    }
+    function main() -> Node { return this.boards[0].root }
+    function board(int id) -> Board {
+        for b in this.boards {
+            if (b.id == id) { return b }
+        }
+        return null
+    }
+    function boardOf(string name) -> Board {
+        for b in this.boards {
+            if (leafOf(b.root, name) != null) { return b }
+        }
+        return null
+    }
+    function leafAt(string name) -> Node { return leafOf(this.boardOf(name).root, name) }
+
+    // ---- 보이는 것 ----
+
+    function hidden(string name) -> bool {
+        if (name == "속성") { return !this.right }
+        if (this.tree) { return false }
+        // 파일은 계층과 나란히 있을 때 함께 닫힌다
+        return name == "계층" || name == "파일" && this.together()
+    }
+    function together() -> bool {
+        Node root = this.boardOf("계층").root
+        Node a = leafOf(root, "계층")
+        Node b = leafOf(root, "파일")
+        if (b == null) { return false }
+        if (a.id == b.id) { return true }
+        Node up = parentOf(root, a.id)
+        return up != null && find(up, b.id) != null && parentOf(root, b.id).id == up.id
+    }
+    function shownTabs(Node n) -> list<string> {
+        list<string> out = []
+        for t in n.tabs {
+            if (!this.hidden(t)) { out.push(t) }
+        }
+        return out
+    }
+    function frontOf(Node n) -> string {
+        list<string> tabs = this.shownTabs(n)
+        return n.front in tabs ? n.front : (tabs.len() == 0 ? "" : tabs[0])
+    }
+    function alive(Node n) -> bool {
+        for t in n.tabs {
+            if (!this.hidden(t)) { return true }
+        }
+        for k in n.kids {
+            if (this.alive(k)) { return true }
+        }
+        return false
+    }
+    // 보이는 것이 모두 아래 창인가
+    function low(Node n) -> bool {
+        for t in n.tabs {
+            if (!this.hidden(t) && !isLow(t)) { return false }
+        }
+        for k in n.kids {
+            if (!this.low(k)) { return false }
+        }
+        return true
+    }
+    function allClosed(Node n) -> bool {
+        if (n.kind == "tabs") { return n.closed || !this.alive(n) }
+        for k in n.kids {
+            if (!this.allClosed(k)) { return false }
+        }
+        return true
+    }
+    // 보이는지, 접혔는지 적는다. 위나 아래에 다른 창이 있을 때만 접힌다.
+    // how: "" 적힌 대로, "open" 모두 편 것으로, "shut" 접을 수 있는 것은 모두 접은 것으로
+    function sort(Node n, string how) -> void {
+        n.live = this.alive(n)
+        bool mixed = false
+        for k in n.kids { mixed = mixed || n.kind == "col" && this.alive(k) && !this.low(k) }
+        for k in n.kids {
+            k.shut = n.shut || how != "open" && mixed && this.low(k) && (how == "shut" || this.allClosed(k))
+            this.sort(k, how)
+        }
+    }
+    // 한꺼번에 접히는 자리들
+    function groups(Node n, list<Node> out) -> void {
+        if (n.live && n.shut) {
+            out.push(n)
+            return
+        }
+        for k in n.kids { this.groups(k, out) }
+    }
+    function folding() -> list<Node> {
+        list<Node> out = []
+        for b in this.boards {
+            this.sort(b.root, "shut")
+            this.groups(b.root, out)
+            this.sort(b.root, "")
+        }
+        return out
+    }
+    // 그 창을 접을 수 있나
+    function folds(string name) -> bool {
+        for g in this.folding() {
+            if (leafOf(g, name) != null) { return true }
+        }
+        return false
+    }
+    // 펴진 아래 창이 있나
+    function open() -> bool {
+        for g in this.folding() {
+            if (!g.shut) { return true }
+        }
+        return false
+    }
+    function close(Node n, bool on) -> void {
+        if (n.kind == "tabs" && n.closed != on) {
+            n.closed = on
+            this.dirty = true
+        }
+        for k in n.kids { this.close(k, on) }
+    }
+    // 그 창이 든 자리를 접거나 편다
+    function fold(string name, bool on) -> void {
+        for g in this.folding() {
+            if (leafOf(g, name) != null) { this.close(g, on) }
+        }
+    }
+    function foldAll() -> void {
+        for g in this.folding() { this.close(g, true) }
+    }
+    // 지금 화면에 내용이 보이는 창인가
+    function seen(string name) -> bool {
+        if (this.hidden(name)) { return false }
+        Board b = this.boardOf(name)
+        this.sort(b.root, "")
+        Node n = leafOf(b.root, name)
+        return !n.shut && this.frontOf(n) == name
+    }
+    function reveal(string name) -> void {
+        if (name == "속성" && !this.right) {
+            this.right = true
+            this.dirty = true
+        }
+        this.fold(name, false)
+        Board b = this.boardOf(name)
+        this.raise = b.id
+        Node n = leafOf(b.root, name)
+        if (n.front != name) {
+            n.front = name
+            this.dirty = true
+        }
+    }
+    function showRight(bool on) -> void {
+        this.right = on
+        this.dirty = true
+    }
+    // 화면에 있는 탭 자리들
+    function leaves(Node n) -> list<Node> {
+        list<Node> out = []
+        if (!n.live) { return out }
+        if (n.kind == "tabs") { out.push(n) }
+        for k in n.kids {
+            for one in this.leaves(k) { out.push(one) }
+        }
+        return out
+    }
+
+    // ---- 크기 ----
+
+    // 접힌 자리의 높이. 안에서 위아래로 나뉘었으면 탭 줄도 그만큼이다
+    function shutSize(Node n) -> float {
+        if (n.kind == "tabs") { return this.strip }
+        float sum = 0.0
+        float most = 0.0
+        for k in n.kids {
+            if (!k.live) { continue }
+            float one = this.shutSize(k)
+            sum += one
+            most = maxFloat(most, one)
+        }
+        return n.kind == "col" ? sum : most
+    }
+    function leastOf(Node n, bool wide) -> float {
+        if (n.shut && !wide) { return this.shutSize(n) }
+        float sum = 0.0
+        float most = 0.0
+        for t in n.tabs {
+            if (!this.hidden(t)) { most = maxFloat(most, least(t, wide)) }
+        }
+        for k in n.kids {
+            if (!k.live) { continue }
+            float one = this.leastOf(k, wide)
+            sum += one
+            most = maxFloat(most, one)
+        }
+        return n.kind == "row" && wide || n.kind == "col" && !wide ? sum : most
+    }
+    // 몫대로 나누되 가장 작은 크기를 지킨다. 그럴 자리도 없으면 가장 작은 크기의 비율로 줄인다
+    function share(list<Node> kids, bool row, float room) -> list<float> {
+        list<float> out = []
+        list<float> mins = []
+        float need = 0.0
+        for k in kids {
+            float min = this.leastOf(k, row)
+            if (k.shut && !row) { room -= min } else { need += min }
+            mins.push(min)
+            out.push(k.shut && !row ? min : -1.0)
+        }
+        room = maxFloat(room, 0.0)
+        if (need >= room) {
+            for i in (0..kids.len() - 1) {
+                if (out[i] < 0.0) { out[i] = floor(mins[i] * room / maxFloat(need, 1.0)) }
+            }
+            return out
+        }
+        bool again = true
+        while (again) {
+            again = false
+            float sum = 0.0
+            for i in (0..kids.len() - 1) {
+                if (out[i] < 0.0) { sum += kids[i].part }
+            }
+            for i in (0..kids.len() - 1) {
+                if (out[i] < 0.0 && !again && kids[i].part / maxFloat(sum, 0.0001) * room < mins[i]) {
+                    out[i] = mins[i]
+                    room -= mins[i]
+                    again = true
+                }
+            }
+            if (!again) {
+                for i in (0..kids.len() - 1) {
+                    if (out[i] < 0.0) { out[i] = floor(kids[i].part / maxFloat(sum, 0.0001) * room + 0.001) }
+                }
+            }
+        }
+        return out
+    }
+    function put(Board on, Node n, float x, float y, float w, float h) -> void {
+        n.at = Rect(x, y, w, h)
+        if (n.kind == "tabs") { return }
+        bool row = n.kind == "row"
+        list<Node> kids = []
+        for k in n.kids {
+            if (k.live) { kids.push(k) }
+        }
+        list<float> sizes = this.share(kids, row, row ? w : h)
+        // 내림하고 남은 자리는 마지막으로 펴진 것이 갖는다
+        float rest = row ? w : h
+        int wide = -1
+        for i in (0..kids.len() - 1) {
+            rest -= sizes[i]
+            if (row || !kids[i].shut) { wide = i }
+        }
+        if (wide >= 0) { sizes[wide] = maxFloat(sizes[wide] + rest, 0.0) }
+        float at = row ? x : y
+        int before = 0
+        for i in (0..kids.len() - 1) {
+            Node k = kids[i]
+            if (row || !k.shut) {
+                if (before != 0) {
+                    Edge e = Edge("${lastLeaf(find(n, before)).tabs[0]}:${row ? "right" : "bottom"}", "", row, at, row ? y : x, row ? h : w)
+                    e.up = n.id
+                    e.before = before
+                    e.after = k.id
+                    on.edges.push(e)
+                }
+                before = k.id
+            }
+            this.put(on, k, row ? at : x, row ? y : at, row ? sizes[i] : w, row ? h : sizes[i])
+            at += sizes[i]
+        }
+    }
+    // 바뀐 배치를 이 자리에 맞춰 놓는다
+    function place(Board b) -> void {
+        b.edges = []
+        this.sort(b.root, "")
+        this.put(b, b.root, b.room.x, b.room.y, b.room.w, b.room.h)
+    }
+    // 경계를 at까지 끈다. 양쪽 두 자리만 바뀐다
+    function drag(Board on, Edge e, float at) -> void {
+        Node up = find(on.root, e.up)
+        Node a = find(on.root, e.before)
+        Node b = find(on.root, e.after)
+        if (up == null || a == null || b == null) { return }
+        float now = 0.0
+        float parts = 0.0
+        for k in up.kids {
+            if (!k.live || k.shut && !e.row) { continue }
+            now += e.row ? k.at.w : k.at.h
+            parts += k.part
+        }
+        float la = e.row ? a.at.w : a.at.h
+        float both = la + (e.row ? b.at.w : b.at.h)
+        float ma = this.leastOf(a, e.row)
+        float mb = this.leastOf(b, e.row)
+        if (both <= ma + mb) { return }
+        // 숨거나 접힌 것의 몫은 비율만 지킨다
+        for k in up.kids { k.part = !k.live || k.shut && !e.row ? k.part * now / maxFloat(parts, 0.0001) : maxFloat(e.row ? k.at.w : k.at.h, 1.0) }
+        a.part = maxFloat(minFloat(la + at - e.at, both - mb), ma)
+        b.part = both - a.part
+        this.dirty = true
+    }
+
+    // ---- 옮기기 ----
+
+    // name을 뺀 배치의 사본. 비게 된 창은 없어지고, 본 창이 비면 빈 목록이다
+    function without(string name) -> list<Board> {
+        list<Board> out = []
+        for b in this.boards {
+            Board c = Board(b.id, copy(b.root))
+            c.room = b.room
+            c.x = b.x
+            c.y = b.y
+            c.w = b.w
+            c.h = b.h
+            c.placed = b.placed
+            Node from_ = leafOf(c.root, name)
+            if (from_ != null) {
+                int was = from_.tabs.index(name)
+                from_.tabs.remove(name)
+                if (from_.front == name) { from_.front = from_.tabs.len() == 0 ? "" : from_.tabs[maxInt(was - 1, 0)] }
+                if (tidy(copy(c.root)) == null) {
+                    if (b.id == 0) { return [] }
+                    continue
+                }
+            }
+            out.push(c)
+        }
+        return out
+    }
+    // name을 to번 창으로 옮긴 새 배치. side는 tab left right top bottom, anchor는 놓을 자리에 있는 창이고 ""이면 전체의 가장자리다.
+    // 탭으로 놓을 때는 before 앞에 끼운다. ""이면 맨 뒤다
+    function moved(string name, int to, string anchor, string side, string before) -> list<Board> {
+        list<Board> out = this.without(name)
+        bool there = false
+        for b in out {
+            if (b.id == to) {
+                Node by = null
+                if (anchor != "") { by = leafOf(b.root, anchor) }
+                b.root = graft(b.root, by, name, side, before, 0.0)
+                there = true
+            }
+            b.root = tidy(b.root)
+        }
+        if (!there) { return [] }
+        return out
+    }
+    // 놓을 수 없으면 빈 목록: 바뀌는 것이 없거나, 나눈 자리에 창이 다 들어가지 못한다
+    function planFor(string name, int to, string anchor, string side, string before) -> list<Board> {
+        list<Board> next = this.moved(name, to, anchor, side, before)
+        if (next.len() == 0 || shapes(next) == shapes(this.boards)) { return [] }
+        Board was = this.board(to)
+        this.sort(was.root, "open")
+        float wasW = this.leastOf(was.root, true)
+        float wasH = this.leastOf(was.root, false)
+        this.sort(was.root, "")
+        for b in next {
+            if (b.id != to) { continue }
+            this.sort(b.root, "open")
+            if (this.leastOf(b.root, true) > maxFloat(b.room.w, wasW) || this.leastOf(b.root, false) > maxFloat(b.room.h, wasH)) { return [] }
+        }
+        return next
+    }
+    // name을 화면의 x, y에 따로 뗀 배치. 이미 혼자 떼어 둔 창이면 자리만 옮긴다. 본 창의 마지막 창은 뗄 수 없다
+    function planOut(string name, float x, float y, float w, float h) -> list<Board> {
+        Board from_ = this.boardOf(name)
+        list<Board> next = this.without(name)
+        if (next.len() == 0) { return [] }
+        for b in next { b.root = tidy(b.root) }
+        bool alone = panels(from_.root).len() == 1
+        Board one = Board(alone ? from_.id : this.last + 1, leaf([name]))
+        one.x = x
+        one.y = y
+        one.w = alone ? from_.w : w
+        one.h = alone ? from_.h : h
+        next.push(one)
+        return next
+    }
+    function take(list<Board> next) -> void {
+        list<string> left = panels(next[0].root)
+        for name in panels(this.main()) {
+            if (name in left) { continue }
+            Home was = homeIn(this.main(), name, false)
+            if (was != null) { this.homes[name] = was }
+        }
+        this.boards = next
+        int n = 0
+        for b in this.boards {
+            n = number(b.root, n)
+            this.last = maxInt(this.last, b.id)
+        }
+        this.custom = shape(this.main(), true) != shape(fresh(), true)
+        this.dirty = true
+    }
+    // 본 창에 없는 name을 있던 자리에, 그 옆이 없으면 처음 배치의 자리에 도로 넣는다
+    function back(Node root, string name) -> Node {
+        list<Home> homes = []
+        if (name in this.homes) { homes.push(this.homes[name]) }
+        for whole in [false, true] {
+            Home first = homeIn(fresh(), name, whole)
+            if (first != null) { homes.push(first) }
+        }
+        for home in homes {
+            Node to = around(root, home.near)
+            if (to == null) { continue }
+            if (home.side == "tab" && to.kind != "tabs") {
+                for near in home.near {
+                    Node one = leafOf(root, near)
+                    if (one != null) { to = one }
+                }
+            }
+            return graft(root, to, name, home.side, home.before, home.share)
+        }
+        return graft(root, lastLeaf(root), name, "tab", "", 0.0)
+    }
+    // 따로 뗀 창에 있던 것을 모두, 또는 하나(name)만 본 창으로 돌려보낸다
+    function dock(int id, string name) -> void {
+        Board b = this.board(id)
+        if (b == null || id == 0) { return }
+        for one in (name == "" ? panels(b.root) : [name]) {
+            list<Board> next = this.without(one)
+            Node root = tidy(this.back(next[0].root, one))
+            for n in next { n.root = tidy(n.root) }
+            next[0].root = root
+            this.take(next)
+        }
+    }
+
+    // ---- 저장 ----
+
+    function pack(Node n) -> dict<string:any> {
+        dict<string:any> d = {}
+        d["part"] = n.part
+        if (n.kind == "tabs") {
+            list<any> tabs = []
+            for t in n.tabs { tabs.push(t) }
+            d["tabs"] = tabs
+            d["front"] = n.front
+            d["closed"] = n.closed
+            return d
+        }
+        list<any> kids = []
+        for k in n.kids { kids.push(this.pack(k)) }
+        d[n.kind] = kids
+        return d
+    }
+    // 새 파일에 다 쓴 뒤 바꿔 끼운다. 쓰다가 꺼져도 앞의 것이 남는다
+    function save() -> bool {
+        this.dirty = false
+        dict<string:any> d = {"version": 1, "right": this.right}
+        dict<string:any> sizes = {}
+        for id in this.size { sizes[id] = this.size[id] }
+        d["size"] = sizes
+        d["layout"] = this.pack(this.main())
+        list<any> windows = []
+        for b in this.boards {
+            if (b.id == 0) { continue }
+            dict<string:any> one = {"x": b.x, "y": b.y, "w": b.w, "h": b.h}
+            one["layout"] = this.pack(b.root)
+            windows.push(one)
+        }
+        d["windows"] = windows
+        string text = json.stringify(d) else ""
+        if (text == "") { return false }
+        var wrote = file.write(this.path + ".new", text)
+        if (wrote is error) { return false }
+        return MoveFileExA(this.path + ".new", this.path, 1) != 0
+    }
+    // 모르는 창, 두 번 나온 창, 숫자가 아닌 크기는 버린다
+    function unpack(any v, dict<string:bool> used, int depth) -> Node {
+        if (!model.isDict(v) || depth > 16) { return null }
+        float part = float(model.toText(v["part"])) else 1.0
+        if (!(part >= 0.0001 && part <= 100000.0)) { part = 1.0 }
+        for kind in ["row", "col"] {
+            any kids = v[kind]
+            if (kids == null || kids.kind() != "list") { continue }
+            Node n = Node(kind)
+            n.part = part
+            for i in (0..kids.len() - 1) {
+                Node k = this.unpack(kids.at(i), used, depth + 1)
+                if (k != null) { n.kids.push(k) }
+            }
+            return n
+        }
+        any tabs = v["tabs"]
+        if (tabs == null || tabs.kind() != "list") { return null }
+        Node n = Node("tabs")
+        n.part = part
+        for i in (0..tabs.len() - 1) {
+            string t = model.toText(tabs.at(i))
+            if (!(t in names()) || t in used) { continue }
+            used[t] = true
+            n.tabs.push(t)
+        }
+        if (n.tabs.len() == 0) { return null }
+        string front = model.toText(v["front"])
+        n.front = front in n.tabs ? front : n.tabs[0]
+        n.closed = model.toText(v["closed"]) == "true"
+        return n
+    }
+    // 파일이 없거나 깨졌으면 처음 배치다
+    function load() -> void {
+        string raw = file.read(this.path) else ""
+        if (raw == "") { return }
+        var got = json.parse(raw)
+        if (got is error) { return }
+        any v = got
+        if (!model.isDict(v)) { return }
+        this.right = model.toText(v["right"]) != "false"
+        any sizes = v["size"]
+        if (model.isDict(sizes)) {
+            for id in this.size.keys() {
+                float n = float(model.toText(sizes[id])) else 0.0
+                bool ratio = id == "split" || id == "stage" || id == "files"
+                if (n >= (ratio ? 0.05 : 60.0) && n <= (ratio ? 0.95 : 10000.0)) { this.size[id] = n }
+            }
+        }
+        dict<string:bool> used = {}
+        Node n = this.unpack(v["layout"], used, 0)
+        if (n != null) { n = tidy(n) }
+        list<Board> all = [Board(0, n)]
+        any windows = v["windows"]
+        if (n != null && windows != null && windows.kind() == "list") {
+            for i in (0..windows.len() - 1) {
+                any one = windows.at(i)
+                if (!model.isDict(one)) { continue }
+                Node root = this.unpack(one["layout"], used, 0)
+                if (root != null) { root = tidy(root) }
+                if (root == null) { continue }
+                Board b = Board(all.len(), root)
+                b.x = within(one["x"], -30000.0, 30000.0, 100.0)
+                b.y = within(one["y"], -30000.0, 30000.0, 100.0)
+                b.w = within(one["w"], 100.0, 10000.0, 480.0)
+                b.h = within(one["h"], 100.0, 10000.0, 360.0)
+                all.push(b)
+            }
+        }
+        // 한둘이 빠졌으면 가까운 창에 붙이고, 많이 빠졌으면 처음 배치로 돌아간다
+        if (n == null || names().len() - used.len() > 2 || !("장면" in used) || !("편집" in used)) { return }
+        for name in names() {
+            if (name in used) { continue }
+            Node home = null
+            for near in ["계층", "파일", "속성", "콘솔", "문제", "터미널", "AI", "편집"] {
+                if (home == null && near in used && isLow(near) == isLow(name)) { home = leafOf(n, near) }
+            }
+            if (home == null) { home = lastLeaf(n) }
+            home.tabs.push(name)
+            used[name] = true
+        }
+        this.boards = all
+        this.take(all)
+        this.dirty = false
+    }
+}

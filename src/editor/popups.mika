@@ -19,6 +19,8 @@ import editor.objectbox
 import editor.sourcebox
 import editor.funcbox
 import editor.finder
+import editor.layout
+import editor.docking
 from editor.session import Session
 
 function fileMenu(Session app) -> void {
@@ -64,6 +66,31 @@ function editMenu(Session app) -> void {
     if (got == 4) { objects.deletePicked(app) }
     if (got == 6) { objects.makeGroup(app) }
     if (got == 7) { app.canvas.tidy() }
+}
+// 창 메뉴. 고른 창을 앞으로 꺼낸다. 탭이나 제목 줄을 오른쪽 단추로 눌러도 나온다
+function windowsMenu(Session app) -> void {
+    list<string> labels = []
+    for name in layout.names() { labels.push(name + (app.seen(name) ? "\t보임" : "")) }
+    labels.push("-")
+    string panel = app.menuPanel
+    if (panel != "") {
+        layout.Board b = app.layout.boardOf(panel)
+        if (b.id != 0) { labels.push("${panel}: 본 창으로 되돌리기") }
+        if (layout.panels(b.root).len() > 1) { labels.push("${panel}: 별도 창으로 떼기") }
+    }
+    labels.push("기본 배치로 되돌리기")
+    int got = widgets.menu(app, labels, "", 230.0)
+    if (got < 0) { return }
+    app.closePopup()
+    if (got < layout.names().len()) {
+        app.reveal(layout.names()[got])
+    } else if (labels[got].endsWith("본 창으로 되돌리기")) {
+        app.layout.dock(app.layout.boardOf(panel).id, panel)
+    } else if (labels[got].endsWith("별도 창으로 떼기")) {
+        docking.tear(app, panel, app.ui.screenX, app.ui.screenY)
+    } else {
+        app.resetLayout()
+    }
 }
 // 모양 고르기: 기본 도형, 글자, 프로젝트의 그림
 function shapePopup(Session app, Obj o) -> void {
@@ -337,6 +364,8 @@ function popups(Session app) -> void {
         preferences.settingsPopup(app)
     } else if (kind == "file") {
         fileMenu(app)
+    } else if (kind == "windows") {
+        windowsMenu(app)
     } else if (kind == "edit") {
         editMenu(app)
     } else if (kind == "color" && o != null) {

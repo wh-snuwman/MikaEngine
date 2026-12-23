@@ -6,4 +6,5 @@ export/
 __pycache__/
 !src/assets/icon.o
 settings.json
+layout.json*
 projects/

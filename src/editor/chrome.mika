@@ -18,13 +18,12 @@ function tab(Session app, int cell, string label, float x, float y, float width,
     bool hot = app.ui.over(x, y, width, 32.0)
     if (hot) { app.g.rect(x, y, width, 32.0, 0.0, app.t.soft) }
     icon(app, cell, x + 18.0, y + 16.0, 16.0, hot || on ? 1.0 : 0.68)
-    app.g.text(label, x + 32.0, y + 7.0, 13.0, on || hot ? app.t.ink : app.t.dim)
+    app.g.text(width < 50.0 ? "" : app.g.fit(label, 13.0, false, width - 34.0), x + 32.0, y + 7.0, 13.0, on || hot ? app.t.ink : app.t.dim)
     if (on) { app.g.rect(x, y + 30.0, width, 2.0, 0.0, app.t.main) }
     return hot && app.ui.pressed
 }
 function filesPanel(Session app, float x, float y, float w, float h) -> void {
     app.g.rect(x, y, w, h, 0.0, app.t.panel)
-    app.g.rect(x, y, w, 1.0, 0.0, app.t.line)
     icon(app, 0, x + 19.0, y + 17.0, 16.0, 1.0)
     app.g.text("파일", x + 34.0, y + 8.0, 13.0, app.t.ink)
     app.g.text(app.g.fit(app.scene().name, 12.0, false, w - 82.0), x + 76.0, y + 9.0, 12.0, app.t.faint)
@@ -48,6 +47,7 @@ function filesPanel(Session app, float x, float y, float w, float h) -> void {
                     app.picked = obj.name
                     app.also = []
                     app.view = 2
+                    app.reveal("편집")
                 }
             }
             if (row >= top && row + 25.0 <= top + height) { app.ui.spot("script:" + obj.name, x + 9.0, row, w - 20.0, 25.0) }
@@ -63,10 +63,7 @@ function status(Session app, float w, float y) -> void {
     int count = app.problems.len()
     icon(app, count > 0 ? 19 : 18, 20.0, y + 12.0, 15.0, 0.9)
     app.g.text("${count}", 33.0, y + 4.0, 12.0, count > 0 ? app.t.stop : app.t.dim)
-    if (app.ui.clicked(0.0, y, 68.0, 24.0)) {
-        app.dock = "문제"
-        app.dockOpen = true
-    }
+    if (app.ui.clicked(0.0, y, 68.0, 24.0)) { app.reveal("문제") }
     app.ui.hint(0.0, y, 68.0, 24.0, "문제")
     bool news = app.status != "" && time.now() < app.statusEnd
     string saved = app.saveAt > 0.0 || app.touched ? "저장 중" : (app.unsaved ? "저장 안 됨" : "저장됨")

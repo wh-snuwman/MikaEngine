@@ -1,0 +1,34 @@
+# 다시 켜도 옮긴 배치 그대로다. 되돌리면 처음 배치고, 처음 배치의 경계도 끌어서 바꾼다
+wait 10
+expect layout ([계층/파일]|[(편집|장면)/문제+터미널+AI]|[속성/콘솔])
+expect seen:콘솔 yes
+expect fits yes
+shot dock_again
+tap top:창
+wait 3
+shot dock_menu
+tap menu:기본 배치로 되돌리기
+wait 4
+expect layout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI]|속성)
+expect seen:콘솔 no
+expect fits yes
+remember
+move edge:콘솔:right edge:콘솔:right -50 0
+wait 3
+expect grown:속성 50 0
+expect grown:계층 0 0
+move edge:파일:right edge:파일:right 40 0
+wait 3
+expect grown:계층 40 0
+expect grown:속성 50 0
+move edge:장면:bottom edge:장면:bottom 0 -5000
+wait 3
+move edge:계층:bottom edge:계층:bottom 0 -30
+wait 3
+expect grown:파일 40 30
+expect fits yes
+expect keptlayout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI]|속성)
+tap dock:문제
+wait 4
+expect seen:문제 yes
+put layout.json {"layout":{"row":[{"tabs":["장면","없는 창","장면"],"part":"x"},{"col":[{"tabs":["편집","속성"],"front":"없는 창"},{"tabs":[]},7,{"tabs":["계층","파일","콘솔","문제","AI"],"part":-3}]}]},"size":{"right":"abc","side":-5},"open":3}

@@ -125,7 +125,7 @@ function appAct(Session app, string what) -> bool {
     } else if (what == "quit") {
         app.quit = true
     } else if (what == "closeTop") {
-        if (app.big) { app.big = false } else { app.dockOpen = false }
+        if (app.big) { app.big = false } else { app.layout.foldAll() }
     } else if (what == "run") {
         if (!app.running()) { player.play(app, false) }
     } else if (what == "restart") {
@@ -138,9 +138,11 @@ function appAct(Session app, string what) -> bool {
         app.big = !app.big
     } else if (what == "cycleView") {
         app.view = (app.view + 1) % 3
+        app.reveal("편집")
     } else if (what == "viewBlocks" || what == "viewSplit" || what == "viewCode") {
         u.stopEdit()
         app.view = what == "viewBlocks" ? 0 : (what == "viewSplit" ? 1 : 2)
+        app.reveal("편집")
     } else if (what == "nextProblem" || what == "prevProblem") {
         int n = app.problems.len()
         if (n == 0) {
@@ -150,14 +152,13 @@ function appAct(Session app, string what) -> bool {
             player.goTo(app, app.problems[app.problemAt])
         }
     } else if (what == "toggleDock") {
-        app.dockOpen = !app.dockOpen
+        app.flipDock()
     } else if (what == "consoleDock" || what == "problemsDock") {
-        app.dock = what == "consoleDock" ? "콘솔" : "문제"
-        app.dockOpen = true
+        app.reveal(what == "consoleDock" ? "콘솔" : "문제")
     } else if (what == "aiDock" || what == "termDock") {
         string dock = what == "aiDock" ? "AI" : "터미널"
         // 쓰고 있던 탭이면 닫는다
-        if (u.focus == "term:" + dock) { app.dockOpen = false } else { termview.show(app, dock) }
+        if (u.focus == "term:" + dock) { app.layout.fold(dock, true) } else { termview.show(app, dock) }
     } else if (what == "clearConsole") {
         app.console = []
     } else if (what.startsWith("scene")) {
@@ -267,6 +268,7 @@ function blockAct(Session app, string what) -> bool {
         if (now.op == "def") {
             funcbox.openFunc(app, now)
         } else if (s != null && s.params.len() > 0) {
+            app.reveal("편집")
             app.canvas.askMode = "expr"
             app.canvas.askPath = []
             app.canvas.askKind = s.params[0].kind
@@ -385,7 +387,10 @@ function objectAct(Session app, string what) -> bool {
     } else if (what == "newObject" || what == "newText") {
         objects.addObject(app, what == "newObject" ? "오브젝트" : "글상자", what == "newObject" ? "rect" : "text")
     } else if (what == "colorPicker") {
-        if (app.obj() != null) { app.openPopup("color", app.midX + app.midW + 12.0, 126.0) }
+        if (app.obj() != null) {
+            app.openPopup("color", app.midX + app.midW + 12.0, 126.0)
+            app.popAt = app.midAt
+        }
     } else {
         return false
     }

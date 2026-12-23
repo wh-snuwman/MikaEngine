@@ -96,7 +96,7 @@ while (!graphics.shouldClose() && !app.quit) {
         continue
     }
     app.frame()
-    graphics.swapBuffers()
+    app.present()
     // 터미널 연결 같은 async 일이 돌 틈을 준다
     time.sleep(0.0005)
 }

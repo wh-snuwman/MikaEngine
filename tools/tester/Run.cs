@@ -16,7 +16,7 @@ sealed class Run(Case test, int round)
     public volatile State State = State.Waiting;
     public readonly Stopwatch Clock = new();
     /// 확인할 것의 수. 화면 시험만 안다
-    public readonly int Steps = test.Script == null ? 0 : File.ReadLines(test.Script).Count(l => l.StartsWith("expect "));
+    public readonly int Steps = test.Script == null ? 0 : test.Then.Prepend(test.Script).SelectMany(File.ReadLines).Count(l => l.StartsWith("expect "));
     public volatile int Done;
     public bool Late, Retried;              // 시간을 넘겨서 끝냈다. 이미 한 번 더 돌렸다
     public string? Picture;

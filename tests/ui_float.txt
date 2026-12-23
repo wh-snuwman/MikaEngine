@@ -1,0 +1,143 @@
+# 창을 별도 창으로 떼기, 그 안에서 나누기, 되돌리기, 끼운 게임. 이어서 then_float_2.txt 부터는 다시 켠 편집기에서 본다
+wait 10
+expect floats 0
+# 편집기 밖에 놓으면 별도 창이 된다
+move grip:속성 away
+wait 5
+expect layout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI]) ~ 속성
+expect floats 1
+expect float:속성 yes
+expect seen:속성 yes
+expect fits yes
+shot float_main
+shot float_panel 속성
+# 별도 창 안의 칸을 쓴다
+tap object:별
+wait 3
+expect picked 별
+tap field:x:별
+wait 2
+expect focus x:별
+key 257
+wait 2
+# Ctrl을 누른 채 놓으면 본 창 위에서도 뗀다
+cmove grip:콘솔 side:편집:center
+wait 5
+expect layout ([계층/파일]|[장면/편집/문제+터미널+AI]) ~ 속성 ~ 콘솔
+expect floats 2
+expect float:콘솔 yes
+expect fits yes
+# 별도 창끼리도 나누고 합친다
+move grip:콘솔 side:속성:bottom
+wait 5
+expect layout ([계층/파일]|[장면/편집/문제+터미널+AI]) ~ [속성/콘솔]
+expect floats 1
+expect fits yes
+shot float_split 속성
+# 안의 경계도 끌리고 가장 작은 크기가 지켜진다
+sizefloat 속성 700 900
+wait 5
+expect floatsize:속성 700 900
+expect under:속성 yes yes
+expect fits yes
+remember
+move edge:속성:bottom edge:속성:bottom 0 40
+wait 3
+expect grown:속성 0 40
+expect grown:편집 0 0
+sizefloat 속성 120 90
+wait 5
+expect fits yes
+sizefloat 속성 700 900
+wait 5
+# 놓을 수 없는 곳과 Esc는 그대로 둔다
+move grip:콘솔 top:파일
+wait 3
+expect layout ([계층/파일]|[장면/편집/문제+터미널+AI]) ~ [속성/콘솔]
+carry grip:콘솔 away
+wait 2
+expect target yes
+key 256
+wait 2
+drop
+wait 3
+expect layout ([계층/파일]|[장면/편집/문제+터미널+AI]) ~ [속성/콘솔]
+# 별도 창에서 연 메뉴는 그 창에 뜨고, 작아서 다 못 보이면 본 창에 뜬다
+rtap grip:콘솔
+wait 3
+expect popup windows
+expect popat float
+shot float_menu 속성
+tap menu:콘솔:_본_창으로_되돌리기
+wait 5
+expect layout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI]) ~ 속성
+# 메뉴로 떼기
+rtap grip:파일
+wait 3
+tap menu:파일:_별도_창으로_떼기
+wait 5
+expect layout (계층|[장면/편집/콘솔+문제+터미널+AI]) ~ 속성 ~ 파일
+expect float:파일 yes
+# 속성을 끄면 별도 창도 닫히고, 켜면 다시 나온다
+tap 속성_표시
+wait 5
+expect floats 1
+tap 속성_표시
+wait 5
+expect floats 2
+expect float:속성 yes
+# 닫기 단추를 누르면 있던 자리로 돌아온다
+closefloat 파일
+wait 5
+expect layout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI]) ~ 속성
+closefloat 속성
+wait 5
+expect layout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI]|속성)
+expect floats 0
+expect fits yes
+# 편집도 뗀다. 블록과 코드를 별도 창에서 쓴다
+move grip:편집 away
+wait 5
+expect float:편집 yes
+tap object:플레이어
+wait 5
+expect picked 플레이어
+expect synced yes
+code 8 this.place(-300, -180, 52, 52)
+wait 25
+expect synced yes
+expect pos -300,-180
+sizefloat 편집 350 420
+wait 5
+press C+F
+wait 4
+expect popup find
+expect popat main
+key 256
+wait 4
+expect popup
+expect float:편집 yes
+sizefloat 편집 832 500
+wait 5
+expect problems 0
+shot float_edit 편집
+until saved yes
+# 장면을 떼어도 게임이 된다. 크게 보면 본 창에 나오고 별도 창은 잠깐 숨는다
+move grip:장면 away
+wait 5
+expect float:장면 yes
+expect layout ([계층/파일]|콘솔+문제+터미널+AI|속성) ~ 편집 ~ 장면
+play
+wait 40
+expect playing yes
+shot float_play 장면
+big
+wait 5
+expect float:장면 hidden
+stop
+wait 5
+expect float:장면 yes
+expect playing no
+expect fits yes
+wait 60
+expect keptlayout ([계층/파일]|콘솔+문제+터미널+AI|속성) ~ 편집 ~ 장면

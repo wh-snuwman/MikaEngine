@@ -4,7 +4,7 @@ import editor.sourcebox
 // 화면 배치와 한 프레임
 import graphics
 import editor.files
-from editor.ui import UI
+from editor.ui import UI, Face
 import editor.saving
 import editor.project
 import editor.sync
@@ -21,8 +21,23 @@ import editor.hierarchy
 import editor.inspector
 import editor.workspace
 import editor.dockview
+import editor.docking
+import editor.floats
+from editor.layout import Node, Board
+from core.gfx import Rect
 import editor.actions
 from editor.session import Session
+
+// 한 프레임 동안 창 하나에 그릴 것: 탭 자리들, 탭 줄의 높이, 앞에 나온 창의 이름
+class Sheet {
+    function init(Board board, Face face) {
+        Board this.board = board
+        Face this.face = face
+        list<Node> this.spots = []
+        list<float> this.heads = []
+        list<string> this.fronts = []
+    }
+}
 
 class Editor : Session {
     // 한 프레임
@@ -30,6 +45,7 @@ class Editor : Session {
         UI u = this.ui
         this.g.fitTo(960.0)
         this.g.bump = 2.0
+        floats.track(this)
         u.begin()
         if (u.flush != "" && u.focus == "code") {
             this.code.insert(u.flush)
@@ -46,6 +62,7 @@ class Editor : Session {
         }
         if (graphics.droppedFileCount() > 0 && !termview.dropped(this)) { transfer.dropFiles(this) }
         this.ui.capture = this.keyWait != "" && this.popup == "settings"
+        docking.guard(this)
         actions.shortcuts(this)
         finder.codeAsks(this)
         transfer.pollChoose(this)
@@ -80,91 +97,39 @@ class Editor : Session {
         float bottom = maxFloat(h - 24.0, 360.0)
         float top = 48.0
         this.areas = {}
+        u.guards = {}
         this.big = this.big && this.running()
         if (this.big) {
+            this.layout.release()
+            floats.sync(this)
+            u.turn(u.faces[0])
             stageview.stage(this, 0.0, top, w, bottom - top)
         } else {
-            float rail = 44.0
-            bool tree = this.treeOpen()
-            float tk = minFloat(this.zoneOf("계층"), maxFloat(w * 0.23 / 206.0, 1.0))
-            float treeW = tree ? floor(maxFloat(202.0, minFloat(w * 0.165, 286.0)) * tk) : 0.0
-            float left = rail + treeW
-            float height = bottom - top
-            bool showRight = !this.hideRight
-            float rightW = showRight ? maxFloat(268.0, minFloat(w * 0.235, 410.0)) : 0.0
-            if (u.pressed && showRight && u.over(this.midX + this.midW - 3.0, top, 6.0, height)) {
-                this.grip = "center"
-                u.pressed = false
+            // 끌기로 배치가 바뀌었으면 이번 프레임부터 새 자리에 그린다
+            docking.steer(this, docking.room(this, w, top, bottom))
+            floats.sync(this)
+            docking.arrange(this, w, top, bottom)
+            u.live = this.popup == "" && !this.layout.carry
+            this.layout.slots = []
+            list<Sheet> sheets = []
+            list<string> fronts = []
+            for b in this.layout.boards {
+                Face f = u.face(b.id)
+                if (f == null || !f.shown) { continue }
+                Sheet s = Sheet(b, f)
+                sheets.push(s)
+                u.turn(f)
+                if (b.id != 0) { this.g.begin(this.t.bg) }
+                s.spots = this.layout.leaves(b.root)
+                for n in s.spots {
+                    s.fronts.push(n.shut ? "" : this.layout.frontOf(n))
+                    s.heads.push(docking.strip(this, n))
+                    fronts.push(s.fronts[-1])
+                }
             }
-            if (this.grip == "center") { this.center = w - u.mx }
-            if (showRight) { rightW = minFloat(maxFloat(this.center > 0.0 ? this.center : rightW, 268.0), maxFloat(w - left - 425.0, 260.0)) }
-            if (w - left - rightW < 420.0 && tree && showRight && w - rail - rightW >= 420.0) {
-                tree = false
-                left = rail
-            }
-            if (w - left - rightW < 355.0) {
-                showRight = false
-                rightW = 0.0
-            }
-            float rx = w - rightW
-            float mid = rx - left
-            this.midX = left
-            this.midW = mid
-            this.g.rect(0.0, top, rail, height, 0.0, this.t.bg)
-            if (chrome.tool(this, 0, tree ? "접기" : "계층 열기", 6.0, top + 4.0, tree)) { hierarchy.toggleTree(this) }
-            if (chrome.tool(this, 1, "오브젝트 추가 창", 6.0, top + 44.0, false) && !this.running()) { objectbox.openObjects(this) }
-            if (chrome.tool(this, 2, "소스 관리", 6.0, top + 84.0, false)) { sourcebox.openSources(this) }
-            if (chrome.tool(this, 12, "콘솔 열기", 6.0, top + 124.0, this.dockOpen && this.dock == "콘솔")) {
-                this.dockOpen = !this.dockOpen || this.dock != "콘솔"
-                this.dock = "콘솔"
-            }
-            if (chrome.tool(this, 4, "AI 도우미", 6.0, top + 164.0, this.dockOpen && this.dock == "AI")) {
-                if (this.dockOpen && this.dock == "AI") { this.dockOpen = false } else { termview.show(this, "AI") }
-            }
-            if (chrome.tool(this, 5, "환경 설정", 6.0, bottom - 38.0, false)) { this.openPopup("settings", 42.0, top) }
-            if (tree) {
-                this.area("계층", rail, top, treeW, height)
-                float fh = minFloat(height * 0.31, maxFloat(height - 292.0 * tk, 0.0))
-                if (fh < 104.0 * tk) { fh = 0.0 }
-                u.enter(tk)
-                hierarchy.explorer(this, rail / tk, top / tk, treeW / tk, (height - fh) / tk)
-                if (fh > 0.0) { chrome.filesPanel(this, rail / tk, (bottom - fh) / tk, treeW / tk, fh / tk) }
-                u.leave()
-            }
-            float dk = minFloat(this.zoneOf("콘솔"), mid / 330.0)
-            bool tall = termview.isTerm(this.dock)
-            float dock = this.dockOpen ? minFloat(tall ? this.termHigh : this.dockHigh, height * (tall ? 0.62 : 0.36)) : floor(32.0 * dk)
-            float free = height - dock - 32.0
-            float share = this.stageShare > 0.0 ? this.stageShare : (this.view == 2 ? 0.54 : 0.25)
-            float sh = maxFloat(32.0, floor(free * share))
-            if (this.grip == "stageHeight") {
-                this.stageShare = maxFloat(0.18, minFloat(0.76, (u.my - top - 32.0) / maxFloat(free, 1.0)))
-                sh = floor(free * this.stageShare)
-            }
-            sh = minFloat(sh, maxFloat(free - 144.0, 32.0))
-            float splitY = top + 32.0 + sh
-            this.scriptY = splitY
-            if (u.pressed && u.over(left, splitY - 3.0, mid, 6.0)) {
-                this.grip = "stageHeight"
-                u.pressed = false
-            }
-            this.g.rect(left, top, mid, 32.0, 0.0, this.t.bg)
-            if (chrome.tab(this, 1, "장면", left, top, 78.0, !this.running()) && this.running()) { player.stop(this) }
-            if (chrome.tab(this, 21, "게임", left + 78.0, top, 78.0, this.running()) && !this.running()) { player.play(this, true) }
-            u.hint(left + 78.0, top, 78.0, 32.0, "현재 장면 실행")
-            u.hint(left, top, 78.0, 32.0, "편집으로 돌아가기")
-            this.g.textCenter(this.running() ? "100%" : "${int(this.zoneOf("무대") * 100.0)}%", rx - 76.0, top, 66.0, 32.0, 12.0, false, this.t.dim)
-            this.area("무대", left, top + 32.0, mid, sh)
-            stageview.stage(this, left, top + 32.0, mid, sh)
-            if (showRight) {
-                this.g.rect(rx, top, rightW, height, 0.0, this.t.panel)
-                chrome.tab(this, 7, "속성", rx, top, 82.0, true)
-                float ik = minFloat(this.zoneOf("속성"), rightW / 260.0)
-                this.area("속성", rx, top + 32.0, rightW, height - 32.0)
-                u.enter(ik)
-                inspector.inspector(this, rx / ik, (top + 32.0) / ik, rightW / ik, (height - 32.0) / ik)
-                u.leave()
-            }
+            bool tree = "계층" in fronts
+            this.bodies(sheets, ["계층", "파일", "장면", "속성"])
+            if (!("장면" in fronts)) { stageview.refreshPreview(this) }
             if (this.picked != wasPicked && wasPicked != "" && this.scene().find(wasPicked) != null) { this.lastScript = wasPicked }
             // 이름 칸을 다 썼으면 이름을 바꾼다
             if (u.focus.startsWith("name:") && u.submitted) { u.stopEdit() }
@@ -178,27 +143,121 @@ class Editor : Session {
                 this.canvas.selected = 0
                 if (!(next in this.also)) { this.also = [] }
             }
-            this.area("콘솔", left, bottom - dock, mid, dock)
-            u.enter(dk)
-            dockview.bottom(this, left / dk, (bottom - dock) / dk, mid / dk, dock / dk)
-            u.leave()
-            workspace.work(this, left, splitY, mid, bottom - splitY - dock)
-            this.g.rect(left, splitY, mid, 1.0, 0.0, this.grip == "stageHeight" ? this.t.main : this.t.line)
-            this.g.rect(left - 1.0, top, 1.0, height, 0.0, this.t.line)
-            this.g.rect(rx, top, 1.0, height, 0.0, this.grip == "center" ? this.t.main : this.t.line)
+            this.bodies(sheets, ["콘솔", "문제", "터미널", "AI", "편집"])
+            if (!("편집" in fronts)) {
+                if (u.focus == "code") { u.stopEdit() }
+                workspace.away(this)
+            }
+            // 떼어 둔 창을 마무리하고 본 창으로 돌아온다
+            for s in sheets {
+                if (s.board.id == 0) { continue }
+                u.turn(s.face)
+                docking.lines(this, s.board)
+                docking.ghost(this, s.board)
+                if (this.popup == "" && !u.away()) { this.tip() }
+            }
+            u.turn(u.faces[0])
+            this.g.rect(0.0, top, 44.0, bottom - top, 0.0, this.t.bg)
+            if (chrome.tool(this, 0, tree ? "접기" : "계층 열기", 6.0, top + 4.0, tree)) {
+                // 다른 탭 뒤에 있으면 닫지 않고 꺼낸다
+                if (tree) { hierarchy.toggleTree(this) } else { this.reveal("계층") }
+            }
+            if (chrome.tool(this, 1, "오브젝트 추가 창", 6.0, top + 44.0, false) && !this.running()) { objectbox.openObjects(this) }
+            if (chrome.tool(this, 2, "소스 관리", 6.0, top + 84.0, false)) { sourcebox.openSources(this) }
+            if (chrome.tool(this, 12, "콘솔 열기", 6.0, top + 124.0, this.seen("콘솔"))) { this.flip("콘솔") }
+            if (chrome.tool(this, 4, "AI 도우미", 6.0, top + 164.0, this.seen("AI"))) { this.flip("AI") }
+            if (chrome.tool(this, 5, "환경 설정", 6.0, bottom - 38.0, false)) { this.openPopup("settings", 42.0, top) }
+            docking.lines(this, this.layout.boards[0])
+            docking.ghost(this, this.layout.boards[0])
         }
         topbar.topBar(this, w)
         chrome.status(this, w, bottom)
         if (this.popup != "") {
+            Face on = u.face(this.popAt)
+            if (on == null || !on.shown) {
+                this.popAt = 0
+                on = u.faces[0]
+            }
+            if (on.id != 0 && !u.away()) { this.tip() }
+            u.turn(on)
             u.live = true
+            bool still = this.g.still
             popups.popups(this)
+            this.g.still = still
         }
-        u.drawTip()
+        if (!u.away()) { this.tip() }
+        u.turn(u.faces[0])
         if (u.submitted && u.focus != "" && u.focus != "code" && this.popup == "") { u.stopEdit() }
         if (!u.down) { player.recheck(this) }
         project.commit(this)
         if (this.saveAt > 0.0 && now > this.saveAt) { saving.save(this) }
         project.watch(this)
+        if (this.layout.dirty && !u.down) { this.keepLayout() }
+    }
+    function keepLayout() -> void {
+        if (!this.layout.save()) { this.say("창 배치를 저장하지 못했어요") }
+    }
+    function tip() -> void {
+        this.ui.drawTip()
+        this.ui.tip = ""
+    }
+    // 앞에 나온 창을 names의 차례대로 그린다
+    function bodies(list<Sheet> sheets, list<string> names) -> void {
+        for name in names {
+            for s in sheets {
+                for i in (0..s.spots.len() - 1) {
+                    if (s.fronts[i] != name) { continue }
+                    if (this.ui.at != s.face.id) { this.ui.turn(s.face) }
+                    Rect r = s.spots[i].at
+                    this.body(name, r.x, r.y + s.heads[i], r.w, maxFloat(r.h - s.heads[i], 1.0))
+                }
+            }
+        }
+    }
+    // 그린 것을 화면에 내보낸다
+    function present() -> void {
+        for f in this.ui.faces {
+            if (f.id == 0 || !f.shown) { continue }
+            graphics.setActiveWindow(f.handle)
+            graphics.swapBuffers()
+        }
+        if (this.ui.faces.len() > 1) { graphics.setActiveWindow(this.ui.faces[0].handle) }
+        graphics.swapBuffers()
+    }
+    function body(string name, float x, float y, float w, float h) -> void {
+        UI u = this.ui
+        if (name == "계층" || name == "파일") {
+            float k = docking.treeK(this, w)
+            this.area("계층#" + name, x, y, w, h)
+            u.enter(k)
+            this.g.clip(x / k, y / k, w / k, h / k)
+            if (name == "계층") { hierarchy.explorer(this, x / k, y / k, w / k, h / k) } else { chrome.filesPanel(this, x / k, y / k, w / k, h / k) }
+            docking.hold(this, name, "", x / k, y / k, (w / k - (name == "계층" ? 62.0 : 0.0)), 30.0)
+            this.g.unclip()
+            u.leave()
+        } else if (name == "장면") {
+            this.area("무대", x, y, w, h)
+            stageview.stage(this, x, y, w, h)
+        } else if (name == "속성") {
+            float k = minFloat(this.zoneOf("속성"), w / 260.0)
+            this.area("속성", x, y, w, h)
+            u.enter(k)
+            inspector.inspector(this, x / k, y / k, w / k, h / k)
+            u.leave()
+        } else if (name == "편집") {
+            this.midX = x
+            this.midAt = this.ui.at
+            this.midW = w
+            this.scriptY = y
+            docking.hold(this, name, "", x, y, maxFloat(w - 204.0, 40.0), 34.0)
+            workspace.work(this, x, y, w, h)
+        } else {
+            float k = docking.lowK(this, w)
+            this.area("콘솔#" + name, x, y, w, h)
+            u.enter(k)
+            dockview.body(this, name, x / k, y / k, w / k, h / k)
+            u.leave()
+        }
     }
     function start(string folder) -> void {
         if (!file.isDir("projects")) { file.mkdir("projects") else false }
@@ -214,5 +273,6 @@ class Editor : Session {
         sync.readCode(this)
         project.record(this)
         saving.save(this)
+        if (this.layout.dirty) { this.keepLayout() }
     }
 }

@@ -42,7 +42,7 @@ class Pace {
             if (this.sharp) { timeBeginPeriod(1) } else { timeEndPeriod(1) }
         }
         if (now >= this.awake && now < this.next) { return false }
-        this.next = now + (graphics.isFocused() && app.ui.focus != "" ? 0.1 : 0.25)
+        this.next = now + ((graphics.isFocused() || app.ui.front) && app.ui.focus != "" ? 0.1 : 0.25)
         return true
     }
 }

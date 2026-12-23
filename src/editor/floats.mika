@@ -1,0 +1,186 @@
+// 따로 뗀 창(배치는 layout.Board)을 진짜 창으로 여닫고 자리를 맞춘다. 본 창이 주인이라 늘 그 위에 떠 있고, 본 창을 내리면 함께 숨는다.
+import graphics
+import core.input
+import editor.ime
+import editor.layout
+import editor.titlebar
+from core.gfx import Rect
+from editor.layout import Board
+from editor.session import Session
+from editor.ui import Face
+
+extern function GetWindowLongA(int, int) -> int
+extern function SetWindowLongA(int, int, int) -> int
+extern function SetWindowLongPtrA(int, int, int) -> int
+extern function SetWindowPos(int, int, int, int, int, int, int) -> int
+extern function MonitorFromRect(string, int) -> int
+
+function leastW() -> float { return 320.0 }
+function leastH() -> float { return 260.0 }
+
+// 끌어 옮길 수 있게 제목 표시줄이 어느 모니터엔가 보이는 자리인가
+function reachable(float x, float y, float w) -> bool {
+    string box = ime.buffer()
+    SetRect(box, int(x + 40.0), int(y - 24.0), int(x + maxFloat(w - 40.0, 60.0)), int(y - 4.0))
+    return MonitorFromRect(box, 0) != 0
+}
+// 열지 못했으면 false
+function open(Session app, Board b) -> bool {
+    Face main = app.ui.faces[0]
+    if (!reachable(b.x, b.y, b.w)) {
+        // 모니터를 뗐거나 자리가 이상하면 본 창 가까이에 연다
+        b.x = float(maxInt(main.x, 0) + 80 + 30 * b.id)
+        b.y = float(maxInt(main.y, 0) + 100 + 30 * b.id)
+        app.layout.dirty = true
+    }
+    b.w = minFloat(b.w, float(GetSystemMetrics(78)))
+    b.h = minFloat(b.h, float(GetSystemMetrics(79)))
+    // 제자리에 놓은 뒤에 보여 준다. 131076은 GLFW_VISIBLE
+    glfwWindowHint(131076, 0)
+    string tag = "MikaPanel${b.id}-${time.now()}"
+    int handle = graphics.openWindow(int(b.w), int(b.h), tag)
+    glfwWindowHint(131076, 1)
+    if (handle < 0) {
+        graphics.setActiveWindow(main.handle)
+        return false
+    }
+    // 화면 갱신은 본 창이 기다리고, 섞기는 창마다 따로 켠다
+    graphics.setVsync(false)
+    graphics.setBlendMode(0)
+    int window = FindWindowExA(0, 0, "GLFW30", tag)
+    Face f = Face(b.id, handle, window)
+    f.shown = false
+    if (!app.ui.fake && main.ime.window != 0) { f.ime.window = window }
+    int look = GetWindowLongA(window, -16)
+    // 작업 표시줄에 없는 창이라 내리기 단추는 뺀다
+    if (look / 131072 % 2 == 1) { SetWindowLongA(window, -16, look - 131072) }
+    SetWindowLongPtrA(window, -8, main.window)
+    titlebar.paint(window, app.t.bg, app.t.dim, app.t.line)
+    app.ui.faces.push(f)
+    return true
+}
+function close(Session app, Face f) -> void {
+    // 끼운 게임 창이 함께 없어지지 않게 먼저 옮긴다
+    if (app.runHost == f.window) { app.hostChild(app.window) }
+    list<Face> left = []
+    for one in app.ui.faces {
+        if (one.id != f.id) { left.push(one) }
+    }
+    app.ui.faces = left
+    graphics.closeWindowHandle(f.handle)
+    graphics.setActiveWindow(left[0].handle)
+}
+function title(Session app, Board b) -> string {
+    list<string> out = []
+    app.layout.sort(b.root, "")
+    for n in app.layout.leaves(b.root) { out.push(app.layout.frontOf(n)) }
+    return ", ".join(out) + " - Mika Engine"
+}
+// 프레임을 시작하기 전에: 닫기 단추를 누른 창은 본 창으로 돌려보내고, 사용자가 옮긴 자리를 적는다
+function track(Session app) -> void {
+    list<Face> faces = app.ui.faces
+    Face main = faces[0]
+    for f in faces {
+        if (f.id > 0) { graphics.setActiveWindow(f.handle) }
+        list<int> at = input.placeOf(f.window)
+        int w = graphics.windowWidth()
+        int h = graphics.windowHeight()
+        if (f.id > 0) {
+            Board b = app.layout.board(f.id)
+            if (b == null) { continue }
+            if (graphics.shouldClose()) {
+                app.layout.dock(f.id, "")
+                continue
+            }
+            if (b.placed && w > 0 && h > 0) {
+                // 너무 작게 줄였으면 안의 창이 다 보일 만큼 되돌린다
+                app.layout.sort(b.root, "")
+                int lw = int(maxFloat(app.layout.leastOf(b.root, true), leastW()) * app.g.scale)
+                int lh = int(maxFloat(app.layout.leastOf(b.root, false), leastH()) * app.g.scale)
+                if (!app.ui.down && (w < lw || h < lh)) {
+                    graphics.setWindowSize(maxInt(w, lw), maxInt(h, lh))
+                    w = graphics.windowWidth()
+                    h = graphics.windowHeight()
+                }
+                if (float(at[0]) != b.x || float(at[1]) != b.y || float(w) != b.w || float(h) != b.h) {
+                    b.x = float(at[0])
+                    b.y = float(at[1])
+                    b.w = float(w)
+                    b.h = float(h)
+                    app.layout.dirty = true
+                }
+            }
+        }
+        f.x = at[0]
+        f.y = at[1]
+        f.w = w
+        f.h = h
+    }
+    if (faces.len() > 1) { graphics.setActiveWindow(main.handle) }
+}
+// 본 창에 뜬 메뉴나 큰 창을 덮고 있나
+function covers(Session app, Face f) -> bool {
+    if (app.popup == "" || app.popAt != 0 || app.popW <= 0.0) { return false }
+    Face main = app.ui.faces[0]
+    float s = app.g.scale
+    float x = float(main.x) + app.popX * s
+    float y = float(main.y) + app.popY * s
+    return float(f.x) < x + app.popW * s && float(f.x + f.w) > x && float(f.y) - 40.0 * s < y + app.popH * s && float(f.y + f.h) > y
+}
+// 배치에 맞춰 창을 여닫는다
+function sync(Session app) -> void {
+    app.layout.tree = app.treeOpen()
+    if (app.layout.boards.len() == 1 && app.ui.faces.len() == 1) {
+        app.layout.raise = 0
+        return
+    }
+    list<Face> gone = []
+    for f in app.ui.faces {
+        if (f.id == 0) { continue }
+        Board b = app.layout.board(f.id)
+        if (b == null || !app.layout.alive(b.root)) { gone.push(f) }
+    }
+    for f in gone { close(app, f) }
+    list<int> failed = []
+    for b in app.layout.boards {
+        if (b.id == 0 || !app.layout.alive(b.root)) { continue }
+        if (app.ui.face(b.id) == null) {
+            b.placed = false
+            if (!open(app, b)) {
+                failed.push(b.id)
+                continue
+            }
+        }
+        Face f = app.ui.face(b.id)
+        graphics.setActiveWindow(f.handle)
+        if (!b.placed) {
+            b.placed = true
+            graphics.setWindowPos(int(b.x), int(b.y))
+            f.x = int(b.x)
+            f.y = int(b.y)
+            f.w = graphics.windowWidth()
+            f.h = graphics.windowHeight()
+        }
+        string name = title(app, b)
+        if (name != f.title) {
+            f.title = name
+            graphics.setWindowTitle(name)
+        }
+        bool show = !app.big && !covers(app, f)
+        if (show != f.shown) {
+            f.shown = show
+            ShowWindow(f.window, show ? 8 : 0)
+        }
+        // 다른 떼어 둔 창에 가려져 있으면 위로. 크기, 자리, 쓰던 창은 그대로 둔다
+        if (app.layout.raise == b.id && show) { SetWindowPos(f.window, 0, 0, 0, 0, 0, 19) }
+        // 아직 그리지 못한 창의 자리
+        float s = app.g.scale
+        b.room = Rect(0.0, 0.0, float(f.w) / s, float(f.h) / s)
+    }
+    app.layout.raise = 0
+    graphics.setActiveWindow(app.ui.faces[0].handle)
+    for id in failed {
+        app.layout.dock(id, "")
+        app.say("별도 창을 열지 못해서 본 창에 두었어요")
+    }
+}

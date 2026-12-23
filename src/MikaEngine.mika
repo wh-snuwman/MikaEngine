@@ -14,6 +14,7 @@ extern function SetParent(int, int) -> int
 extern function fflush(int) -> int
 extern function SetFocus(int) -> int
 extern function GetForegroundWindow() -> int
+extern function GetWindow(int, int) -> int
 extern function SetWindowLongA(int, int, int) -> int
 extern function MoveWindow(int, int, int, int, int, int) -> int
 extern function ShowWindow(int, int) -> int
@@ -293,8 +294,9 @@ function run(Game game) -> void {
         SetParent(me, parent)
         MoveWindow(me, embed[1], embed[2], embed[3], embed[4], 1)
         ShowWindow(me, 5)
-        // 편집기를 보고 있을 때만 키 입력을 가져온다
-        if (GetForegroundWindow() == parent) { SetFocus(me) }
+        // 편집기를 보고 있을 때만 키 입력을 가져온다. 편집기에서 떼어 둔 창은 주인(4)이 parent다
+        int front = GetForegroundWindow()
+        if (front == parent || GetWindow(front, 4) == parent) { SetFocus(me) }
     }
     game.sound = Sound(true)
     game.start(scene)
