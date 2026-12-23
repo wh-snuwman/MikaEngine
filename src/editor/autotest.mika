@@ -98,6 +98,12 @@ class Script {
         if (what == "building") { return e.buildDone != "" ? "yes" : "no" }
         if (what == "broken") { return string(e.obj().brokenLine) }
         if (what == "problems") { return string(e.problems.len()) }
+        if (what == "trouble") {
+            for l in e.console {
+                if (l.kind == "problem") { return l.text }
+            }
+            return "no"
+        }
         if (what == "console") { return e.console.len() == 0 ? "" : e.console[-1].text }
         if (what == "file") { return ("/scenes/" + e.scene().name + "/" + e.obj().name + ".mika") in "/" + "/".join(e.disk.keys()) ? "yes" : "no" }
         if (what == "synced") { return e.code.text() == code.objCode(e.p, e.obj(), e.cat) ? "yes" : "no" }

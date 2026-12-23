@@ -1,0 +1,71 @@
+# 멈추자마자 다시 실행하기: 앞 게임이 끝나는 중이어도 새 게임이 제대로 켜지고 오류가 나오지 않는다
+wait 10
+pick 플레이어
+wait 5
+embed
+code 15 print("mika")
+wait 25
+play
+until native yes
+until child yes
+wait 20
+expect trouble no
+stop
+play
+wait 12
+expect native yes
+until child yes
+wait 10
+expect trouble no
+stop
+play
+wait 12
+expect native yes
+until child yes
+wait 18
+expect trouble no
+stop
+play
+wait 12
+expect native yes
+until child yes
+wait 2
+expect trouble no
+stop
+play
+wait 12
+expect native yes
+until child yes
+wait 10
+expect trouble no
+stop
+play
+wait 12
+expect native yes
+until child yes
+wait 18
+expect trouble no
+stop
+play
+wait 12
+expect native yes
+until child yes
+wait 2
+expect trouble no
+stop
+play
+wait 12
+expect native yes
+until child yes
+wait 10
+expect trouble no
+stop
+play
+wait 12
+expect native yes
+until child yes
+wait 18
+expect trouble no
+stop
+until native no
+expect trouble no

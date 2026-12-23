@@ -38,7 +38,7 @@ function shell(string commands) -> bool {
     if (file.exists(done)) {
         file.remove(done) else false
     }
-    file.write(dir + "/shell.bat", "@echo off\r\nchcp 65001 >nul\r\n" + commands + "\r\n(echo %errorlevel%)> " + dir + "\\shell.txt\r\n") else false
+    file.write(dir + "/shell.bat", "@echo off\r\nchcp 65001 >nul\r\n" + commands + "\r\n(echo %errorlevel%)> " + dir + "\\shell.txt & exit\r\n") else false
     if (!launch("cmd /c " + dir + "\\shell.bat")) {
         return false
     }
@@ -97,11 +97,12 @@ function runTool(string mode, string input) -> string {
     return finished(done)
 }
 // 배치 명령을 시작만 한다. 끝나면 done 파일에 종료 코드가 적힌다
+// cmd는 배치 파일을 한 줄씩 읽으므로, done을 쓴 줄에서 바로 끝내야 파일을 덮어써도 새 내용이 이어서 실행되지 않는다
 function start(string name, string commands) -> string {
     string dir = work()
     string done = "${dir}/${name}.done"
     if (file.exists(done)) { file.remove(done) else false }
-    file.write("${dir}/${name}.bat", "@echo off\r\nchcp 65001 >nul\r\n" + commands + "\r\n(echo %errorlevel%)> \"%~dp0" + name + ".done\"\r\n") else false
+    file.write("${dir}/${name}.bat", "@echo off\r\nchcp 65001 >nul\r\n" + commands + "\r\n(echo %errorlevel%)> \"%~dp0" + name + ".done\" & exit\r\n") else false
     return launch("cmd /c ${dir}\\${name}.bat") ? done : ""
 }
 // 아직이면 "", 끝났으면 종료 코드

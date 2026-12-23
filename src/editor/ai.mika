@@ -128,7 +128,7 @@ function callClaude(string system, string user, string dir, string want, string 
     string pick = (name == "" ? "" : " --model " + name) + " --effort " + effort
     string bat = "@echo off\r\nchcp 65001 >nul\r\ncd /d \"%~dp0\"\r\ncall \"" + claudePath().replace("/", "\\") +
         "\" -p --safe-mode --tools \"\" --strict-mcp-config --no-session-persistence --system-prompt-file system.txt" + pick +
-        " < ask.txt > answer.txt 2> problem.txt\r\n(echo %errorlevel%)> done.txt\r\n"
+        " < ask.txt > answer.txt 2> problem.txt\r\n(echo %errorlevel%)> done.txt & exit\r\n"
     file.write(dir + "/ask.bat", bat) else false
     if (!files.launch("cmd /c \"" + dir.replace("/", "\\") + "\\ask.bat\"")) {
         return "ERR\nClaude Code를 시작하지 못했어요."

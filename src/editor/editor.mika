@@ -152,6 +152,7 @@ class Editor {
         float this.warmAt = 0.0
         string this.runDone = ""        // 실행 중인 게임 프로그램
         int this.runParent = 0
+        int this.runTurn = 0           // 실행할 때마다 바뀌는 파일 번호
         int this.runLog = 0
         int this.runPrint = 0
         string this.runRect = ""
@@ -759,13 +760,15 @@ class Editor {
         }
     }
     function launch() -> void {
-        file.write(".mika/play.log", "") else false
+        // 앞에 켠 게임이 아직 끝나는 중일 수 있으므로 배치와 기록 파일을 번갈아 쓴다
+        this.runTurn = (this.runTurn + 1) % 16
+        file.write(".mika/play${this.runTurn}.log", "") else false
         this.runLog = 0
         this.runParent = this.embed ? this.window : 0
         this.runRect = this.stageRect()
         string embed = this.runParent == 0 ? "" : " --embed ${this.runParent} ${this.runRect}"
         string exe = "\"%~dp0..\\" + this.readyExe.replace("/", "\\") + "\""
-        this.runDone = files.start("run", "cd /d \"%~dp0..\"\r\n${exe} --folder \"${this.folder}\" --log .mika/play.log${embed}${!this.embed ? " --dump 60 > .mika/print.log 2>&1" : " > .mika/print.log 2>&1"}")
+        this.runDone = files.start("run${this.runTurn}", "cd /d \"%~dp0..\"\r\n${exe} --folder \"${this.folder}\" --log .mika/play${this.runTurn}.log${embed}${!this.embed ? " --dump 60 > .mika/print${this.runTurn}.log 2>&1" : " > .mika/print${this.runTurn}.log 2>&1"}")
         this.runPrint = 0
     }
     function stageRect() -> string {
@@ -775,7 +778,7 @@ class Editor {
     function childWindow() -> int { return this.runParent == 0 ? 0 : FindWindowExA(this.runParent, 0, "GLFW30", "MikaPlay${this.runParent}") }
     function pollRun() -> void {
         if (this.runDone == "") { return }
-        string text = file.read(".mika/play.log") else ""
+        string text = file.read(".mika/play${this.runTurn}.log") else ""
         list<string> lines = text.split("\n")
         while (this.runLog < lines.len() - 1) {
             string line = lines[this.runLog].replace("\r", "")
@@ -783,7 +786,7 @@ class Editor {
             this.runLog += 1
         }
         // 코드에서 print로 쓴 글과, 실행 중에 난 Mika 오류
-        text = this.embed ? file.read(".mika/print.log") else "" : ""
+        text = this.embed ? file.read(".mika/print${this.runTurn}.log") else "" : ""
         lines = text.split("\n")
         while (this.runPrint < lines.len() - 1) {
             string line = lines[this.runPrint].replace("\r", "")
