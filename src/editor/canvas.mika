@@ -188,6 +188,7 @@ class Canvas {
         float this.size = 13.0
         gfx.Rect this.seen = null       // 블록 화면의 자리
         list<blocks.Reporter> this.values = blocks.reporters()
+        list<blocks.Reporter> this.deeper = blocks.spaceReporters()
         // 값 블록
         Names this.names = Names()
         dict<string:reporter.Node> this.nodes = {}
@@ -283,7 +284,7 @@ class Canvas {
         }
         if (k == "sound" && v != "") { return blocks.soundLabel(v) }
         if ((k == "sound" || k == "music") && v == "") { return "소리 고르기" }
-        if ((k == "image" || k == "source") && v == "") { return "소스 고르기" }
+        if ((k == "image" || k == "source" || k == "model") && v == "") { return "소스 고르기" }
         if (k == "shape") { return gfx.shapeLabel(v) }
         if (k == "physics") { return blocks.physicsLabel(v) }
         if (k == "flip") { return v == "left" ? "왼쪽" : "오른쪽" }
@@ -1429,7 +1430,7 @@ class Canvas {
                 this.classItems(out, name, word)
             }
             for s in this.cat.all {
-                if (s.cat != name || s.op == "def" || s.op == "call" || blocks.retired(s.op)) { continue }
+                if (s.cat != name || s.op == "def" || s.op == "call" || blocks.retired(s.op) || !this.cat.offers(s)) { continue }
                 if (word != "" && !(word in this.shortLabel(s).lower() || word in s.method.lower() || word in s.op || word in s.cat)) { continue }
                 Item it = Item(name, "block")
                 it.spec = s
@@ -1437,7 +1438,11 @@ class Canvas {
                 it.help = s.method == "" ? s.help : "${s.method}  ${s.help}"
                 out.push(it)
             }
-            for r in this.values {
+            list<blocks.Reporter> values = this.values[0:]
+            if (this.cat.space) {
+                for r in this.deeper { values.push(r) }
+            }
+            for r in values {
                 if (r.cat != name || word != "" && !(word in r.expr.lower() || word in r.help || word in r.cat)) { continue }
                 this.valueItem(out, name, r.expr, r.help)
             }

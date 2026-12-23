@@ -6,6 +6,7 @@ from core.world import Actor
 from editor.ui import UI
 import editor.player
 import editor.objects
+import editor.stage3d
 from editor.session import Session
 
 // 상단 가운데 실행 및 확대
@@ -38,7 +39,8 @@ function stage(Session app, float x, float y, float w, float h) -> void {
     UI u = app.ui
     float s = maxFloat(minFloat(w / float(app.p.width), h / float(app.p.height)), 0.01)
     // 편집할 때만 키우고 옮긴다. 게임은 언제나 화면에 맞춘다
-    float k = app.running() ? 1.0 : app.zoneOf("무대")
+    bool space = app.p.space
+    float k = app.running() || space ? 1.0 : app.zoneOf("무대")
     s *= k
     app.sw = float(app.p.width) * s
     app.sh = float(app.p.height) * s
@@ -103,6 +105,7 @@ function stage(Session app, float x, float y, float w, float h) -> void {
         return
     }
     refreshPreview(app)
+    if (space) { stage3d.camera(app, x, y, w, h) }
     app.g.bump = 0.0
     app.g.clip(x, y, w, h)
     app.preview.draw(app.g, app.sx, app.sy, app.sw, app.sh)
@@ -118,7 +121,7 @@ function stage(Session app, float x, float y, float w, float h) -> void {
     app.g.clip(x, y, w, h)
     app.g.clip(app.sx, app.sy, app.sw, app.sh)
     float gap = app.set.num("showGrid")
-    if (gap > 0.0) {
+    if (gap > 0.0 && !space) {
         for i in (int(0.0 - float(app.p.width) / 2.0 / gap)..int(float(app.p.width) / 2.0 / gap)) { app.g.rectAlpha(app.sx + app.sw / 2.0 + float(i) * gap * s, app.sy, 1.0, app.sh, 0.0, app.t.scroll, i == 0 ? 0.6 : 0.25) }
         for i in (int(0.0 - float(app.p.height) / 2.0 / gap)..int(float(app.p.height) / 2.0 / gap)) { app.g.rectAlpha(app.sx, app.sy + app.sh / 2.0 + float(i) * gap * s, app.sw, 1.0, 0.0, app.t.scroll, i == 0 ? 0.6 : 0.25) }
     }
@@ -131,9 +134,14 @@ function stage(Session app, float x, float y, float w, float h) -> void {
     dict<string:bool> marked = {}
     for n in app.chosen() { marked[n] = true }
     for each in app.scene().objects {
-        if (each.name in marked && each.name != app.picked) { app.g.outline(app.sx + app.sw / 2.0 + (each.x - each.w / 2.0) * s - 2.0, app.sy + app.sh / 2.0 - (each.y + each.h / 2.0) * s - 2.0, each.w * s + 4.0, each.h * s + 4.0, app.t.also, 1.0) }
+        if (!(each.name in marked) || each.name == app.picked) { continue }
+        if (space && !each.fixed) { stage3d.outline(app, each, app.t.also) } else { app.g.outline(app.sx + app.sw / 2.0 + (each.x - each.w / 2.0) * s - 2.0, app.sy + app.sh / 2.0 - (each.y + each.h / 2.0) * s - 2.0, each.w * s + 4.0, each.h * s + 4.0, app.t.also, 1.0) }
     }
-    if (o != null) {
+    bool deep = space && o != null && !o.fixed
+    if (deep) {
+        stage3d.outline(app, o, app.t.main)
+        stage3d.handles(app, o)
+    } else if (o != null) {
         bw = o.w
         for a in app.preview.group(o.name) { bw = a.w }
         float bx = app.sx + app.sw / 2.0 + (o.x - bw / 2.0) * s
@@ -149,10 +157,11 @@ function stage(Session app, float x, float y, float w, float h) -> void {
     }
     app.g.unclip()
     app.g.unclip()
+    if (space && stage3d.tools(app, app.sx, app.sy)) { over = false }
     if (u.pressed && over && app.dragKind == "") {
         u.stopEdit()
-        int i = app.preview.actors.len() - 1
-        Actor hit = null
+        int i = space ? -1 : app.preview.actors.len() - 1
+        Actor hit = space ? stage3d.pick(app) : null
         while (i >= 0 && hit == null) {
             Actor a = app.preview.actors[i]
             Obj each = app.scene().find(a.name)
@@ -165,9 +174,10 @@ function stage(Session app, float x, float y, float w, float h) -> void {
             if (u.ctrl) { objects.choose(app, hit.name) } else { app.picked = hit.name }
             o = app.obj()
             if (o != null && o.broken == "") {
-                app.dragKind = "move"
+                app.dragKind = space && !o.fixed ? "slide" : "move"
                 app.dragX = wx - o.x
                 app.dragY = wy - o.y
+                if (app.dragKind == "slide") { stage3d.grab(app, o) }
             }
         }
     }
@@ -178,6 +188,8 @@ function stage(Session app, float x, float y, float w, float h) -> void {
             float ny = floor((wy - app.dragY) / step + 0.5) * step
             if (app.dragKind == "move" && (nx != o.x || ny != o.y)) {
                 objects.nudge(app, nx - o.x, ny - o.y)
+            } else if (deep && app.dragKind != "move") {
+                stage3d.drag(app, o)
             } else if (app.dragKind == "size") {
                 float left = o.x - bw / 2.0
                 float top = o.y + o.h / 2.0
@@ -201,6 +213,11 @@ function stage(Session app, float x, float y, float w, float h) -> void {
     }
     if (over && app.set.on("coords")) {
         string at = "${int(floor(wx))}, ${int(floor(wy))}"
+        if (space) {
+            // 바닥에서 가리키는 곳. 오브젝트를 고르고 있으면 그 자리
+            list<float> spot = deep ? [o.x, o.y, o.z] : stage3d.floorAt(app, app.orbit.x, 0.0, app.orbit.z)
+            at = spot.len() == 0 ? "" : "x ${int(floor(spot[0]))}  y ${int(floor(spot[1]))}  z ${int(floor(spot[2]))}"
+        }
         float tw = app.g.monoWidth(at, 11.0)
         float right = minFloat(app.sx + app.sw, x + w)
         float low = minFloat(app.sy + app.sh, y + h)

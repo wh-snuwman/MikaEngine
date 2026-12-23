@@ -1,0 +1,23 @@
+import MikaEngine
+from project import Vars
+
+class Bulkkot : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("불꽃", "box")
+        Vars this.vars = vars
+        this.place(0, 0, 20, 20)
+        this.setColor("#4dabf7")
+        this.d = 20
+        this.visible = false
+    }
+
+    function scripts() -> void {
+        this.onClone(function() -> void {
+            this.show()
+            this.setSizeXYZ(10, 20, 30)
+            this.setVelocityXYZ(1, 3, -1)
+            this.tween("rx", 180, 0.4, "linear")
+            this.destroy()
+        })
+    }
+}

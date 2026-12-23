@@ -37,7 +37,7 @@ if (args.len() > 1 && args[0] == "--risks") {
     os.exit(found.len() > 0 ? 1 : 0)
 }
 if (args.len() > 2 && args[0] == "--new") {
-    bool made = outside.make(args[1].replace("\\", "/"), args[2]) else false
+    bool made = outside.make(args[1].replace("\\", "/"), args[2], args.len() > 3 && args[3] == "3d") else false
     os.exit(made ? 0 : 1)
 }
 if (args.len() > 1 && args[0] == "--sync") {

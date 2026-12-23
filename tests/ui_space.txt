@@ -1,0 +1,114 @@
+# 3D 프로젝트: 만들 때 고르기, 무대에서 옮기고 돌리고 크기 바꾸기, 블록과 실행
+wait 10
+expect kind 2d
+tap top:파일
+tap menu:새 프로젝트
+wait 2
+expect popup newProject
+shot new
+tap new:2D
+wait 6
+expect kind 2d
+expect objects 0
+tap top:파일
+tap menu:새 프로젝트
+wait 2
+tap new:3D
+wait 6
+expect popup
+expect kind 3d
+expect picked 바닥
+expect scripts 0
+shot empty
+# 오브젝트 추가
+tap 오브젝트 추가
+tap 새로 만들기
+wait 2
+tap solid:상자
+wait 4
+expect picked 상자
+expect shape box
+expect spot3 0,30,0
+expect size3 60,60,60
+shot box
+# 축을 끌면 그 방향으로만 움직인다
+pull axis0 60 0
+wait 2
+shot moved
+pull axis1 0 -40
+wait 2
+shot raised
+# 오른쪽 단추로 카메라를 돌린다
+swing stage 100 40
+wait 2
+shot turned
+tap 회전
+wait 2
+shot rings
+pull turn1 60 0
+wait 2
+expect size3 60,60,60
+shot spun
+tap 크기
+wait 2
+pull size0+ 40 10
+wait 2
+shot wide
+tap 맞추기
+wait 2
+shot near
+tap 처음
+expect orbit 0,20
+# 되돌리기
+wait 60
+expect saved yes
+expect synced yes
+# 블록 목록에는 3D 블록이 나온다
+tap 블록
+wait 3
+tap field:find
+type 모델
+wait 3
+shot palette
+key 256
+# 3D 모델: 가져오면 비율대로 커진 오브젝트가 되고, 재질 파일도 함께 들어온다
+tap 코드
+bring tests/files/house.glb
+wait 6
+expect shape model
+expect picked house
+expect sources 1
+expect size3 160,133,127
+expect problems 0
+tap 이동
+tap 맞추기
+shot house
+tap 처음
+pull axis0 -90 0
+bring tests/files/gem.obj
+wait 6
+expect sources 2
+expect picked gem
+expect size3 160,160,160
+pull axis0 100 0
+wait 3
+shot models
+tap top:소스
+wait 3
+shot sources
+key 256
+tap 오브젝트 추가
+tap 새로 만들기
+tap solid:화면 글상자
+wait 3
+expect picked 글상자
+expect pos 0,230
+shot hud
+# 바로 실행
+play
+wait 30
+expect playing yes
+shot game
+stop
+wait 5
+expect saved yes

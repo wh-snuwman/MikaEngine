@@ -50,9 +50,9 @@ sealed class Engine
     /// 프로젝트 형식과 블록 설명서
     public async Task<string> Guide() => guide != "" ? guide : guide = (await Run(exe, Root, 20, default, null, "--guide")).Text;
     string guide = "";
-    public async Task New(string folder, string name)
+    public async Task New(string folder, string name, bool space)
     {
-        var (code, text) = await Run(exe, Root, 20, default, null, "--new", folder, name);
+        var (code, text) = await Run(exe, Root, 20, default, null, space ? ["--new", folder, name, "3d"] : ["--new", folder, name]);
         if (code != 0) throw new InvalidOperationException("프로젝트를 만들지 못했어요. " + text);
         Directory.CreateDirectory(Path.Combine(folder, "sources"));
     }

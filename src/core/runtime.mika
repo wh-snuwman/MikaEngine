@@ -5,6 +5,7 @@ import core.expr
 import core.blocks
 import core.model
 import core.world
+import core.space
 import core.sound
 from core.expr import Expr, Piece, Names
 from core.blocks import Catalog, Spec
@@ -114,6 +115,9 @@ class BlockScript : Script {
         float this.sy = 0.0
         float this.tx = 0.0
         float this.ty = 0.0
+        float this.sz = 0.0
+        float this.tz = 0.0
+        bool this.deep = false          // z도 함께 옮긴다
     }
 }
 
@@ -122,7 +126,8 @@ class Runner : World {
         super.init(p.width, p.height, folder, sound)
         Project this.p = p
         Catalog this.cat = cat
-        Names this.names = Names()
+        Names this.names = expr.namesOf(p.space)
+        if (p.space) { this.space = space.Space3D(this) }
         dict<string:Val> this.vars = {}
         dict<string:Val> this.locals = {}
         dict<string:list<Hook>> this.hookCache = {}
@@ -210,6 +215,10 @@ class Runner : World {
         a.fill = gfx.parseColor(o.color)
         a.place(o.x, o.y, o.w, o.h)
         a.angle = o.angle
+        a.z = o.z
+        a.d = o.d
+        a.rx = o.rx
+        a.ry = o.ry
         a.alpha = o.alpha / 100.0
         a.visible = o.visible
         a.fixed = o.fixed
@@ -388,6 +397,9 @@ class Runner : World {
         if (name == "mouseX") { return vnum(a.mouseX()) }
         if (name == "mouseY") { return vnum(a.mouseY()) }
         if (name == "mouseDown") { return vbool(this.input.down) }
+        if (name == "mouseZ") { return vnum(a.mouseZ()) }
+        if (name == "cameraYaw") { return vnum(a.cameraYaw()) }
+        if (name == "cameraPitch") { return vnum(a.cameraPitch()) }
         if (name == "time") { return vnum(this.now) }
         if (name == "stateName") { return vtext(a.stateName()) }
         if (name == "stateTime") { return vnum(a.stateTime()) }
@@ -533,6 +545,7 @@ class Runner : World {
                 float k = t.t1 <= t.t0 ? 1.0 : minFloat((this.now - t.t0) / (t.t1 - t.t0), 1.0)
                 t.a.x = t.sx + (t.tx - t.sx) * k
                 t.a.y = t.sy + (t.ty - t.sy) * k
+                if (t.deep) { t.a.z = t.sz + (t.tz - t.sz) * k }
                 if (k < 1.0) { return }
                 t.gliding = false
             }
@@ -728,7 +741,7 @@ class Runner : World {
             f.ip -= 1
             return true
         }
-        if (op == "glide") {
+        if (op == "glide" || op == "glide_xyz") {
             t.gliding = true
             t.t0 = this.now
             t.t1 = this.now + this.num(c, 0, a)
@@ -736,6 +749,11 @@ class Runner : World {
             t.sy = a.y
             t.tx = this.num(c, 1, a)
             t.ty = this.num(c, 2, a)
+            t.deep = op == "glide_xyz"
+            if (t.deep) {
+                t.sz = a.z
+                t.tz = this.num(c, 3, a)
+            }
             return false
         }
         if (op == "clone") {
@@ -745,6 +763,12 @@ class Runner : World {
         if (op == "spawn") {
             float x = this.num(c, 1, a)
             this.spawnAt(c.args[0].raw, x, this.num(c, 2, a))
+            return false
+        }
+        if (op == "spawn_xyz") {
+            float x = this.num(c, 1, a)
+            float y = this.num(c, 2, a)
+            a.spawnXYZ(c.args[0].raw, x, y, this.num(c, 3, a))
             return false
         }
         if (op == "delete") {
@@ -955,6 +979,26 @@ class Runner : World {
         else if (op == "screen_fade") { a.screenFade(raw, this.num(c, 1, a), this.num(c, 2, a)) }
         else if (op == "screen_flash") { a.screenFlash(raw, this.num(c, 1, a)) }
         else if (op == "debug_draw") { a.showHitboxes(raw == "true") }
+        else if (op == "move_z") { a.moveZ(this.num(c, 0, a)) }
+        else if (op == "goto_xyz") { a.goToXYZ(this.num(c, 0, a), this.num(c, 1, a), this.num(c, 2, a)) }
+        else if (op == "attach_xyz") { a.attachXYZ(raw, this.num(c, 1, a), this.num(c, 2, a), this.num(c, 3, a)) }
+        else if (op == "launch_up") { a.launchUp(raw, this.num(c, 1, a), this.num(c, 2, a), this.num(c, 3, a)) }
+        else if (op == "velocity_xyz") { a.setVelocityXYZ(this.num(c, 0, a), this.num(c, 1, a), this.num(c, 2, a)) }
+        else if (op == "push_xyz") { a.addVelocityXYZ(this.num(c, 0, a), this.num(c, 1, a), this.num(c, 2, a)) }
+        else if (op == "size_xyz") { a.setSizeXYZ(this.num(c, 0, a), this.num(c, 1, a), this.num(c, 2, a)) }
+        else if (op == "set_model") { a.setModel(raw) }
+        else if (op == "glow") { a.setGlow(raw, this.num(c, 1, a)) }
+        else if (op == "gloss") { a.setGloss(this.num(c, 0, a)) }
+        else if (op == "camera_xyz") { a.cameraGoToXYZ(this.num(c, 0, a), this.num(c, 1, a), this.num(c, 2, a)) }
+        else if (op == "camera_angle") { a.cameraAngle(this.num(c, 0, a), this.num(c, 1, a)) }
+        else if (op == "camera_turn") { a.cameraTurn(this.num(c, 0, a), this.num(c, 1, a)) }
+        else if (op == "camera_distance") { a.cameraDistance(this.num(c, 0, a)) }
+        else if (op == "camera_lens") { a.cameraLens(this.num(c, 0, a)) }
+        else if (op == "camera_first") { a.cameraFirstPerson(raw, this.num(c, 1, a)) }
+        else if (op == "camera_mouse") { a.cameraMouse(this.num(c, 0, a)) }
+        else if (op == "sun") { a.setSun(this.num(c, 0, a), this.num(c, 1, a), this.num(c, 2, a)) }
+        else if (op == "ambient") { a.setAmbient(this.num(c, 0, a)) }
+        else if (op == "shadows") { a.showShadows(raw == "true") }
         else if (op == "save_text") { a.saveText(raw, this.str(c, 1, a)) }
         else { this.note("${a.name}: 실행할 수 없는 블록 ${op}") }
     }

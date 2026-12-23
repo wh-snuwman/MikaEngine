@@ -2,6 +2,7 @@ import editor.chrome
 // 속성 창
 import core.gfx
 import core.blocks
+import core.model
 from core.model import Obj
 from editor.ui import UI
 import editor.objects
@@ -20,7 +21,8 @@ function inspector(Session app, float x, float y, float w, float h) -> void {
         app.g.textCenter("코드 오류를 고치면 속성이 다시 나옵니다", x, y, w, 80.0, 13.0, false, app.t.dim)
         return
     }
-    float content = 478.0 + float(o.fieldNames.len()) * 30.0
+    bool deep = app.p.space && !o.fixed
+    float content = (deep ? 568.0 : 478.0) + float(o.fieldNames.len()) * 30.0
     float at = u.scroll("inspector", x, y, w, h, content)
     app.g.clip(x, y, w, h)
     float cx = x + 14.0
@@ -44,16 +46,20 @@ function inspector(Session app, float x, float y, float w, float h) -> void {
     cy += 38.0
     section(app, cx, cy, iw, 10, "변환")
     cy += 28.0
-    o.x = widgets.numberField(app, "x", "x", cx, cy, half, o.x)
-    o.y = widgets.numberField(app, "y", "y", right, cy, half, o.y)
-    cy += 30.0
-    o.w = maxFloat(widgets.numberField(app, "w", "너비", cx, cy, half, o.w), 1.0)
-    o.h = maxFloat(widgets.numberField(app, "h", "높이", right, cy, half, o.h), 1.0)
-    cy += 30.0
-    o.angle = widgets.numberField(app, "angle", "각도", cx, cy, half, o.angle)
-    o.alpha = widgets.numberField(app, "alpha", "투명", right, cy, half, o.alpha)
-    u.hint(right, cy, half, 26.0, "불투명도. 100이면 또렷하고 0이면 보이지 않는다")
-    cy += 36.0
+    if (deep) {
+        cy = space(app, o, cx, cy, iw)
+    } else {
+        o.x = widgets.numberField(app, "x", "x", cx, cy, half, o.x)
+        o.y = widgets.numberField(app, "y", "y", right, cy, half, o.y)
+        cy += 30.0
+        o.w = maxFloat(widgets.numberField(app, "w", "너비", cx, cy, half, o.w), 1.0)
+        o.h = maxFloat(widgets.numberField(app, "h", "높이", right, cy, half, o.h), 1.0)
+        cy += 30.0
+        o.angle = widgets.numberField(app, "angle", "각도", cx, cy, half, o.angle)
+        o.alpha = widgets.numberField(app, "alpha", "투명", right, cy, half, o.alpha)
+        u.hint(right, cy, half, 26.0, "불투명도. 100이면 또렷하고 0이면 보이지 않는다")
+        cy += 36.0
+    }
     section(app, cx, cy, iw, 2, "모양")
     cy += 28.0
     app.g.text("도형", cx, cy + 5.0, 12.0, app.t.dim)
@@ -129,4 +135,41 @@ function section(Session app, float x, float y, float w, int cell, string title)
     app.g.rect(x, y, w, 1.0, 0.0, app.t.line)
     chrome.icon(app, cell, x + 9.0, y + 14.0, 15.0, 0.85)
     app.g.text(title, x + 24.0, y + 5.0, 13.0, app.t.ink)
+}
+// 3D의 변환: 위치, 크기, 회전이 x y z 세 칸씩
+function space(Session app, Obj o, float x, float y, float w) -> float {
+    UI u = app.ui
+    float third = (w - 40.0 - 12.0) / 3.0
+    list<string> names = ["위치", "크기", "회전"]
+    list<string> helps = ["x 오른쪽, y 위, z 보는 사람 쪽", "너비, 높이, 깊이", "x축, y축, z축으로 돌린 각도. y가 몸의 방향이다"]
+    list<string> ids = ["x", "y", "z", "w", "h", "d", "rx", "ry", "angle"]
+    list<string> marks = ["x", "y", "z", "너비", "높이", "깊이", "x", "y", "z"]
+    list<float> now = [o.x, o.y, o.z, o.w, o.h, o.d, o.rx, o.ry, o.angle]
+    for i in (0..8) {
+        float cx = x + 40.0 + float(i % 3) * (third + 6.0)
+        if (i % 3 == 0) {
+            app.g.text(names[i / 3], x, y + 5.0, 12.0, app.t.dim)
+            u.hint(x, y, 38.0, 26.0, helps[i / 3])
+        }
+        string text = "${model.numValue(now[i])}"
+        string got = u.field("${ids[i]}:${app.picked}", cx, y, third, 26.0, text, marks[i])
+        u.hint(cx, y, third, 26.0, marks[i])
+        if (got != text) {
+            now[i] = float(got) else now[i]
+            app.changed()
+        }
+        if (i % 3 == 2) { y += 30.0 }
+    }
+    o.x = now[0]
+    o.y = now[1]
+    o.z = now[2]
+    o.w = maxFloat(now[3], 1.0)
+    o.h = maxFloat(now[4], 1.0)
+    o.d = maxFloat(now[5], 1.0)
+    o.rx = now[6]
+    o.ry = now[7]
+    o.angle = now[8]
+    o.alpha = widgets.numberField(app, "alpha", "투명", x, y, (w - 12.0) / 2.0, o.alpha)
+    u.hint(x, y, (w - 12.0) / 2.0, 26.0, "불투명도. 100이면 또렷하고 0이면 보이지 않는다")
+    return y + 36.0
 }

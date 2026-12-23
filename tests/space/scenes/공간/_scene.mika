@@ -1,0 +1,31 @@
+import MikaEngine
+from project import Vars
+import "바닥.mika" as o1
+import "비탈.mika" as o2
+import "판.mika" as o3
+import "상자.mika" as o4
+import "주인공.mika" as o5
+import "적.mika" as o6
+import "포탑.mika" as o7
+import "총알.mika" as o8
+import "불꽃.mika" as o9
+import "모자.mika" as o10
+import "돌이.mika" as o11
+import "표시.mika" as o12
+
+// 먼저 쓴 것이 뒤에 그려진다
+function build(MikaEngine.Game game, Vars vars) -> void {
+    game.background = "#cfeeff"
+    game.add(function() -> MikaEngine.GameObject { return o1.Ground(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o2.Bital(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o3.Pan(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o4.Box(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o5.Hero(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o6.Enemy(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o7.Potap(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o8.Bullet(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o9.Bulkkot(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o10.Moja(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o11.Doli(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o12.Pyosi(vars) })
+}

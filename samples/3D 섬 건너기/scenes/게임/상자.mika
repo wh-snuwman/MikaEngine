@@ -1,0 +1,13 @@
+import MikaEngine
+from project import Vars
+
+class Crate : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("상자", "box")
+        Vars this.vars = vars
+        this.place(110, 40, 60, 60)
+        this.setColor("#c98b4a")
+        this.z = 60
+        this.physics = "box"
+    }
+}

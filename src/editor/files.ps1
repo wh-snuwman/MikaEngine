@@ -22,8 +22,9 @@ if ($Mode -eq "pack") {
     if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp }
     $zip = [IO.Compression.ZipFile]::Open($tmp, "Create", [Text.Encoding]::UTF8)
     foreach ($f in Get-ChildItem -LiteralPath $root -Recurse -File) {
-        if ($f.Extension -in ".exe", ".o", ".obj", ".pdb", ".mikaproj", ".snuw") { continue }
         $name = $f.FullName.Substring($root.Length + 1).Replace("\", "/")
+        # An .obj among the sources is a 3D model, anywhere else a compiler leftover
+        if ($f.Extension -in ".exe", ".o", ".pdb", ".mikaproj", ".snuw" -or $f.Extension -eq ".obj" -and $name -notlike "sources/*") { continue }
         [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f.FullName, $name) | Out-Null
     }
     $zip.Dispose()
@@ -50,7 +51,7 @@ if ($Mode -eq "unpack") {
         foreach ($e in $zip.Entries) {
             $name = $e.FullName.Replace("\", "/")
             if (-not $name.StartsWith($prefix) -or $name.EndsWith("/")) { continue }
-            if ([IO.Path]::GetExtension($name) -notin ".mika", ".png", ".jpg", ".jpeg", ".bmp", ".wav", ".mp3", ".json", ".txt", ".md") { continue }
+            if ([IO.Path]::GetExtension($name) -notin ".mika", ".png", ".jpg", ".jpeg", ".bmp", ".wav", ".mp3", ".glb", ".gltf", ".bin", ".obj", ".mtl", ".json", ".txt", ".md") { continue }
             $to = [IO.Path]::GetFullPath((Join-Path $base $name.Substring($skip)))
             if (-not $to.StartsWith($base)) { exit 3 }
             New-Item -ItemType Directory ([IO.Path]::GetDirectoryName($to)) -Force | Out-Null

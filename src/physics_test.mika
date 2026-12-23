@@ -3,6 +3,8 @@ import core.model
 import core.blocks
 import core.runtime
 import core.sound
+import core.solid
+import core.space
 from core.model import Project
 from core.runtime import Runner
 from core.world import Actor, sinDeg, cosDeg, hypot
@@ -230,6 +232,222 @@ run(w, 100)
 float ms = (time.now() - t0) * 10.0
 print("벽 400개, 움직이는 것 300개 한 틱: ${ms}ms")
 t.ok("물리 속도", ms < 8.0)
+
+// ---- 3D ----
+
+function deep(string objects) -> Runner {
+    Project p = model.parseProject(`{"name":"t","space":true,"variables":{"a":0,"b":0},"scenes":[{"name":"s","objects":${objects}},{"name":"s2","objects":[]}]}`) else null
+    Runner w = runner(p)
+    w.start("")
+    return w
+}
+function named(Runner w, string name) -> Actor {
+    for a in w.group(name) { return a }
+    return null
+}
+string ground = `{"name":"바닥","shape":"box","y":-20,"w":2000,"h":40,"d":2000,"physics":"solid"}`
+function walker(string more) -> string { return `{"name":"p","shape":"box","y":30,"w":40,"h":60,"d":40,"physics":"body"${more}}` }
+string walks = `,"scripts":[{"op":"on_start","body":[{"op":"platformer","args":[5,15]}]}]`
+
+w = deep(`[${ground},${walker(`,"z":200` + walks)},{"name":"벽","shape":"box","x":200,"y":100,"w":40,"h":200,"d":2000,"physics":"solid"}]`)
+t.ok("3D 공간", w.space.on)
+run(w, 30)
+p = named(w, "p")
+t.ok("3D 바닥에 선다 ${p.y}", p.onGround && fabs(p.y - 30.0) < 0.1)
+w.input.held["up"] = true
+run(w, 60)
+w.input.held["up"] = false
+t.ok("위쪽 키는 앞(-z)으로 ${p.z}", fabs(p.z - -100.0) < 0.1 && fabs(p.x) < 0.1 && fabs(p.y - 30.0) < 0.1)
+t.ok("앞을 본다 ${p.dir} ${p.ry}", fabs(cosDeg(p.dir)) < 0.01 && sinDeg(p.dir) > 0.99 && fabs(p.ry - p.dir - 90.0) < 0.01)
+w.input.held["right"] = true
+run(w, 100)
+t.ok("3D 벽에 막힌다 ${p.x}", fabs(p.x - 160.0) < 0.1)
+w.input.held["up"] = true
+float z0 = p.z
+run(w, 30)
+t.ok("벽을 따라 미끄러진다 ${p.z - z0}", p.z < z0 - 90.0 && fabs(p.x - 160.0) < 0.1)
+w.input.held["up"] = false
+w.input.held["right"] = false
+w.input.pressed.push("space")
+top = p.y
+for i in (1..80) {
+    w.tick()
+    top = maxFloat(top, p.y)
+}
+t.ok("3D 점프 높이 ${top}", top - 30.0 > 125.0 && top - 30.0 < 145.0)
+t.ok("3D 다시 착지", p.onGround && fabs(p.y - 30.0) < 0.1)
+
+// 카메라를 돌리면 앞도 따라 돈다
+w.space.turnTo(90.0, 20.0)
+float x1 = p.x
+w.input.held["up"] = true
+run(w, 20)
+w.input.held["up"] = false
+t.ok("카메라 쪽이 앞이다 ${p.x - x1}", fabs(p.x - x1 + 100.0) < 0.5)
+
+// 비탈: 완만하면 걸어 올라가고 내려올 때 뜨지 않으며, 가파르면 못 오른다
+for turn in [0.0, 90.0, 180.0, 37.0] {
+    w = deep(`[${ground},{"name":"비탈","shape":"box","y":60,"w":400,"h":20,"d":400,"rx":25,"ry":${turn},"physics":"solid"},${walker("")}]`)
+    p = named(w, "p")
+    p.x = 330.0 * sinDeg(turn)
+    p.z = 330.0 * cosDeg(turn)
+    run(w, 20)
+    float peak = p.y
+    int floating = 0
+    for i in (1..150) {
+        p.moveX(0.0 - 3.0 * sinDeg(turn))
+        p.moveZ(0.0 - 3.0 * cosDeg(turn))
+        w.tick()
+        peak = maxFloat(peak, p.y)
+    }
+    t.ok("비탈 오르기 ${turn} ${peak}", peak > 160.0)
+    w = deep(`[${ground},{"name":"비탈","shape":"box","y":60,"w":400,"h":20,"d":400,"rx":25,"ry":${turn},"physics":"solid"},${walker("")}]`)
+    p = named(w, "p")
+    p.x = 0.0 - 120.0 * sinDeg(turn)
+    p.z = 0.0 - 120.0 * cosDeg(turn)
+    p.y = 220.0
+    run(w, 40)
+    float rest = hypot(p.x, p.z)
+    run(w, 60)
+    t.ok("비탈에 가만히 선다 ${turn} ${hypot(p.x, p.z) - rest}", p.onGround && fabs(hypot(p.x, p.z) - rest) < 0.01)
+    for i in (1..60) {
+        p.moveX(4.0 * sinDeg(turn))
+        p.moveZ(4.0 * cosDeg(turn))
+        w.tick()
+        if (!p.onGround) { floating += 1 }
+    }
+    t.ok("비탈 내려오기 ${turn} ${floating}", floating <= 1)
+}
+w = deep(`[${ground},{"name":"비탈","shape":"box","y":100,"w":400,"h":20,"d":400,"rx":60,"physics":"solid"},${walker(`,"z":10`)}]`)
+p = named(w, "p")
+p.y = 260.0
+run(w, 150)
+t.ok("가파른 비탈에서 미끄러진다 ${p.y} ${p.z}", p.y < 40.0 && p.z > 60.0)
+
+// 움직이고 도는 발판
+w = deep(`[{"name":"판","shape":"cylinder","y":0,"w":400,"h":20,"d":400,"physics":"solid"},${walker(`,"x":100,"y":40`)}]`)
+p = named(w, "p")
+Actor plate = named(w, "판")
+run(w, 20)
+for i in (1..90) {
+    plate.ry += 1.0
+    plate.y += 0.5
+    w.tick()
+}
+t.ok("도는 발판에 실려 돈다 ${p.x} ${p.y} ${p.z}", fabs(p.x) < 2.5 && fabs(p.z + 100.0) < 2.5 && fabs(p.y - 85.0) < 1.0)
+t.ok("몸도 같이 돈다 ${p.ry}", fabs(p.ry - 89.0) < 1.5)
+for i in (1..40) {
+    plate.x += 6.0
+    w.tick()
+}
+t.ok("옮겨지는 발판을 탄다 ${p.x}", fabs(p.x - 240.0) < 8.0)
+
+// 상자 밀기: 옆에서 밀면 밀리고, 벽에 닿으면 함께 멈춘다
+w = deep(`[${ground},{"name":"상자","shape":"box","y":30,"z":-100,"physics":"box"},{"name":"벽","shape":"box","y":50,"z":-300,"w":600,"h":100,"d":40,"physics":"solid"},${walker(walks)}]`)
+p = named(w, "p")
+Actor crate = named(w, "상자")
+run(w, 10)
+w.input.held["up"] = true
+run(w, 20)
+t.ok("상자를 민다 ${crate.z}", crate.z < -120.0 && fabs(p.z - crate.z - 50.0) < 1.0)
+run(w, 60)
+t.ok("벽 앞에서 멈춘다 ${crate.z} ${p.z}", fabs(crate.z + 250.0) < 0.5 && fabs(p.z + 200.0) < 1.0)
+w.input.held["up"] = false
+
+// 한쪽 발판
+w = deep(`[${ground},{"name":"발판","shape":"box","y":100,"w":200,"h":10,"d":200,"physics":"oneway"},${walker(walks)}]`)
+p = named(w, "p")
+run(w, 10)
+w.input.pressed.push("space")
+run(w, 80)
+t.ok("발판을 뚫고 올라선다 ${p.y}", p.onGround && fabs(p.y - 135.0) < 0.2)
+
+// z가 떨어져 있으면 닿지 않는다. 돌려진 벽에 닿는 것
+w = deep(`[{"name":"a","shape":"box"},{"name":"b","shape":"box","z":200},{"name":"c","shape":"box","z":50}]`)
+t.ok("깊이가 다르면 안 닿는다", !named(w, "a").touching("b") && named(w, "a").touching("c"))
+t.ok("거리에 깊이가 든다", fabs(named(w, "a").distance("b") - 200.0) < 0.1)
+
+// 옮기기, 만들기, 발사
+w = deep(`[{"name":"a","shape":"box","scripts":[{"op":"on_start","body":[{"op":"glide_xyz","args":[1,100,50,-200]},{"op":"spawn_xyz","args":["b","x","y","z + 10"]},{"op":"launch_up","args":["b","90","30","10"]}]}]},{"name":"b","shape":"sphere","visible":false}]`)
+run(w, 70)
+Actor a = named(w, "a")
+t.ok("3D 이동 ${a.x} ${a.y} ${a.z}", fabs(a.x - 100.0) < 0.1 && fabs(a.y - 50.0) < 0.1 && fabs(a.z + 200.0) < 0.1)
+t.ok("만든 개수 ${w.actors.len()}", w.actors.len() == 4)
+Actor shot = w.actors[3]
+t.ok("위로 쏜다 ${shot.vx} ${shot.vy} ${shot.vz}", fabs(shot.vx) < 0.01 && fabs(shot.vy - 5.0) < 0.01 && fabs(shot.vz + 8.66) < 0.01)
+
+// 카메라: 화면에 비친 자리에서 쏜 선은 그 자리로 돌아온다
+w = deep(`[${ground},{"name":"a","shape":"box","y":30}]`)
+for yaw in [0.0, 70.0, -140.0] {
+    w.space.turnTo(yaw, 35.0)
+    t.ok("화면에 비친다", w.space.eye.project(120.0, 40.0, -90.0))
+    list<float> way = w.space.eye.through(w.space.eye.sx, w.space.eye.sy)
+    float n = (40.0 - w.space.eye.y) / way[1]
+    t.ok("비친 자리의 선 ${yaw}", hypot(w.space.eye.x + way[0] * n - 120.0, w.space.eye.z + way[2] * n + 90.0) < 0.1)
+    w.space.eye.project(0.0, 30.0, 0.0)
+    Actor hit = w.space.pickAt(w.space.eye.sx, w.space.eye.sy)
+    t.ok("가리킨 것을 고른다", hit != null && hit.name == "a")
+}
+
+// 세워 둔 그림은 상자의 앞면과 똑같이 돈다
+var room = space.Space3D(w)
+for turn in [[0.0, 0.0, 30.0], [20.0, 50.0, -70.0], [-80.0, 130.0, 160.0], [90.0, 40.0, 20.0], [0.0, 90.0, 45.0]] {
+    Actor sign = named(w, "a")
+    sign.rx = turn[0]
+    sign.ry = turn[1]
+    sign.angle = turn[2]
+    list<float> e = room.standing(sign)
+    list<float> want = solid.axesOf(sign.rx, sign.ry, sign.angle)
+    list<float> got = solid.axesOf(e[0], e[1], e[2])
+    float off = 0.0
+    for i in (0..2) { off += fabs(got[i] - want[i]) + fabs(got[3 + i] - want[6 + i]) + fabs(got[6 + i] + want[3 + i]) }
+    t.ok("그림의 회전 ${turn} ${off}", off < 0.01)
+}
+
+// 아무렇게나 움직여도 벽 속에 들어가거나 바닥을 뚫지 않는다
+class Dice {
+    function init() { int this.seed = 7 }
+    function next(int most) -> int {
+        this.seed = (this.seed * 1103 + 12345) % 65536
+        return this.seed / 7 % most
+    }
+}
+Dice dice = Dice()
+int inside = 0
+int fell = 0
+for round in (1..24) {
+    string all = ground
+    for i in (1..9) {
+        all += `,{"name":"벽${i}","shape":"box","x":${dice.next(600) - 300},"y":${dice.next(120)},"z":${dice.next(600) - 300},"w":${dice.next(160) + 30},"h":${dice.next(120) + 20},"d":${dice.next(160) + 30},"rx":${dice.next(3) * 15},"ry":${dice.next(12) * 30},"angle":${dice.next(3) * 15},"physics":"solid"}`
+    }
+    w = deep(`[${all},${walker(`,"y":400` + walks)}]`)
+    p = named(w, "p")
+    for i in (1..300) {
+        if (i % 20 == 1) {
+            for key in ["up", "down", "left", "right"] { w.input.held[key] = dice.next(3) == 0 }
+            if (dice.next(2) == 0) { w.input.pressed.push("space") }
+        }
+        w.tick()
+        if (p.y < 29.0) { fell += 1 }
+        if (i > 60) {
+            for wall in w.walls {
+                if (wall.solid.hits(p.x, p.y, p.z, 19.0, 29.0, 19.0)) { inside += 1 }
+            }
+        }
+    }
+}
+t.ok("3D 벽 속에 들어가지 않는다 ${inside}", inside == 0)
+t.ok("3D 바닥을 뚫지 않는다 ${fell}", fell == 0)
+
+string crowd = ground
+for i in (0..299) { crowd += `,{"name":"벽${i}","shape":"box","x":${i % 20 * 90 - 900},"y":${i % 3 * 40},"z":${i / 20 * 110 - 800},"w":50,"h":60,"d":50,"ry":${i % 4 * 20},"physics":"solid"}` }
+for i in (0..99) { crowd += `,{"name":"몸${i}","shape":"box","x":${i % 10 * 150 - 700},"y":${300 + i % 7 * 20},"z":${i / 10 * 150 - 700},"w":30,"h":40,"d":30,"physics":"body"}` }
+w = deep(`[${crowd}]`)
+t0 = time.now()
+run(w, 200)
+ms = (time.now() - t0) * 5.0
+print("3D 벽 301개, 움직이는 것 100개 한 틱: ${ms}ms")
+t.ok("3D 물리 속도", ms < 8.0)
 
 print("물리 통과 ${t.pass}, 실패 ${t.fail}")
 os.exit(t.fail == 0 ? 0 : 1)

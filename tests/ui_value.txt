@@ -4,6 +4,8 @@ tap 분할
 wait 4
 tap top:파일
 tap menu:새 프로젝트
+wait 2
+tap new:2D
 wait 10
 press N
 wait 5

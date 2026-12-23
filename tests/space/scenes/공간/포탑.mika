@@ -1,0 +1,23 @@
+import MikaEngine
+from project import Vars
+
+class Potap : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("포탑", "cylinder")
+        Vars this.vars = vars
+        this.place(-400, 50, 60, 100)
+        this.setColor("#4dabf7")
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            while (true) {
+                this.turnToward("주인공", 20)
+                this.launchUp("총알", this.dir, 20, 9)
+                this.spawnXYZ("불꽃", this.x, this.y + 60, this.z)
+                this.wait(0.4)
+                this.tick()
+            }
+        })
+    }
+}

@@ -74,12 +74,23 @@ class Names {
             this.calls[f.name] = f
         }
     }
+    // 3D 프로젝트에만 있는 이름. 2D에서는 z나 d를 사용자의 변수 이름으로 쓸 수 있다
+    function deepen() -> void {
+        for n in ["z", "d", "rx", "ry", "vz"] { this.props[n] = "num" }
+        for n in ["mouseZ", "cameraYaw", "cameraPitch"] { this.values[n] = "num" }
+    }
     function reserved(string name) -> bool {
         return name in this.props || name in this.values || name in this.calls || name in ["true", "false", "this", "vars", "in", "is", "as", "other", "len", "mika", "emptyTexts", "emptyNames",
             "if", "else", "while", "for", "import", "from", "extern", "break", "continue", "try", "error", "default", "throw", "async", "await", "parallel",
             "class", "function", "return", "var", "int", "float", "string", "bool", "list", "dict", "any", "null", "void", "super", "init", "print",
             "name", "world", "physics", "tag", "image", "shape", "fixed", "alpha"]
     }
+}
+
+function namesOf(bool space) -> Names {
+    Names n = Names()
+    if (space) { n.deepen() }
+    return n
 }
 
 // 값 뒤에 점을 찍어 부르는 함수. 이름 -> [받는 값들, 결과, 값의 종류]   같은 이름이 여럿이면 값의 종류로 고른다
@@ -331,7 +342,7 @@ function readName(Reader r, string word) -> Expr {
             if (kids.len() != 1 || !r.next(".") || r.kind() != "name") { return error("other(\"이름\").x 처럼 써요") }
             Expr g = Expr("get", r.peek())
             r.pos += 1
-            if (!(g.name in r.names.props)) { return error("다른 오브젝트에서는 x y w h vx vy angle dir onGround visible 만 읽을 수 있어요") }
+            if (!(g.name in r.names.props)) { return error("다른 오브젝트에서는 ${" ".join(r.names.props.keys())} 만 읽을 수 있어요") }
             g.kids = kids
             return g
         }

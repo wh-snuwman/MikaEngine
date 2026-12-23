@@ -1,0 +1,14 @@
+import MikaEngine
+from project import Vars
+
+class HighIsland : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("높은 섬", "box")
+        Vars this.vars = vars
+        this.place(0, 30, 300, 80)
+        this.setColor("#69db7c")
+        this.z = -560
+        this.d = 280
+        this.physics = "solid"
+    }
+}

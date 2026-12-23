@@ -2,6 +2,8 @@
 wait 10
 tap top:파일
 tap menu:새 프로젝트
+wait 2
+tap new:2D
 wait 10
 bring src/assets/logo.png
 wait 5

@@ -1,0 +1,27 @@
+import MikaEngine
+from project import Vars
+
+class Pan : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("판", "cylinder")
+        Vars this.vars = vars
+        this.place(300, 60, 200, 20)
+        this.setColor("#4dabf7")
+        this.d = 200
+        this.physics = "solid"
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            while (true) {
+                this.glideXYZ(0.5, 300, 60, -200)
+                this.glideXYZ(0.5, 300, 90, 100)
+                this.tick()
+            }
+        })
+
+        this.onUpdate(function() -> void {
+            this.ry = this.ry + 1
+        })
+    }
+}

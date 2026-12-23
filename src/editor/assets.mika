@@ -25,6 +25,77 @@ function imageObject(Session app, sources.Source src) -> void {
     float k = iw > 0.0 && ih > 0.0 ? minFloat(minFloat(160.0 / iw, 160.0 / ih), 1.0) : 1.0
     o.w = handle < 0 ? 80.0 : maxFloat(floor(iw * k), 1.0)
     o.h = handle < 0 ? 80.0 : maxFloat(floor(ih * k), 1.0)
+    if (app.p.space) { objects.settle(app, o) }
+}
+// 3D 모델로 된 오브젝트. 모델의 비율대로, 가장 긴 쪽을 160으로 맞춘다
+function modelObject(Session app, sources.Source src) -> void {
+    if (!app.p.space) {
+        app.say("3D 모델은 3D 프로젝트에서만 쓸 수 있어요")
+        return
+    }
+    int handle = app.g.model(app.srcs.path(src))
+    if (handle < 0) {
+        app.say("3D 모델을 읽지 못했어요: ${graphics.modelError()}")
+        return
+    }
+    Obj o = objects.addObject(app, src.name, "model")
+    o.image = src.name
+    o.color = "#ffffff"
+    loadFirst(app, o, src.name)
+    list<float> box = app.g.modelBox(handle)
+    float k = 160.0 / maxFloat(maxFloat(maxFloat(box[3], box[4]), box[5]), 0.0001)
+    o.w = maxFloat(floor(box[3] * k + 0.5), 1.0)
+    o.h = maxFloat(floor(box[4] * k + 0.5), 1.0)
+    o.d = maxFloat(floor(box[5] * k + 0.5), 1.0)
+    objects.settle(app, o)
+}
+function sourceObject(Session app, sources.Source src) -> void {
+    if (sources.isModel(src.file)) { modelObject(app, src) } else { imageObject(app, src) }
+}
+// 모델이 따로 가리키는 파일(재질, 그림, 점 자료)도 옆에 둔다. 폴더 밖을 가리키는 것은 가져오지 않는다
+function companions(string path, string low) -> list<string> {
+    list<string> out = []
+    if (!low.endsWith(".gltf") && !low.endsWith(".obj") && !low.endsWith(".mtl")) { return out }
+    string text = (file.read(path) else "").replace("\r", "")
+    if (low.endsWith(".gltf")) {
+        list<string> parts = text.split("\"uri\"")
+        for i in (1..parts.len() - 1) {
+            list<string> quoted = parts[i][0:minInt(parts[i].len(), 400)].split("\"")
+            if (quoted.len() > 1) { out.push(quoted[1].replace("%20", " ")) }
+        }
+    } else {
+        for line in text.split("\n") {
+            string one = line.trim()
+            if (one.startsWith("mtllib ")) { out.push(one[7:].trim()) }
+            if (one.startsWith("map_Kd ")) { out.push(one.split(" ")[-1]) }
+        }
+    }
+    return out.filter(function(string n) -> bool {
+        string end = n.lower()
+        bool kind = files.isImage(end) || end.endsWith(".bin") || end.endsWith(".mtl")
+        return kind && !n.startsWith("data:") && !n.startsWith("/") && !(".." in n) && !(":" in n) && !("\\" in n)
+    })
+}
+function bringAlong(Session app, string path) -> void {
+    string from_ = path[0:path.len() - path.split("/")[-1].len()]
+    list<string> todo = companions(path, path.lower())
+    int i = 0
+    while (i < todo.len() && i < 200) {
+        string name = todo[i]
+        i += 1
+        string to = "${app.folder}/sources/${name}"
+        if (!file.exists(from_ + name)) { continue }
+        list<string> dirs = name.split("/")
+        string at = app.folder + "/sources"
+        for d in dirs[0:dirs.len() - 1] {
+            at += "/" + d
+            if (!file.isDir(at)) { file.mkdir(at) else false }
+        }
+        if (!file.exists(to)) { files.copy(from_ + name, to) }
+        for more in companions(from_ + name, name.lower()) {
+            if (!(more in todo)) { todo.push(more) }
+        }
+    }
 }
 // 그 소스를 아직 로드하지 않는 오브젝트에 로드 블록을 넣는다
 function needs(Session app, Obj o, string name) -> void {
@@ -54,6 +125,7 @@ function keepSource(Session app, string path) -> sources.Source {
         free = "${name[0:dot]} ${n}${name[dot:]}"
     }
     if (!files.copy(path, "${app.folder}/sources/${free}")) { return null }
+    if (sources.isModel(name)) { bringAlong(app, path) }
     sources.Source made = app.srcs.add(free, files.stem(name))
     reshelf(app)
     return made
@@ -94,7 +166,7 @@ function renameSource(Session app, sources.Source src, string raw) -> void {
     for s in app.p.scenes {
         for o in s.objects {
             if (o.image == old) { o.image = name }
-            model.eachArg(o.scripts, app.cat, function(string kind, string v) -> string { return kind in ["source", "image", "sound", "music"] && v == old ? name : v })
+            model.eachArg(o.scripts, app.cat, function(string kind, string v) -> string { return kind in ["source", "image", "model", "sound", "music"] && v == old ? name : v })
         }
     }
     src.name = name
@@ -117,7 +189,7 @@ function removeSource(Session app, sources.Source src) -> void {
     if (!file.isDir(trash)) { file.mkdir(trash) else false }
     string from_ = app.srcs.path(src)
     if (files.copy(from_, "${trash}/${src.id}-${src.file}")) { file.remove(from_) else false }
-    app.g.forgetImage(from_)
+    if (sources.isModel(src.file)) { app.g.forgetModel(from_) } else { app.g.forgetImage(from_) }
     app.srcs.remove(src)
     reshelf(app)
     app.say("소스를 지웠어요: ${src.name}")

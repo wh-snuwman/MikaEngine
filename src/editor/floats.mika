@@ -67,6 +67,7 @@ function close(Session app, Face f) -> void {
         if (one.id != f.id) { left.push(one) }
     }
     app.ui.faces = left
+    app.g.forgetWindow(f.handle)
     graphics.closeWindowHandle(f.handle)
     graphics.setActiveWindow(left[0].handle)
 }

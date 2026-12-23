@@ -1,0 +1,14 @@
+import MikaEngine
+from project import Vars
+
+class Pillar : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("기둥", "cylinder")
+        Vars this.vars = vars
+        this.place(-120, 60, 50, 120)
+        this.setColor("#adb5bd")
+        this.z = -90
+        this.d = 50
+        this.physics = "solid"
+    }
+}

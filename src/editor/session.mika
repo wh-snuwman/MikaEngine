@@ -50,6 +50,31 @@ class Note {
     }
 }
 
+// 3D 무대의 카메라와 끌기
+class Orbit {
+    function init() {
+        float this.x = 0.0              // 보고 있는 곳
+        float this.y = 0.0
+        float this.z = 0.0
+        float this.yaw = 0.0
+        float this.pitch = 20.0
+        float this.away = 0.0           // 0이면 게임의 처음 거리
+        bool this.turning = false
+        float this.lastX = 0.0
+        float this.lastY = 0.0
+        int this.tool = 0               // 0 이동, 1 회전, 2 크기
+        // 끌기 시작할 때의 값
+        list<float> this.from_ = []
+        list<float> this.grip = []
+        float this.start = 0.0
+        float this.pressX = 0.0
+        float this.pressY = 0.0
+        float this.wayX = 0.0
+        float this.wayY = 0.0
+        float this.perDeg = 1.0
+    }
+}
+
 class Session {
     function init(bool quiet) {
         Gfx this.g = Gfx(1460, 880, "Mika Engine", quiet)
@@ -182,6 +207,8 @@ class Session {
         dict<string:int> this.areaAt = {}
         float this.panX = 0.0           // 키운 무대를 옮긴 만큼
         float this.panY = 0.0
+        Orbit this.orbit = Orbit()      // 3D 무대를 보는 자리
+        bool this.untouched = false     // 처음 켜서 저절로 만든 빈 프로젝트. 2D인지 3D인지 아직 고르지 않았다
         bool this.panning = false
         float this.panFromX = 0.0
         float this.panFromY = 0.0

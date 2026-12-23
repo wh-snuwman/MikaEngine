@@ -1,0 +1,939 @@
+// 3D 공간: 물리, 카메라, 그리기. 3D 프로젝트의 World만 갖는다 (2D는 world.mika의 빈 Space).
+// 크기와 빠르기의 단위는 2D와 같다. 중력 0.8, 점프 15는 약 140 높이.
+//   좌표   +x 오른쪽, +y 위, +z 보는 사람 쪽(뒤)
+//   방향   dir 0은 +x, 90은 -z(앞). 오브젝트의 앞면은 +z이고 ry = dir + 90
+//   카메라 yaw 0은 앞(-z)을 보고, pitch가 +면 내려다본다
+import graphics
+import core.solid
+import core.sources
+import core.world
+from core.solid import Solid, Eye
+from core.gfx import Gfx, Color
+from core.world import World, Actor, Space, Spark
+from core.input import Input
+
+function turnBetween(float from_, float to) -> float {
+    float d = to - from_
+    return d - 360.0 * floor((d + 180.0) / 360.0)
+}
+
+class Space3D : Space {
+    function init(World world) {
+        super.init(world)
+        this.on = true
+        Solid this.probe = Solid()
+        this.reset()
+    }
+    function reset() -> void {
+        float this.camZ = 0.0
+        float this.yaw = 0.0
+        float this.pitch = 20.0
+        float this.distance = 0.0       // 0이면 보통: 가운데의 1칸이 화면 1칸
+        float this.fov = 50.0
+        Actor this.head = null          // 이 오브젝트의 눈으로 본다
+        float this.headHigh = 0.0
+        float this.drag = 0.0           // 오른쪽 단추로 끌어서 돌리는 세기
+        bool this.dragging = false
+        float this.dragX = 0.0
+        float this.dragY = 0.0
+        float this.sunYaw = 145.0
+        float this.sunPitch = 50.0
+        float this.sun = 0.72
+        float this.ambient = 0.42
+        bool this.shadows = true
+        if (!this.editing) { this.settle() }
+    }
+
+    // ---- 방향 ----
+
+    function prepare(Actor a) -> void {
+        if (a.fixed) { return }
+        if (a.dir != 0.0) { a.ry = a.dir + 90.0 }
+        a.dir = a.ry - 90.0
+        a.facedDir = a.dir
+        a.facedTurn = a.ry
+    }
+    // dir과 ry는 같은 것을 가리킨다. 코드가 바꾼 쪽에 나머지를 맞춘다
+    function heed(Actor a) -> void {
+        if (a.ry != a.facedTurn) { a.dir = a.ry - 90.0 } else if (a.dir != a.facedDir) { a.ry = a.dir + 90.0 }
+        a.facedDir = a.dir
+        a.facedTurn = a.ry
+    }
+    function face(Actor a, float want, float most) -> void {
+        this.heed(a)
+        a.dir += minFloat(maxFloat(turnBetween(a.dir, want), 0.0 - most), most)
+        this.heed(a)
+    }
+    function forward(Actor a, float n) -> void {
+        this.heed(a)
+        a.moveX(world.cosDeg(a.dir) * n)
+        a.moveZ(0.0 - world.sinDeg(a.dir) * n)
+    }
+    function gap(Actor a, Actor b) -> float { return world.hypot(world.hypot(a.x - b.x, a.y - b.y), a.z - b.z) }
+    // 떨어지는 것은 바닥으로만 다가가고, 나머지는 높이까지 맞춘다
+    function chase(Actor a, float speed) -> void {
+        float dx = this.world.aimX - a.x
+        float dy = a.physics == "body" || a.physics == "box" ? 0.0 : this.world.aimY - a.y
+        float dz = this.world.aimZ - a.z
+        float n = world.hypot(world.hypot(dx, dy), dz)
+        if (n < 0.001) { return }
+        float k = minFloat(speed, n) / n
+        a.shift(dx * k, dy * k)
+        a.moveZ(dz * k)
+        if (world.hypot(dx, dz) > 1.0) { this.face(a, world.atanDeg(0.0 - dz, dx), 360.0) }
+    }
+
+    // ---- 닿기, 찾기 ----
+
+    // 충돌 모양. 밀리는 상자와 공은 돌려도 그대로다
+    function shape(Actor a, Solid s) -> void {
+        bool still = a.physics == "box" || a.shape == "sphere" || a.shape == "circle"
+        if (still) { s.set(a.x, a.y, a.z, a.w, a.h, a.d, 0.0, 0.0, 0.0) } else { s.set(a.x, a.y, a.z, a.w, a.h, a.d, a.rx, a.ry, a.angle) }
+    }
+    function overlap(Actor a, Actor b) -> bool {
+        if (a.fixed || b.fixed) { return false }
+        float slack = a.isFloor() || b.isFloor() ? 1.0 : 0.0 - minFloat(minFloat(minFloat(a.w, a.h), a.d), minFloat(minFloat(b.w, b.h), b.d)) * 0.12
+        Actor wall = a.isFloor() ? a : b
+        if (wall.isFloor() && (wall.rx != 0.0 || wall.ry != 0.0 || wall.angle != 0.0)) {
+            Actor o = a.isFloor() ? b : a
+            this.shape(wall, this.probe)
+            return this.probe.hits(o.x, o.y, o.z, o.w / 2.0 + slack, o.h / 2.0 + slack, o.d / 2.0 + slack)
+        }
+        return fabs(a.x - b.x) <= (a.w + b.w) / 2.0 + slack && fabs(a.y - b.y) <= (a.h + b.h) / 2.0 + slack && fabs(a.z - b.z) <= (a.d + b.d) / 2.0 + slack
+    }
+    function inView(Actor a) -> bool {
+        if (!this.eye.project(a.x, a.y, a.z)) { return false }
+        float r = world.hypot(world.hypot(a.w, a.h), a.d) / 2.0 * this.eye.lens / this.eye.far
+        return fabs(this.eye.sx) - r <= float(this.world.width) / 2.0 && fabs(this.eye.sy) - r <= float(this.world.height) / 2.0
+    }
+    // 보이는 그대로의 상자를 이 선이 맞히는 거리. 못 맞히면 -1
+    function aimed(Actor a, list<float> way) -> float {
+        this.probe.set(a.x, a.y, a.z, a.w, a.h, a.shape == "text" ? 1.0 : a.d, a.rx, a.ry, a.angle)
+        return this.probe.shot(this.eye.x, this.eye.y, this.eye.z, way[0], way[1], way[2])
+    }
+    function under(Actor a) -> bool { return this.aimed(a, this.eye.through(this.world.input.mouseX, this.world.input.mouseY)) >= 0.0 }
+    function pick() -> Actor { return this.pickAt(this.world.input.mouseX, this.world.input.mouseY) }
+    function pickAt(float x, float y) -> Actor {
+        list<Actor> all = this.world.ordered()
+        int i = all.len() - 1
+        while (i >= 0) {
+            Actor a = all[i]
+            if (a.fixed && a.visible && !a.dead && fabs(x - a.x) <= a.w / 2.0 && fabs(y - a.y) <= a.h / 2.0) { return a }
+            i -= 1
+        }
+        list<float> way = this.eye.through(x, y)
+        Actor best = null
+        float bestD = 0.0
+        for a in all {
+            if (a.fixed || !a.visible || a.dead) { continue }
+            float d = this.aimed(a, way)
+            if (d >= 0.0 && (best == null || d < bestD)) {
+                best = a
+                bestD = d
+            }
+        }
+        return best
+    }
+    function point(Actor a) -> void {
+        list<float> way = this.eye.through(this.world.input.mouseX, this.world.input.mouseY)
+        // 하늘을 가리키면 아주 먼 곳으로 본다
+        float n = fabs(way[1]) > 0.0001 ? (a.y - this.eye.y) / way[1] : -1.0
+        if (n < 0.0 || n > 20000.0) { n = 20000.0 }
+        this.world.aimX = this.eye.x + way[0] * n
+        this.world.aimY = a.y
+        this.world.aimZ = this.eye.z + way[2] * n
+    }
+    // 벽에 처음 닿는 거리
+    function cast(Actor a, float ux, float uy, float uz, float length) -> float {
+        float best = length
+        this.world.rayOn = null
+        for o in this.world.actors {
+            if (!o.isSolid() || !o.visible || o.dead || o.fixed || o.id == a.id) { continue }
+            this.shape(o, this.probe)
+            float d = this.probe.shot(a.x, a.y, a.z, ux, uy, uz)
+            if (d >= 0.0 && d <= best) {
+                best = d
+                this.world.rayOn = o
+            }
+        }
+        return best
+    }
+    function ray(Actor a, float angle, float up, float length) -> float {
+        return this.cast(a, world.cosDeg(angle) * world.cosDeg(up), world.sinDeg(up), 0.0 - world.sinDeg(angle) * world.cosDeg(up), length)
+    }
+    function sees(Actor a, string name) -> bool {
+        if (!this.world.aim(a, name)) { return false }
+        float dx = this.world.aimX - a.x
+        float dy = this.world.aimY - a.y
+        float dz = this.world.aimZ - a.z
+        float n = world.hypot(world.hypot(dx, dy), dz)
+        if (n < 0.001) { return true }
+        Actor o = name == "mouse" ? null : this.world.nearest(a, name)
+        this.cast(a, dx / n, dy / n, dz / n, n)
+        return this.world.rayOn == null || o != null && this.world.rayOn.id == o.id
+    }
+    function blocked(Actor a, float x, float z, list<Actor> walls) -> bool {
+        for s in walls {
+            if (s.solid == null) { this.measure(s) }
+            // 발밑의 바닥은 길을 막지 않는다
+            if (s.solid.hits(x, a.y + 4.0, z, a.w / 2.0 - 0.5, maxFloat(a.h / 2.0 - 4.5, 0.5), a.d / 2.0 - 0.5)) { return true }
+        }
+        return false
+    }
+    function bounce(Actor a, string name) -> void {
+        this.heed(a)
+        for o in this.world.group(name) {
+            if (o.id == a.id || !this.world.overlap(a, o)) { continue }
+            this.shape(o, this.probe)
+            float side = this.probe.side(a.x, a.y, a.z, a.w / 2.0, a.h / 2.0, a.d / 2.0)
+            float nx = this.probe.nx
+            float nz = this.probe.nz
+            float up = this.probe.exit(a.x, a.y, a.z, a.w / 2.0, a.h / 2.0, a.d / 2.0, 0.0, a.y >= o.y ? 1.0 : -1.0, 0.0)
+            if (up < side) {
+                if (a.vy * (a.y >= o.y ? 1.0 : -1.0) < 0.0) { a.vy = 0.0 - a.vy }
+                return
+            }
+            float into = a.vx * nx + a.vz * nz
+            if (into < 0.0) {
+                a.vx -= 2.0 * into * nx
+                a.vz -= 2.0 * into * nz
+            }
+            float dx = world.cosDeg(a.dir)
+            float dz = 0.0 - world.sinDeg(a.dir)
+            into = dx * nx + dz * nz
+            if (into < 0.0) { this.face(a, world.atanDeg(2.0 * into * nz - dz, dx - 2.0 * into * nx), 360.0) }
+            return
+        }
+    }
+
+    // ---- 물리 ----
+    // 2D와 같은 순서: 조작 -> 벽과 발판 -> 아래에 있는 것부터 (실려 간다 -> 밀려난다 -> 옆으로 -> 위아래로)
+
+    function measure(Actor a) -> void {
+        bool fresh = a.solid == null
+        if (fresh) { a.solid = Solid() }
+        this.shape(a, a.solid)
+        if (fresh || a.measured != this.world.ticks - 1) { a.solid.keep() }
+        a.measured = this.world.ticks
+        a.solid.moved = a.solid.x != a.solid.px || a.solid.y != a.solid.py || a.solid.z != a.solid.pz || a.solid.ry != a.solid.pry
+    }
+    function inside(Actor a, Actor s) -> bool { return s.solid.hits(a.x, a.y, a.z, a.w / 2.0 - 0.01, a.h / 2.0 - 0.01, a.d / 2.0 - 0.01) }
+    function exit(Actor a, Actor s, float up) -> float { return s.solid.exit(a.x, a.y, a.z, a.w / 2.0 - 0.01, a.h / 2.0 - 0.01, a.d / 2.0 - 0.01, 0.0, up, 0.0) + 0.001 }
+    function side(Actor a, Actor s) -> float { return s.solid.side(a.x, a.y, a.z, a.w / 2.0 - 0.01, a.h / 2.0 - 0.01, a.d / 2.0 - 0.01) + 0.001 }
+    function hit(Actor a, list<Actor> walls) -> Actor {
+        for s in walls {
+            if (this.inside(a, s)) { return s }
+        }
+        return null
+    }
+    function near(Actor a, list<Actor> all, float far) -> list<Actor> {
+        list<Actor> out = []
+        for s in all {
+            Solid k = s.solid
+            if (fabs(a.x - k.x) < a.w / 2.0 + k.ex + far && fabs(a.y - k.y) < a.h / 2.0 + k.ey + far && fabs(a.z - k.z) < a.d / 2.0 + k.ez + far && s.id != a.id && (a.passes.len() == 0 || !this.world.ignores(a, s))) { out.push(s) }
+        }
+        return out
+    }
+    function stepsFor(Actor a, float d) -> int {
+        float most = maxFloat(minFloat(minFloat(minFloat(a.w, a.h), a.d) / 2.0, 6.0), 1.0)
+        return minInt(maxInt(int(ceil(fabs(d) / most)), 1), 200)
+    }
+    // 벽에 닿을 때까지만 옮긴다. 지금 겹친 벽은 없는 셈 친다
+    function haul(Actor a, float dx, float dy, float dz, list<Actor> all) -> void {
+        list<Actor> walls = all.filter(function(Actor s) -> bool { return !this.inside(a, s) })
+        int steps = this.stepsFor(a, maxFloat(maxFloat(fabs(dx), fabs(dy)), fabs(dz)))
+        for i in (1..steps) {
+            float x = a.x
+            float y = a.y
+            float z = a.z
+            a.x += dx / float(steps)
+            a.y += dy / float(steps)
+            a.z += dz / float(steps)
+            if (this.hit(a, walls) != null) {
+                a.x = x
+                a.y = y
+                a.z = z
+                return
+            }
+        }
+    }
+    function shove(Actor box, float dx, float dz, int depth) -> void {
+        list<Actor> walls = this.near(box, this.world.walls, fabs(dx) + fabs(dz) + 8.0).filter(function(Actor s) -> bool { return !this.inside(box, s) })
+        this.walk(box, dx, dz, walls, true, depth)
+        this.shape(box, box.solid)
+    }
+    // 바닥을 따라 움직인다. 벽을 만나면 벽을 따라 미끄러지고, 완만한 비탈과 낮은 턱은 올라간다
+    function walk(Actor a, float dx, float dz, list<Actor> walls, bool steady, int depth) -> void {
+        float n = world.hypot(dx, dz)
+        int steps = this.stepsFor(a, n)
+        float step = n / float(steps)
+        for i in (1..steps) {
+            float x0 = a.x
+            float z0 = a.z
+            a.x += dx / float(steps)
+            a.z += dz / float(steps)
+            for turn in (1..6) {
+                Actor s = this.hit(a, walls)
+                if (s == null) { break }
+                float limit = s.solid.plain ? 3.0 : step * 1.3 + 0.5
+                float y = a.y
+                if (steady || a.physics == "mover" || !s.solid.plain && a.vy <= 0.0) {
+                    float rise = this.exit(a, s, 1.0)
+                    if (rise <= limit && s.solid.ny >= 0.6) {
+                        a.y += rise
+                        if (this.hit(a, walls) == null) { break }
+                        a.y = y
+                    }
+                }
+                float push = this.side(a, s)
+                float nx = s.solid.nx
+                float nz = s.solid.nz
+                if (s.physics == "box" && depth < 5 && (steady || a.physics == "mover")) {
+                    this.shove(s, 0.0 - nx * push, 0.0 - nz * push, depth + 1)
+                    if (!this.inside(a, s)) { continue }
+                    push = this.side(a, s)
+                }
+                a.wall = 1
+                a.wallX = nx
+                a.wallZ = nz
+                float into = a.vx * nx + a.vz * nz
+                if (into < 0.0) {
+                    float back = into - this.world.rebound(into, a.bounciness)
+                    a.vx -= back * nx
+                    a.vz -= back * nz
+                }
+                a.drift = 0.0
+                a.driftZ = 0.0
+                // 걸은 것보다 훨씬 많이 밀려나야 한다면 그쪽 틈으로는 갈 수 없다
+                if (push > step * 1.5 + 0.5 || turn == 6) {
+                    a.x = x0
+                    a.z = z0
+                    return
+                }
+                a.x += nx * push
+                a.z += nz * push
+            }
+        }
+        if (this.hit(a, walls) != null) { this.unstick(a, walls) }
+    }
+    function unstick(Actor a, list<Actor> walls) -> void {
+        for s in walls {
+            if (this.inside(a, s)) { this.eject(a, s, walls) }
+        }
+    }
+    // 위아래로 움직인다. 한쪽 발판은 위에서 내려올 때만 받쳐 준다
+    function drop(Actor a, float dy, list<Actor> walls, list<Actor> ledges) -> void {
+        int steps = this.stepsFor(a, dy)
+        float d = dy / float(steps)
+        for i in (1..steps) {
+            a.y += d
+            Actor s = null
+            float most = 0.0
+            float ny = 0.0
+            float nx = 0.0
+            float nz = 0.0
+            for all in [walls, ledges] {
+                for each in all {
+                    if (!this.inside(a, each)) { continue }
+                    if (each.physics == "oneway" && (d > 0.0 || a.dropping)) { continue }
+                    float need = this.exit(a, each, d > 0.0 ? -1.0 : 1.0)
+                    if (each.physics == "oneway" && need > 0.1 - d) { continue }
+                    // 가파른 면과 평평한 면에 함께 닿았으면 평평한 데 선다
+                    bool flat = each.solid.ny >= 0.6
+                    if (s == null || flat && ny < 0.6 || (flat || ny < 0.6) && need > most) {
+                        s = each
+                        most = need
+                        nx = each.solid.nx
+                        ny = each.solid.ny
+                        nz = each.solid.nz
+                    }
+                }
+            }
+            if (s == null) { continue }
+            if (d > 0.0) {
+                a.y -= most
+                a.vy = this.world.rebound(a.vy, a.bounciness)
+                return
+            }
+            a.y += most
+            if (ny < 0.6 && a.bounciness == 0.0) {
+                // 가파른 비탈에서는 미끄러진다
+                float flat = maxFloat(world.hypot(nx, nz), 0.001)
+                float go = fabs(d) * float(steps - i + 1) * ny * flat
+                a.vy = a.vy * flat * flat
+                this.haul(a, nx / flat * go, 0.0, nz / flat * go, walls)
+                return
+            }
+            a.onGround = true
+            a.ground = s
+            a.drift = 0.0
+            a.driftZ = 0.0
+            // 비탈에서는 면에 직각인 쪽으로 튄다
+            float into = a.vx * nx + a.vy * ny + a.vz * nz
+            if (ny < 0.999 && a.bounciness > 0.0 && 0.0 - into * a.bounciness > 1.0) {
+                float k = (1.0 + a.bounciness) * into
+                a.vx -= k * nx
+                a.vy -= k * ny
+                a.vz -= k * nz
+                return
+            }
+            a.vy = this.world.rebound(a.vy, a.bounciness)
+            return
+        }
+    }
+    // 겹친 벽 밖으로 가장 가까운 쪽으로 나온다
+    function eject(Actor a, Actor s, list<Actor> walls) -> void {
+        float x = a.x
+        float y = a.y
+        float z = a.z
+        float up = this.exit(a, s, 1.0)
+        float down = this.exit(a, s, -1.0)
+        float push = this.side(a, s)
+        float nx = s.solid.nx
+        float nz = s.solid.nz
+        for turn in (1..3) {
+            if (up <= push && up <= down) {
+                a.y += up
+                up = 1000000000.0
+            } else if (push <= down) {
+                a.x += nx * push
+                a.z += nz * push
+                push = 1000000000.0
+            } else {
+                a.y -= down
+                a.vy = minFloat(a.vy, 0.0)
+                down = 1000000000.0
+            }
+            if (this.hit(a, walls) == null) { return }
+            a.x = x
+            a.y = y
+            a.z = z
+        }
+    }
+    function control(Actor a) -> void {
+        Input k = this.world.input
+        float side = (k.isHeld("right") || k.isHeld("d") ? 1.0 : 0.0) - (k.isHeld("left") || k.isHeld("a") ? 1.0 : 0.0)
+        float ahead = (k.isHeld("up") || k.isHeld("w") ? 1.0 : 0.0) - (k.isHeld("down") || k.isHeld("s") ? 1.0 : 0.0)
+        if (side != 0.0 || ahead != 0.0) {
+            // 카메라가 보는 쪽이 앞이다
+            float n = a.ctrlSpeed / world.hypot(side, ahead)
+            float c = world.cosDeg(this.yaw)
+            float s = world.sinDeg(this.yaw)
+            float dx = (side * c - ahead * s) * n
+            float dz = (0.0 - side * s - ahead * c) * n
+            a.moveX(dx)
+            a.moveZ(dz)
+            if (this.head == null || this.head.id != a.id) { this.face(a, world.atanDeg(0.0 - dz, dx), 15.0) }
+        }
+        if (a.ctrl == "arrows") { return }
+        for key in k.pressed {
+            if (key == "space") { a.wantJump = a.buffer }
+        }
+        for key in k.released {
+            if (key == "space" && a.vy > 0.0) { a.vy = a.vy * a.jumpCut }
+        }
+        a.dropping = false
+        if (a.wallKick != 0.0 || a.wallKickZ != 0.0) {
+            a.moveX(a.wallKick)
+            a.moveZ(a.wallKickZ)
+            bool weak = world.hypot(a.wallKick, a.wallKickZ) < 0.5
+            a.wallKick = weak ? 0.0 : a.wallKick * 0.86
+            a.wallKickZ = weak ? 0.0 : a.wallKickZ * 0.86
+        }
+        if (a.wallSlide > 0.0 && a.wall != 0 && !a.onGround) { a.vy = maxFloat(a.vy, 0.0 - a.wallSlide) }
+        if (a.wantJump > 0) {
+            a.wantJump -= 1
+            bool ground = a.air < a.coyote
+            bool wall = !ground && a.wallPush > 0.0 && a.wall != 0
+            bool again = !ground && !wall && a.airUsed < a.airJumps
+            if (ground || wall || again) {
+                if (wall) {
+                    a.wallKick = a.wallX * a.wallPush
+                    a.wallKickZ = a.wallZ * a.wallPush
+                }
+                if (again) { a.airUsed += 1 }
+                a.vy = a.ctrlJump + maxFloat(minFloat(a.lift, 12.0), 0.0)
+                a.air = 99
+                a.wantJump = 0
+                this.world.sound.play("jump")
+            }
+        }
+    }
+    function bodyStep(Actor a) -> void {
+        bool falls = a.physics != "mover"
+        Actor ride = a.ground
+        if (ride != null && (ride.dead || !ride.visible || !ride.isFloor() || ride.solid == null || !falls || a.passes.len() > 0 && this.world.ignores(a, ride))) { ride = null }
+        a.ground = null
+        a.onGround = false
+        a.wall = 0
+        a.lift = 0.0
+        float far = fabs(a.vx + a.mx) + fabs(a.vy + a.my) + fabs(a.vz + a.mz) + fabs(a.drift) + fabs(a.driftZ) + 60.0
+        list<Actor> walls = this.near(a, this.world.walls, far)
+        list<Actor> ledges = this.near(a, this.world.ledges, far)
+        if (ride != null && ride.solid.moved) {
+            // 발판이 옮겨지고 돈 만큼 실려 간다
+            Solid k = ride.solid
+            float turn = k.ry - k.pry
+            float c = world.cosDeg(turn)
+            float s = world.sinDeg(turn)
+            float ox = a.x - k.px
+            float oz = a.z - k.pz
+            float dx = k.x + ox * c + oz * s - a.x
+            float dy = k.y - k.py
+            float dz = k.z + oz * c - ox * s - a.z
+            if (fabs(dx) <= 60.0 && fabs(dy) <= 60.0 && fabs(dz) <= 60.0) {
+                list<Actor> others = walls.filter(function(Actor each) -> bool { return each.id != ride.id })
+                this.haul(a, dx, dy, dz, others)
+                if (turn != 0.0) {
+                    a.ry += turn
+                    this.heed(a)
+                }
+                a.drift = dx
+                a.driftZ = dz
+                a.lift = dy
+            } else {
+                ride = null
+            }
+        }
+        bool stuck = false
+        for s in walls {
+            if (this.inside(a, s)) {
+                this.eject(a, s, walls)
+                if (this.inside(a, s)) { stuck = true }
+            }
+        }
+        if (stuck) { walls = walls.filter(function(Actor s) -> bool { return !this.inside(a, s) }) }
+
+        if (falls) { a.vy = maxFloat(a.vy - 0.8 * a.gravity, -22.0) }
+        float dx = a.vx + a.mx
+        float dz = a.vz + a.mz
+        if (ride == null && (a.drift != 0.0 || a.driftZ != 0.0)) {
+            dx += a.drift
+            dz += a.driftZ
+            bool weak = world.hypot(a.drift, a.driftZ) < 0.05
+            a.drift = weak ? 0.0 : a.drift * 0.97
+            a.driftZ = weak ? 0.0 : a.driftZ * 0.97
+        }
+        bool settled = ride != null && a.vy <= 0.0
+        if (dx != 0.0 || dz != 0.0) { this.walk(a, dx, dz, walls, falls && settled, 0) }
+        float dy = a.vy + a.my
+        if (dy != 0.0) { this.drop(a, dy, walls, ledges) }
+        // 비탈을 걸어 내려갈 때 공중에 뜨지 않게 붙여 준다
+        if (settled && !a.onGround && a.vy <= 0.0 && a.my <= 0.0) {
+            float y = a.y
+            float vy = a.vy
+            this.drop(a, 0.0 - world.hypot(dx, dz) * 1.3 - 2.0, walls, ledges)
+            if (a.onGround) { a.vy = 0.0 } else {
+                a.y = y
+                a.vy = vy
+            }
+        }
+        if (a.onGround) {
+            a.airUsed = 0
+            if (a.friction > 0.0) {
+                a.vx = a.vx * maxFloat(1.0 - a.friction, 0.0)
+                a.vz = a.vz * maxFloat(1.0 - a.friction, 0.0)
+            }
+        }
+        a.air = a.onGround ? 0 : a.air + 1
+        a.mx = 0.0
+        a.my = 0.0
+        a.mz = 0.0
+    }
+    function physics() -> void {
+        World w = this.world
+        w.ticks += 1
+        w.walls = []
+        w.ledges = []
+        list<Actor> bodies = []
+        for a in w.actors {
+            if (a.dead) { continue }
+            if (a.fixed) {
+                if (a.ctrl != "") { w.control(a) }
+                a.x += a.vx + a.mx
+                a.y += a.vy + a.my
+                a.mx = 0.0
+                a.my = 0.0
+                w.confine(a)
+                continue
+            }
+            this.heed(a)
+            if (a.ctrl != "") { this.control(a) }
+            if (a.isBlocked()) {
+                bodies.push(a)
+            } else {
+                a.x += a.vx
+                a.y += a.vy
+                a.z += a.vz
+            }
+            if (a.isFloor() && a.visible) {
+                this.measure(a)
+                if (a.isSolid()) { w.walls.push(a) } else { w.ledges.push(a) }
+            }
+        }
+        list<Actor> sorted = []
+        for a in bodies {
+            int at = sorted.len()
+            while (at > 0 && sorted[at - 1].y - sorted[at - 1].h / 2.0 > a.y - a.h / 2.0) { at -= 1 }
+            sorted.insert(at, a)
+        }
+        for a in sorted {
+            this.bodyStep(a)
+            if (a.physics == "box" && a.visible) {
+                this.shape(a, a.solid)
+                a.solid.moved = a.solid.x != a.solid.px || a.solid.y != a.solid.py || a.solid.z != a.solid.pz
+            }
+        }
+        for a in w.actors {
+            if (a.measured == w.ticks && a.solid != null) { a.solid.keep() }
+        }
+    }
+
+    // ---- 카메라와 빛 ----
+
+    function look(float x, float y, float z) -> void {
+        this.head = null
+        this.camZ = z
+    }
+    function turnTo(float yaw, float pitch) -> void {
+        this.yaw = yaw
+        this.pitch = maxFloat(minFloat(pitch, 89.0), -89.0)
+        this.settle()
+    }
+    function setDistance(float n) -> void { this.distance = maxFloat(n, 1.0) }
+    function setLens(float fov) -> void { this.fov = maxFloat(minFloat(fov, 150.0), 5.0) }
+    function firstPerson(Actor a, float height) -> void {
+        this.head = a
+        this.headHigh = height
+        if (a == null) { return }
+        this.heed(a)
+        this.yaw = a.ry + 180.0
+        this.pitch = 0.0
+    }
+    function mouseTurn(float percent) -> void { this.drag = percent / 100.0 }
+    function setSun(float yaw, float pitch, float percent) -> void {
+        this.sunYaw = yaw
+        this.sunPitch = pitch
+        this.sun = maxFloat(percent, 0.0) / 100.0 * 0.72
+    }
+    function setAmbient(float percent) -> void { this.ambient = maxFloat(percent, 0.0) / 100.0 }
+    function setShadows(bool on) -> void { this.shadows = on }
+
+    function follow() -> void {
+        World w = this.world
+        Input k = w.input
+        if (this.drag > 0.0 && k.rightHeld) {
+            if (this.dragging) {
+                this.yaw -= (k.mouseX - this.dragX) * 0.3 * this.drag
+                this.pitch = maxFloat(minFloat(this.pitch - (k.mouseY - this.dragY) * 0.3 * this.drag, 85.0), -85.0)
+            }
+            this.dragX = k.mouseX
+            this.dragY = k.mouseY
+        }
+        this.dragging = k.rightHeld
+        if (this.head != null && this.head.dead) { this.head = null }
+        if (this.head != null) {
+            // 눈으로 볼 때는 카메라가 보는 쪽으로 몸이 돈다. 코드가 몸을 돌리면 카메라가 따라간다
+            Actor a = this.head
+            if (a.ry != a.facedTurn || a.dir != a.facedDir) {
+                this.heed(a)
+                this.yaw = a.ry + 180.0
+            }
+            a.ry = this.yaw - 180.0
+            this.heed(a)
+        } else if (w.camOn != null) {
+            float x = w.camOn.x + w.camOffX * world.cosDeg(this.yaw)
+            float z = w.camOn.z - w.camOffX * world.sinDeg(this.yaw)
+            w.camX += (x - w.camX) * w.camEase
+            w.camY += (w.camOn.y + w.camOffY - w.camY) * w.camEase
+            this.camZ += (z - this.camZ) * w.camEase
+        }
+        this.settle()
+    }
+    // 카메라의 자리를 정한다
+    function settle() -> void {
+        if (this.editing) { return }
+        Eye e = this.eye
+        World w = this.world
+        e.yaw = this.yaw
+        e.pitch = this.pitch
+        e.fov = this.fov
+        e.high = float(w.height)
+        e.aim()
+        if (this.head != null) {
+            e.back(this.head.x, this.head.y + this.headHigh, this.head.z, 0.0)
+            return
+        }
+        e.back(w.camX, w.camY, this.camZ, (this.distance > 0.0 ? this.distance : e.lens) / maxFloat(w.zoom, 0.01))
+    }
+
+    // ---- 그리기 ----
+
+    function paint(Gfx g, Actor a, float alpha) -> void {
+        graphics.setColor3D(a.fill.r, a.fill.g, a.fill.b, alpha)
+        graphics.setGloss3D(a.gloss, 8.0 + a.gloss * 90.0)
+        if (a.shape == "image") {
+            this.board(g, a, alpha)
+            return
+        }
+        if (a.shape == "model") {
+            this.model(g, a, alpha)
+            return
+        }
+        string kind = a.shape == "sphere" || a.shape == "circle" ? "sphere" : (a.shape == "cylinder" ? "cylinder" : "box")
+        graphics.setTexture3D(-1, 1.0, 1.0)
+        graphics.drawModelScaled(g.basic(kind), a.x, a.y, a.z, a.rx, a.ry, a.angle, a.w, a.h, a.d)
+    }
+    // 소스의 파일. 로드하지 않았거나 없으면 붉거나 회색인 상자를 그리고 빈 글을 준다
+    function fileOf(Gfx g, Actor a) -> string {
+        World w = this.world
+        sources.Source src = w.shelf().find(a.image)
+        if (src != null && (w.anySource || src.file in w.loaded)) { return w.shelf().path(src) }
+        if (src != null && w.now == 0.0) { return "" }
+        if (src != null) { w.note("${a.name}: '${src.name}' 소스를 로드하지 않고 썼어요") }
+        this.blank(g, a, src == null ? 0.6 : 0.9)
+        return ""
+    }
+    function blank(Gfx g, Actor a, float red) -> void {
+        graphics.setTexture3D(-1, 1.0, 1.0)
+        graphics.setColor3D(red, red > 0.7 ? 0.2 : 0.6, red > 0.7 ? 0.2 : 0.6, 0.6)
+        graphics.drawModelScaled(g.basic("box"), a.x, a.y, a.z, a.rx, a.ry, a.angle, a.w, a.h, a.shape == "image" ? 1.0 : a.d)
+    }
+    // 그림은 세워 둔 얇은 판이다
+    function board(Gfx g, Actor a, float alpha) -> void {
+        string path = this.fileOf(g, a)
+        if (path == "") { return }
+        if (a.sheetCols * a.sheetRows > 1) { this.world.note("${a.name}: 3D 공간의 그림은 칸으로 나눌 수 없어요. 화면에 고정된 그림만 됩니다") }
+        int handle = g.image(path)
+        if (handle < 0) {
+            this.blank(g, a, 0.6)
+            return
+        }
+        graphics.setColor3D(1.0, 1.0, 1.0, alpha)
+        graphics.setTexture3D(handle, 1.0, 1.0)
+        // 눕혀진 판을 세우고 나서 오브젝트의 회전을 준다: rz는 판의 위쪽(-z)을 돌리는 것과 같다
+        if (a.angle == 0.0) {
+            graphics.drawModelScaled(g.basic("plane"), a.x, a.y, a.z, a.rx + 90.0, a.ry, 0.0, a.w, 1.0, a.h)
+        } else {
+            list<float> turn = this.standing(a)
+            graphics.drawModelScaled(g.basic("plane"), a.x, a.y, a.z, turn[0], turn[1], turn[2], a.w, 1.0, a.h)
+        }
+        graphics.setTexture3D(-1, 1.0, 1.0)
+    }
+    // 눕힌 판을 세운 뒤 오브젝트처럼 돌린 것과 같은 회전값
+    function standing(Actor a) -> list<float> {
+        list<float> b = solid.axesOf(a.rx, a.ry, a.angle)
+        // 판의 x축 = b의 x, 판의 y축(앞면) = b의 z, 판의 z축 = b의 -y
+        float up = b[4]
+        float rx = world.atanDeg(up, sqrt(maxFloat(1.0 - up * up, 0.0)))
+        if (fabs(up) > 0.99999) { return [rx, world.atanDeg(0.0 - b[2], b[0]), 0.0] }
+        return [rx, world.atanDeg(0.0 - b[3], 0.0 - b[5]), world.atanDeg(b[1], b[7])]
+    }
+    function model(Gfx g, Actor a, float alpha) -> void {
+        string path = this.fileOf(g, a)
+        if (path == "") { return }
+        int handle = g.model(path)
+        if (handle < 0) {
+            this.world.note("${a.name}: 3D 모델 '${a.image}'을(를) 읽지 못했어요")
+            this.blank(g, a, 0.6)
+            return
+        }
+        // 모델이 차지하는 자리를 오브젝트의 크기에 맞춘다
+        list<float> m = g.modelBox(handle)
+        float sx = a.w / m[3]
+        float sy = a.h / m[4]
+        float sz = a.d / m[5]
+        list<float> b = solid.axesOf(a.rx, a.ry, a.angle)
+        float cx = m[0] * sx
+        float cy = m[1] * sy
+        float cz = m[2] * sz
+        graphics.setTexture3D(-1, 1.0, 1.0)
+        graphics.drawModelScaled(handle, a.x - b[0] * cx - b[3] * cy - b[6] * cz, a.y - b[1] * cx - b[4] * cy - b[7] * cz, a.z - b[2] * cx - b[5] * cy - b[8] * cz, a.rx, a.ry, a.angle, sx, sy, sz)
+    }
+    // 발밑의 둥근 그림자. 어디에 떨어질지 알 수 있다
+    function shadow(Gfx g, Actor a, list<Actor> floors) -> void {
+        Actor on = null
+        float best = 1200.0
+        for s in floors {
+            Solid k = s.solid
+            if (s.id == a.id || fabs(a.x - k.x) > k.ex || fabs(a.z - k.z) > k.ez || k.y - k.ey > a.y) { continue }
+            float d = k.shot(a.x, a.y, a.z, 0.0, -1.0, 0.0)
+            if (d >= 0.0 && d < best) {
+                best = d
+                on = s
+            }
+        }
+        if (on == null) { return }
+        float high = maxFloat(best - a.h / 2.0, 0.0)
+        float size = 1.0 / (1.0 + high * 0.003)
+        bool level = on.solid.plain
+        graphics.setTexture3D(-1, 1.0, 1.0)
+        graphics.setGloss3D(0.0, 8.0)
+        graphics.setColor3D(0.0, 0.0, 0.0, 0.38 * size * a.alpha)
+        graphics.drawModelScaled(g.basic("cylinder"), a.x, a.y - best + 0.6, a.z, level ? 0.0 : on.rx, level ? 0.0 : on.ry, level ? 0.0 : on.angle, a.w * 1.3 * size, 0.4, a.d * 1.3 * size)
+    }
+    function drawGrid(Gfx g) -> void {
+        Eye e = this.eye
+        float gap = this.grid
+        // 멀리서 보면 눈금을 성기게 한다
+        float away = maxFloat(fabs(e.y), 200.0)
+        while (gap * 40.0 < away * 4.0) { gap = gap * 5.0 }
+        float t = away * 0.0016
+        float mx = floor(e.x / gap + 0.5) * gap
+        float mz = floor(e.z / gap + 0.5) * gap
+        graphics.setTexture3D(-1, 1.0, 1.0)
+        graphics.setGloss3D(0.0, 8.0)
+        for i in (-40..40) {
+            float x = mx + float(i) * gap
+            float z = mz + float(i) * gap
+            bool axisX = fabs(x) < 0.5
+            bool axisZ = fabs(z) < 0.5
+            graphics.setColor3D(axisX ? 0.25 : 0.35, axisX ? 0.45 : 0.38, axisX ? 0.95 : 0.42, axisX ? 0.9 : 0.3)
+            graphics.drawModelScaled(g.basic("box"), x, 0.0, mz, 0.0, 0.0, 0.0, t, t * 0.2, gap * 80.0)
+            graphics.setColor3D(axisZ ? 0.95 : 0.35, axisZ ? 0.3 : 0.38, axisZ ? 0.3 : 0.42, axisZ ? 0.9 : 0.3)
+            graphics.drawModelScaled(g.basic("box"), mx, 0.0, z, 0.0, 0.0, 0.0, gap * 80.0, t * 0.2, t)
+        }
+    }
+    function lights() -> void {
+        float a = this.ambient
+        graphics.setAmbientLight(a, a, a)
+        float c = world.cosDeg(this.sunPitch)
+        graphics.setSunLight(world.sinDeg(this.sunYaw) * c, 0.0 - world.sinDeg(this.sunPitch), world.cosDeg(this.sunYaw) * c, this.sun, this.sun, this.sun * 0.96)
+        graphics.clearPointLights()
+        // 한 번에 8개까지. 카메라에 가까운 것부터
+        list<Actor> all = []
+        list<float> fars = []
+        for o in this.world.actors {
+            if (o.glow == null || !o.visible || o.dead || o.fixed) { continue }
+            float d = world.hypot(world.hypot(o.x - this.eye.x, o.y - this.eye.y), o.z - this.eye.z)
+            int at = all.len()
+            while (at > 0 && fars[at - 1] > d) { at -= 1 }
+            all.insert(at, o)
+            fars.insert(at, d)
+        }
+        for i in (0..minInt(all.len(), 8) - 1) {
+            Actor o = all[i]
+            graphics.setPointLight(i, o.x, o.y, o.z, o.glow.r * 1.5, o.glow.g * 1.5, o.glow.b * 1.5, o.glowFar)
+        }
+    }
+    function draw(Gfx g, float x, float y, float w, float h) -> void {
+        World o = this.world
+        this.settle()
+        Eye e = this.eye
+        float s = w / float(o.width)
+        if (!g.openScene(w, h, g.color(o.background))) { return }
+        float shake = o.shake
+        float ex = e.x
+        float ey = e.y
+        if (shake > 0.0) {
+            ex += (o.rand() - 0.5) * shake * 2.0
+            ey += (o.rand() - 0.5) * shake * 2.0
+        }
+        graphics.setCamera3D(ex, ey, e.z, ex + e.ahead[0] * 100.0, ey + e.ahead[1] * 100.0, e.z + e.ahead[2] * 100.0, e.fov)
+        graphics.setCameraRange3D(2.0, 20000.0)
+        this.lights()
+        list<Actor> clear_ = []
+        list<float> fars = []
+        list<Actor> floors = []
+        list<Actor> words = []
+        for a in o.ordered() {
+            if (!a.visible || a.fixed || a.dead) { continue }
+            // 눈으로 볼 때 자기 몸은 보이지 않는다
+            if (this.head != null && a.id == this.head.id) { continue }
+            if (a.isFloor()) {
+                if (a.solid == null || a.measured != o.ticks || this.editing) { this.measure(a) }
+                floors.push(a)
+            }
+            if (a.shape == "text") {
+                words.push(a)
+                continue
+            }
+            if (o.captionOf(a) != "") { words.push(a) }
+            if (a.alpha <= 0.0) { continue }
+            if (a.alpha >= 1.0 && a.shape != "image") {
+                this.paint(g, a, 1.0)
+                continue
+            }
+            // 비치는 것은 먼 것부터 나중에 그린다
+            float far = (a.x - e.x) * e.ahead[0] + (a.y - e.y) * e.ahead[1] + (a.z - e.z) * e.ahead[2]
+            int at = clear_.len()
+            while (at > 0 && fars[at - 1] < far) { at -= 1 }
+            clear_.insert(at, a)
+            fars.insert(at, far)
+        }
+        if (this.editing && this.grid > 0.0) { this.drawGrid(g) }
+        if (this.shadows) {
+            for a in o.actors {
+                if (a.visible && !a.fixed && !a.dead && (a.isBlocked() || a.ctrl != "") && a.shape != "text") { this.shadow(g, a, floors) }
+            }
+        }
+        for a in clear_ { this.paint(g, a, a.alpha) }
+        graphics.setTexture3D(-1, 1.0, 1.0)
+        graphics.setGloss3D(0.0, 8.0)
+        for p in o.sparks {
+            graphics.setColor3D(p.color.r, p.color.g, p.color.b, p.life)
+            graphics.drawModel(g.basic("box"), p.x, p.y, p.z, p.life * 300.0, p.life * 200.0, 0.0, maxFloat(p.size * p.life, 0.01))
+        }
+        g.closeScene(x, y, w, h)
+        for a in words { this.words(g, a, x + w / 2.0, y + h / 2.0, s) }
+        if (o.boxes) {
+            for a in o.actors {
+                if (!a.dead && !a.fixed) { this.wire(g, a, x + w / 2.0, y + h / 2.0, s, a.isFloor() ? "#51cf66" : (a.visible ? "#ff6b6b" : "#868e96"), true) }
+            }
+        }
+    }
+    // 공간에 떠 있는 글. 언제나 카메라를 보고, 벽 뒤에 있으면 보이지 않는다
+    function words(Gfx g, Actor a, float cx, float cy, float s) -> void {
+        bool only = a.shape == "text"
+        string text = this.world.captionOf(a)
+        float high = only ? a.h : minFloat(a.h * 0.5, 30.0)
+        float y = only ? a.y : a.y + a.h / 2.0 + high * 0.8
+        if (text == "" || !this.eye.project(a.x, y, a.z)) { return }
+        float sx = this.eye.sx
+        float sy = this.eye.sy
+        float k = this.eye.lens / this.eye.far
+        float size = high * k * s
+        if (only) { a.w = maxFloat(g.textWidth(text, 32.0, true) / 32.0 * high, 4.0) }
+        // 너무 작거나 코앞에 있는 글은 그리지 않는다
+        if (size < 4.0 || size > 400.0 || this.hidden(a, y)) { return }
+        // 글꼴 크기가 계속 바뀌면 글꼴을 끝없이 만들게 되므로 몇 단계로 맞춘다
+        size = size < 24.0 ? floor(size + 0.5) : floor(size / 4.0 + 0.5) * 4.0
+        float tw = g.textWidth(text, size, true)
+        g.textColor(text, cx + sx * s - tw / 2.0, cy - sy * s - size / 2.0, size, true, only ? a.fill : g.color("#ffffff"), a.alpha)
+    }
+    function hidden(Actor a, float y) -> bool {
+        float dx = a.x - this.eye.x
+        float dy = y - this.eye.y
+        float dz = a.z - this.eye.z
+        float n = maxFloat(world.hypot(world.hypot(dx, dy), dz), 0.001)
+        for s in this.world.actors {
+            if (!s.isSolid() || !s.visible || s.dead || s.fixed || s.id == a.id || s.alpha < 1.0) { continue }
+            this.shape(s, this.probe)
+            float d = this.probe.shot(this.eye.x, this.eye.y, this.eye.z, dx / n, dy / n, dz / n)
+            if (d >= 0.0 && d < n - 2.0) { return true }
+        }
+        return false
+    }
+    function bubbleAt(Actor a) -> bool { return this.eye.project(a.x, a.y + a.h / 2.0 + 10.0, a.z) }
+    // 오브젝트를 둘러싼 상자의 모서리. shape면 충돌 모양, 아니면 보이는 모양
+    function wire(Gfx g, Actor a, float cx, float cy, float s, string hex, bool body) -> void {
+        if (body) { this.shape(a, this.probe) } else { this.probe.set(a.x, a.y, a.z, a.w, a.h, a.shape == "text" || a.shape == "image" ? 1.0 : a.d, a.rx, a.ry, a.angle) }
+        list<float> b = this.probe.box
+        list<float> xs = []
+        list<float> ys = []
+        list<bool> seen = []
+        for i in (0..7) {
+            float u = a.w / 2.0 * (i % 2 == 0 ? -1.0 : 1.0)
+            float v = a.h / 2.0 * (i / 2 % 2 == 0 ? -1.0 : 1.0)
+            float n = this.probe.d / 2.0 * (i / 4 == 0 ? -1.0 : 1.0)
+            seen.push(this.eye.project(a.x + b[0] * u + b[3] * v + b[6] * n, a.y + b[1] * u + b[4] * v + b[7] * n, a.z + b[2] * u + b[5] * v + b[8] * n))
+            xs.push(cx + this.eye.sx * s)
+            ys.push(cy - this.eye.sy * s)
+        }
+        for i in (0..7) {
+            for bit in [1, 2, 4] {
+                if (i / bit % 2 == 0 && seen[i] && seen[i + bit]) { g.line(xs[i], ys[i], xs[i + bit], ys[i + bit], 1.5, hex, 1.0) }
+            }
+        }
+    }
+}

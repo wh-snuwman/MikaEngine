@@ -1,7 +1,7 @@
 # 프로젝트 개요 (분석일: 2026-12-23)
 
 ## 한 줄 요약
-블록과 Mika 코드를 함께 편집하고 바로 실행하는 Windows용 2D 게임 엔진. 편집기와 게임 모두 Mika로 만든다.
+블록과 Mika 코드를 함께 편집하고 바로 실행하는 Windows용 2D, 3D 게임 엔진. 편집기와 게임 모두 Mika로 만든다.
 
 ## 구성요소
 | 구성요소 | 경로 | 역할 | 기술 | 실행·빌드 |
@@ -29,6 +29,8 @@
 - 단추, 글 칸, 스크롤: `src/editor/ui.mika`. 단축키: `keymap.mika`, `settings.mika`
 - 블록 명세: `src/core/blocks.mika`. 변환: `code.mika`, `expr.mika`. 저장: `store.mika`
 - 즉시 실행: `src/core/runtime.mika`. 물리와 배우: `src/core/world.mika`
+- 3D: 프로젝트를 만들 때 정하고 `project.mika`의 `Settings3D`가 표시한다(`Project.space`). `World.space`가 2D에서는 아무 일도 안 하는 `Space`, 3D에서는 `src/core/space.mika`의 `Space3D`(물리, 카메라, 그리기)다. 상자 충돌과 투영 계산은 `solid.mika`, 무대 편집은 `src/editor/stage3d.mika`. 블록은 `Spec.only`(2 또는 3)로 목록에 나올 프로젝트를 정한다
+- 3D에서도 `fixed` 오브젝트는 2D처럼 화면에 그리고 `stageview.mika`가 편집한다
 
 ## 연결
 블록 <-> `code.mika` <-> 오브젝트별 `.mika` 파일 -> 즉시 실행(`runtime`) 또는 컴파일(`MikaEngine`) -> 같은 `world.mika`
@@ -41,5 +43,6 @@
 
 ## 한계와 위험
 - 소리 파일(wav, mp3)은 `src/mikasound.mika`로 만든 `mikasound.exe`가 튼다. 게임이 처음 소리 파일을 쓸 때 켜고 내부 포트로 시킨다. AI가 만드는 소리는 `tools/cli/Synth.cs`가 설계도를 wav로 바꾼다.
+- 3D의 한계: 몸(중력, 충돌)은 언제나 기울지 않은 상자로 부딪친다. 모델의 애니메이션과 그림자 지도는 없고 발밑의 둥근 그림자만 있다. 세워 둔 그림은 칸으로 나눌 수 없다.
 - 간격과 크기는 아직 화면 파일마다 숫자로 적혀 있다.
 - 화면 파일은 그리면서 입력도 처리하므로, 배치를 바꾸면 누르는 자리도 함께 옮겨야 한다.

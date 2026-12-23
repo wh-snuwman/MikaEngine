@@ -74,7 +74,8 @@ function folders(string base) -> list<string> {
 }
 
 function isImage(string low) -> bool { return low.endsWith(".png") || low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".bmp") }
-function isSource(string low) -> bool { return isImage(low) || low.endsWith(".wav") || low.endsWith(".mp3") }
+function isModel(string low) -> bool { return low.endsWith(".glb") || low.endsWith(".gltf") || low.endsWith(".obj") }
+function isSource(string low) -> bool { return isImage(low) || isModel(low) || low.endsWith(".wav") || low.endsWith(".mp3") }
 // 확장자를 뺀 이름
 function stem(string name) -> string {
     list<string> parts = name.split(".")

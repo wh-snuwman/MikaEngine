@@ -35,6 +35,11 @@ class Obj {
         float this.w = 60.0
         float this.h = 60.0
         float this.angle = 0.0
+        // 3D 프로젝트에서만 쓴다. angle은 z축 회전이다
+        float this.z = 0.0
+        float this.d = 60.0
+        float this.rx = 0.0
+        float this.ry = 0.0
         float this.alpha = 100.0
         bool this.visible = true
         bool this.fixed = false         // 카메라를 따라 움직이지 않음 (점수판)
@@ -100,6 +105,7 @@ class Project {
         string this.name = name
         int this.width = 960
         int this.height = 540
+        bool this.space = false         // 3D 프로젝트. 만들 때 정하고 바꾸지 않는다
         list<string> this.varNames = []
         dict<string:string> this.vars = {}      // 이름 -> 처음 값(식)
         list<Scene> this.scenes = []
@@ -215,6 +221,10 @@ function objFrom(any v) -> Obj {
     o.w = maxFloat(v["w"] else 60.0, 2.0)
     o.h = maxFloat(v["h"] else 60.0, 2.0)
     o.angle = v["angle"] else 0.0
+    o.z = v["z"] else 0.0
+    o.d = maxFloat(v["d"] else 60.0, 1.0)
+    o.rx = v["rx"] else 0.0
+    o.ry = v["ry"] else 0.0
     o.alpha = v["alpha"] else 100.0
     o.visible = v["visible"] else true
     o.fixed = v["fixed"] else false
@@ -268,6 +278,7 @@ function projectFrom(any v) -> Project {
     Project p = Project(toText(v["name"]))
     p.width = minInt(maxInt(v["width"] else 960, 160), 4096)
     p.height = minInt(maxInt(v["height"] else 540, 120), 4096)
+    p.space = v["space"] else false
     any vars = v["variables"]
     if (isDict(vars)) {
         for key in vars {
@@ -338,6 +349,10 @@ function objTo(Obj o, bool withSource) -> any {
     d["w"] = numValue(o.w)
     d["h"] = numValue(o.h)
     if (o.angle != 0.0) { d["angle"] = numValue(o.angle) }
+    if (o.z != 0.0) { d["z"] = numValue(o.z) }
+    if (o.d != 60.0) { d["d"] = numValue(o.d) }
+    if (o.rx != 0.0) { d["rx"] = numValue(o.rx) }
+    if (o.ry != 0.0) { d["ry"] = numValue(o.ry) }
     if (o.alpha != 100.0) { d["alpha"] = numValue(o.alpha) }
     if (!o.visible) { d["visible"] = false }
     if (o.fixed) { d["fixed"] = true }
@@ -394,6 +409,7 @@ function projectTo(Project p) -> any {
         scenes.push(sceneTo(s))
     }
     dict<string:any> d = {"name": p.name, "width": p.width, "height": p.height}
+    if (p.space) { d["space"] = true }
     d["variables"] = vars
     d["scenes"] = scenes
     any out = d
@@ -594,7 +610,7 @@ function remapUser(Expr e, string old, string name, list<int> order, list<Expr> 
     return hit
 }
 function remapCalls(list<Block> bs, Catalog cat, string old, string name, list<int> order, list<Expr> fill) -> void {
-    Names names = Names()
+    Names names = expr.namesOf(cat.space)
     list<string> none = []
     eachArg(bs, cat, function(string kind, string v) -> string {
         if (!("this." + old in v)) { return v }
@@ -670,7 +686,7 @@ function renameText(string kind, string v, string from_, string to, bool variabl
 }
 // 오브젝트 이름을 바꿀 때 블록 칸에 있는 이름도 바꾼다
 function renameIn(list<Block> bs, Catalog cat, string from_, string to) -> void {
-    Names names = Names()
+    Names names = expr.namesOf(cat.space)
     eachArg(bs, cat, function(string kind, string v) -> string {
         if (kind in ["near", "self", "target"]) { return v == from_ ? to : v }
         if (kind in ["mika", "sig", "code"]) { return expr.renameRaw(v, from_, to, false) }
@@ -679,7 +695,7 @@ function renameIn(list<Block> bs, Catalog cat, string from_, string to) -> void 
     })
 }
 function renameVarIn(Obj o, Catalog cat, string from_, string to) -> void {
-    Names names = Names()
+    Names names = expr.namesOf(cat.space)
     eachArg(o.scripts, cat, function(string kind, string v) -> string {
         if (kind == "var") { return v == from_ ? to : v }
         if (kind in ["mika", "sig", "code"]) { return expr.renameRaw(v, from_, to, true) }
@@ -690,7 +706,7 @@ function renameVarIn(Obj o, Catalog cat, string from_, string to) -> void {
 }
 // 블록 목록 안에서만 쓰는 이름(함수 매개변수)을 바꾼다
 function renameLocal(list<Block> bs, Catalog cat, string from_, string to) -> void {
-    Names names = Names()
+    Names names = expr.namesOf(cat.space)
     eachArg(bs, cat, function(string kind, string v) -> string {
         if (kind == "var") { return v == from_ ? to : v }
         if (kind in ["mika", "sig", "code"] || "mika(" in v) { return expr.renameWord(v, from_, to) }
@@ -789,7 +805,7 @@ function freeVar(Project p, Names names, string base) -> string {
 }
 // 예전 프로젝트를 새 규칙(영문 변수, 새 식 이름)에 맞춘다
 function modernize(Project p, Catalog cat) -> void {
-    Names names = Names()
+    Names names = expr.namesOf(p.space)
     for n in p.varNames[0:] {
         if (!expr.isIdent(n) || names.reserved(n)) { renameVar(p, cat, n, freeVar(p, names, n)) }
     }
@@ -817,6 +833,7 @@ function typeOfInit(string value, Names names) -> string {
 function varTypes(Project p, Names names) -> dict<string:string> {
     dict<string:string> out = {}
     for n in p.varNames { out[n] = typeOfInit(p.vars[n], names) }
+    if (p.space) { out["#3d"] = "num" }     // 읽는 쪽(code.Parser)에 3D 프로젝트임을 알린다
     return out
 }
 function fieldTypes(Obj o, Names names) -> dict<string:string> {
@@ -886,7 +903,7 @@ class Checker {
     function init(Project p, Catalog cat) {
         Project this.p = p
         Catalog this.cat = cat
-        Names this.names = Names()
+        Names this.names = expr.namesOf(p.space)
         list<string> this.problems = []
         list<string> this.loads = []   // 로드하는 소스
         bool this.loadsAll = false
@@ -1028,13 +1045,13 @@ class Checker {
         } else if (kind == "music") {
             if (v == "") { this.bad("배경음악을 골라 주세요. 소스에 넣은 소리(wav, mp3)만 됩니다") } else { this.checkLoaded(v) }
         } else if (kind == "shape") {
-            if (!(v in gfx.shapeNames())) { this.bad("모르는 모양이에요: ${v}") }
+            if (!(v in gfx.shapeNames()) && !(this.p.space && v in gfx.solidNames())) { this.bad("모르는 모양이에요: ${v}") }
         } else if (kind == "physics") {
             if (!(v in blocks.physicsNames())) { this.bad("모르는 물리예요: ${v}") }
         } else if (kind == "prop") {
-            if (!(v in blocks.propNames())) { this.bad("모르는 속성이에요: ${v}") }
+            if (!(v in blocks.propNames(this.p.space))) { this.bad("모르는 속성이에요: ${v}") }
         } else if (kind == "tweenprop") {
-            if (!(v in blocks.tweenProps())) { this.bad("모르는 속성이에요: ${v}") }
+            if (!(v in blocks.tweenProps(this.p.space))) { this.bad("모르는 속성이에요: ${v}") }
         } else if (kind == "ease") {
             if (!(v in blocks.easeNames())) { this.bad("모르는 움직임이에요: ${v}") }
         } else if (kind == "mulop") {
@@ -1052,6 +1069,8 @@ class Checker {
             if (v == "") { this.bad("소스를 골라 주세요") }
         } else if (kind == "image") {
             this.checkLoaded(v)
+        } else if (kind == "model") {
+            if (v == "") { this.bad("3D 모델을 골라 주세요. 소스에 넣은 모델(glb, gltf, obj)만 됩니다") } else { this.checkLoaded(v) }
         } else if (kind == "scene") {
             if (this.p.scene(v) == null) { this.bad("장면 '${v}'이(가) 없어요") }
         }
@@ -1233,10 +1252,10 @@ class Checker {
                 if (o.name == "") { this.bad("이름이 비어 있어요") }
                 if (o.name in seen) { this.bad("같은 이름이 두 번 있어요") }
                 seen.push(o.name)
-                if (o.shape != "text" && o.shape != "image" && !(o.shape in gfx.shapeNames())) {
+                if (o.shape != "text" && o.shape != "image" && !(o.shape in gfx.shapeNames()) && !(this.p.space && (o.shape == "model" || o.shape in gfx.solidNames()))) {
                     this.bad("모르는 모양이에요: ${o.shape}")
                 }
-                if (o.shape == "image") { this.checkLoaded(o.image) }
+                if (o.shape == "image" || o.shape == "model") { this.checkLoaded(o.image) }
                 if (!(o.physics in blocks.physicsNames())) { this.bad("모르는 물리예요: ${o.physics}") }
                 if (!gfx.validColor(o.color)) { this.bad("색은 #rrggbb 형식이에요: ${o.color}") }
                 for n in o.fieldNames { this.checkInit(n, o.fields[n]) }

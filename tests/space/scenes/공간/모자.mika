@@ -1,0 +1,18 @@
+import MikaEngine
+from project import Vars
+
+class Moja : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("모자", "cylinder")
+        Vars this.vars = vars
+        this.place(0, 0, 30, 10)
+        this.setColor("#4dabf7")
+        this.d = 30
+    }
+
+    function scripts() -> void {
+        this.onUpdate(function() -> void {
+            this.attachXYZ("주인공", 0, 35, 5)
+        })
+    }
+}

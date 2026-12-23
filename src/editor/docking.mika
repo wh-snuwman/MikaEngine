@@ -387,7 +387,7 @@ function strip(Session app, Node n) -> float {
         at += tw
     }
     float left = r.x + r.w - at
-    if (front == "장면" && left > 76.0) { app.g.textCenter(app.running() ? "100%" : "${int(app.zoneOf("무대") * 100.0)}%", r.x + r.w - 76.0, r.y, 66.0, 32.0, 12.0, false, app.t.dim) }
+    if (front == "장면" && left > 76.0) { app.g.textCenter(app.running() ? "100%" : (app.p.space ? "3D" : "${int(app.zoneOf("무대") * 100.0)}%"), r.x + r.w - 76.0, r.y, 66.0, 32.0, 12.0, false, app.t.dim) }
     if (layout.isLow(front)) { dockview.tools(app, front, r.x + r.w, r.y, left) }
     return 32.0
 }

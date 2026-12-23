@@ -6,7 +6,9 @@ from core.world import World
 
 function stateOf(World w, int i) -> string {
     string s = "${i} ${w.sceneName} ${w.ended} ${w.background} ${world.numText(w.camX)} ${world.numText(w.zoom)}"
+    if (w.space.on) { s += " ${world.numText(w.space.eye.x)} ${world.numText(w.space.eye.y)} ${world.numText(w.space.eye.z)} ${world.numText(w.space.eye.yaw)}" }
     for a in w.actors {
+        if (w.space.on) { s += "|z ${world.numText(a.z)} ${world.numText(a.d)} ${world.numText(a.rx)} ${world.numText(a.ry)} ${world.numText(a.vz)} ${a.onGround}" }
         s += "|${a.id} ${a.name} ${world.numText(a.x)} ${world.numText(a.y)} ${world.numText(a.w)} ${world.numText(a.angle)} ${world.numText(a.vx)} ${world.numText(a.alpha)} ${a.visible} ${a.shape} ${w.captionOf(a)} ${a.bubble}"
     }
     return s
@@ -107,7 +109,8 @@ class Watch {
         dict<string:int> named = {}     // 복제본이 수백 개여도 이름마다 몇 개만 적는다
         for a in w.actors {
             string text = w.captionOf(a)
-            string line = "${a.name} (${world.numText(a.x)}, ${world.numText(a.y)}) ${world.numText(a.w)}x${world.numText(a.h)}${a.visible ? "" : " 안 보임"}${text == "" ? "" : " \"${brief(text)}\""}"
+            bool deep = w.space.on && !a.fixed
+            string line = "${a.name} (${world.numText(a.x)}, ${world.numText(a.y)}${deep ? ", " + world.numText(a.z) : ""}) ${world.numText(a.w)}x${world.numText(a.h)}${deep ? "x${world.numText(a.d)} 방향 ${world.numText(a.ry)}" : ""}${a.visible ? "" : " 안 보임"}${text == "" ? "" : " \"${brief(text)}\""}"
             now[a.id] = line
             if (a.id in this.last && this.last[a.id] == line) {
                 same += 1

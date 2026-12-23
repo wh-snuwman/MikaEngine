@@ -70,7 +70,7 @@ class Star : MikaEngine.GameObject {
 - this.wait(float): 초 단위로 기다린다
 - this.tick(): 다음 프레임까지 쉰다
 - this.clone(이름): 지금 상태를 물려받은 복제본을 만든다. self는 자기 자신
-- this.spawn(이름, float, float): 처음 상태의 오브젝트를 그 자리에 새로 만든다. 총알, 적에 쓴다
+- this.spawn(이름, float, float): 2D. 처음 상태의 오브젝트를 그 자리에 새로 만든다. 총알, 적에 쓴다
 - this.launch(이름, float, float): 이 자리에서 만들어 그 방향으로 날린다. 총알, 화살
 - this.placeMap(string, string, 이름, float): 글로 그린 지도에서 그 글자가 있는 칸마다 오브젝트를 만든다. 이 오브젝트가 왼쪽 위 칸이다
 - this.expireAfter(float): 기다리지 않는다. 총알, 이펙트의 수명
@@ -86,28 +86,28 @@ class Star : MikaEngine.GameObject {
 - this.moveX(float): 오른쪽이 +. body와 mover는 벽에 막힌다
 - this.moveY(float): 위쪽이 +. body와 mover는 벽에 막힌다
 - this.move(float): dir 방향으로 움직인다. 0 오른쪽, 90 위
-- this.goTo(float, float): 가운데가 (0, 0)
+- this.goTo(float, float): 2D. 가운데가 (0, 0)
 - this.goToObject(이름): 오브젝트나 마우스 위치로
 - this.moveMouse(float, float): 진짜 마우스 포인터를 옮긴다. 게임 화면 밖으로는 나가지 않는다
-- this.glide(float, float, float): 도착할 때까지 이 스크립트가 기다린다
+- this.glide(float, float, float): 2D. 도착할 때까지 이 스크립트가 기다린다
 - this.tween(string, float, float, string): 기다리지 않고 부드럽게 바꾼다. x y w h angle alpha scale / linear in out inout back
 - this.lookAt(이름): 이동 방향 dir을 그쪽으로 돌린다
 - this.follow(이름, float): 한 번에 그만큼 다가간다. 반복 안에서 쓴다
 - this.turnToward(이름, float): 이동 방향을 조금씩 돌린다. 반복 안에서 쓴다. 유도탄
 - this.chasePath(이름, float): solid 벽을 돌아가는 길을 찾는다. 반복 안에서 쓴다
-- this.attachTo(이름, float, float): 계속 따라다닌다. 그쪽이 왼쪽을 보면 반대편으로 간다. 무기, 체력바
+- this.attachTo(이름, float, float): 2D. 계속 따라다닌다. 그쪽이 왼쪽을 보면 반대편으로 간다. 무기, 체력바
 - this.detach(): 붙어 있던 것을 푼다
 - this.bounceOff(이름): 이동 방향과 속도를 반사한다. 반복 안에서 쓴다
 - this.useArrowKeys(float): 한 번 실행하면 계속 적용된다. 0이면 해제
-- this.wrapScreen(): 한 번 실행하면 계속 적용된다
-- this.keepInside(): 한 번 실행하면 계속 적용된다
+- this.wrapScreen(): 2D. 한 번 실행하면 계속 적용된다
+- this.keepInside(): 2D. 한 번 실행하면 계속 적용된다
 - this.usePlatformer(float, float): 한 번 실행하면 계속 적용된다. physics가 body여야 한다. 점프 15는 약 140 높이
 - this.tuneJump(float, float, float): 발판을 벗어난 뒤와 착지 전에 누른 점프를 받아 준다. 점프 키를 일찍 떼면 그만큼만 오른다
 - this.setAirJumps(float): 1이면 이단 점프
 - this.setWallJump(float, float): 벽에 붙어 천천히 미끄러지고 점프하면 반대로 튄다
 - this.passThrough(이름): 그 이름이나 #태그의 벽에는 막히지 않는다
-- this.setVelocity(float, float): 프레임마다 움직이는 양
-- this.addVelocity(float, float): 밀기, 넉백
+- this.setVelocity(float, float): 2D. 프레임마다 움직이는 양
+- this.addVelocity(float, float): 2D. 밀기, 넉백
 - this.setPhysics(string): none, body(중력), mover(벽에 막힘), solid(벽), oneway(아래에서 통과하는 발판), box(밀 수 있고 쌓이는 상자)
 - this.setGravity(float): 1이 보통, 0이면 뜬다
 - this.setBounciness(float): 0 안 튀김, 1 그대로 튀김
@@ -123,7 +123,7 @@ class Star : MikaEngine.GameObject {
 - this.playFrames(float, float, float, bool): 같은 것을 다시 실행해도 처음으로 돌아가지 않는다
 - this.setFrame(float): 애니메이션을 멈추고 그 칸을 보인다
 - this.setLayer(float): 클수록 앞에 보인다. 보통 0
-- this.setSize(float, float): 기준 크기를 바꾼다
+- this.setSize(float, float): 2D. 기준 크기를 바꾼다
 - this.setScale(float): 기준 크기가 100
 - this.addScale(float): 더하거나 뺀다
 - this.setAlpha(float): 0 투명, 100 불투명
@@ -138,11 +138,11 @@ class Star : MikaEngine.GameObject {
 - this.setMusicVolume(float): 0~100
 - this.playNote(float, float): 60은 가운데 도, 1마다 반음
 - this.cameraFollow(이름): self는 자기 자신
-- this.cameraGoTo(float, float): 따라가기를 끄고 옮긴다
+- this.cameraGoTo(float, float): 2D. 따라가기를 끄고 옮긴다
 - this.cameraZoom(float): 100이 보통
 - this.cameraShake(float): 맞았을 때 4~12
 - this.cameraSmooth(float): 100이면 바로 붙는다. 보통 12
-- this.cameraBounds(float, float, float, float): 이 밖은 보이지 않는다
+- this.cameraBounds(float, float, float, float): 2D. 이 밖은 보이지 않는다
 - this.cameraOffset(float, float): 따라가는 대상에서 이만큼 옮긴 곳을 본다
 - this.screenFade(string, float, float): 0이면 걷힌다. 장면이 바뀌어도 이어진다
 - this.screenFlash(string, float): 맞았을 때, 폭발
@@ -153,6 +153,28 @@ class Star : MikaEngine.GameObject {
 - this.saveText(string, string): 식에서 loadText(이름, 기본값)으로 읽는다
 - this.saveData(string, float): 게임을 꺼도 남는다. 식에서 loadData(이름, 기본값)으로 읽는다
 - this.log(string): 편집기 콘솔에 남긴다
+- this.goToXYZ(float, float, float): 3D. y가 높이이고 z는 보는 사람 쪽이 +
+- this.glideXYZ(float, float, float, float): 3D. 도착할 때까지 이 스크립트가 기다린다
+- this.moveZ(float): 3D. 보는 사람 쪽(뒤)이 +, 앞은 -
+- this.attachXYZ(이름, float, float, float): 3D. 그 오브젝트가 도는 대로 함께 돈다. 무기, 모자
+- this.spawnXYZ(이름, float, float, float): 3D. 처음 상태의 오브젝트를 그 자리에 새로 만든다
+- this.launchUp(이름, float, float, float): 3D. 각도는 바닥에서 본 방향(dir), 위아래는 +면 위쪽
+- this.setVelocityXYZ(float, float, float): 3D. 프레임마다 움직이는 양
+- this.addVelocityXYZ(float, float, float): 3D. 밀기, 넉백
+- this.setSizeXYZ(float, float, float): 3D. 너비, 높이, 깊이
+- this.setModel(string): 3D. 소스에 넣은 glb, gltf, obj 파일로 보인다. 먼저 로드해야 보인다
+- this.setGlow(string, float): 3D. 이 오브젝트가 둘레를 비춘다. 범위 0이면 끈다. 한 화면에 8개까지
+- this.setGloss(float): 3D. 0 무광, 100 매끈한 표면
+- this.cameraGoToXYZ(float, float, float): 3D. 따라가기를 끄고 그곳을 가운데에 둔다
+- this.cameraAngle(float, float): 3D. 좌우 0은 앞(-z)을 보고 +면 왼쪽으로 돈다. 위아래는 90이면 바로 위에서 내려다본다. 처음은 0, 20
+- this.cameraTurn(float, float): 3D. 지금 각도에 더한다. 반복 안에서 쓴다
+- this.cameraDistance(float): 3D. 보는 곳에서 물러난 거리
+- this.cameraFirstPerson(이름, float): 3D. 1인칭. 카메라가 보는 쪽으로 그 오브젝트가 돈다
+- this.cameraMouse(float): 3D. 한 번 실행하면 계속 적용된다. 0이면 해제
+- this.cameraLens(float): 3D. 클수록 넓게 보인다. 보통 50
+- this.setSun(float, float, float): 3D. 방향은 해가 있는 쪽. 높이 90이면 바로 위
+- this.setAmbient(float): 3D. 햇빛이 닿지 않는 곳의 밝기. 밤은 10쯤
+- this.showShadows(bool): 3D. 움직이는 오브젝트 아래의 둥근 그림자
 
 속성(읽고 쓰기): this.x y w h angle dir vx vy. 읽기만: this.onGround, this.visible, this.scale(), this.mouseX(), this.mouseY(), this.mouseDown(), this.time(), this.stateName(), this.stateTime(), this.animFrame(), this.received()(sendValue로 받은 값), this.rightDown(), this.onScreen(), this.onWall()
 값을 주는 함수(모두 앞에 this.를 붙입니다. this.max(a, b)처럼): touching(이름) key("left") pressed("space") distance(이름) angleTo(이름) count(이름) ray(각도, 길이) other(이름).x random(a, b) loadData("best", 0) abs round floor ceil sqrt pow sign min max clamp(v, a, b) lerp(a, b, t) sin(도) cos(도) text(숫자) number(글자) pad(숫자, 자릿수) sees(이름) rayHit(각도, 길이) cooldown("이름", 초) chance(퍼센트) approach(값, 목표, 양) angleDiff(a, b) loadText("이름", "기본")
@@ -168,6 +190,19 @@ class Star : MikaEngine.GameObject {
 - 계속 나오는 것(총알, 적)은 원본을 this.visible = false로 두고 this.spawn("총알", x, y)로 만듭니다. 만들어진 것의 행동은 onClone에 쓰고, 화면을 벗어나면 this.destroy()를 부릅니다.
 - 벽과 발판은 this.angle로 기울이면 비탈이 되고, 약 50도까지 걸어 올라갑니다. 움직이는 발판은 glide나 vx, vy로 움직이면 위에 있는 것을 태우고 갑니다.
 - 이기는 조건과 지는 조건을 두고 this.endGame("글")로 끝냅니다. 화면 위 글자는 y 230 근처, 바닥은 y -240 근처가 좋습니다.
+
+# 3D 프로젝트
+project.mika의 settings()가 MikaEngine.Settings3D("이름", 너비, 높이)를 주면 3D 프로젝트입니다. 만들 때 정해지므로 바꾸지 않습니다. MikaEngine.Settings면 2D이고 아래는 쓰지 않습니다.
+- 좌표: x 오른쪽, y 위, z 보는 사람 쪽(뒤). 앞은 -z입니다. 크기와 빠르기의 단위는 2D와 같습니다(사람 40x60x40, 걷기 5, 점프 15는 약 140 높이).
+- 모양: box, sphere, cylinder(서 있는 원기둥), text(공간에 떠서 카메라를 보는 글), image(세워 둔 그림 판), model(this.image = "소스 이름". glb gltf obj. 먼저 loadSource로 로드합니다). 모델은 w h d에 꼭 맞게 늘어나고 앞면이 +z입니다.
+- init에서: this.place(x, y, 너비, 높이) 다음에 this.z, this.d(깊이, 처음 60), this.rx, this.ry(몸의 방향), this.angle(z축 회전)을 씁니다. 바닥은 d도 크게 합니다. 예) this.place(0, -20, 800, 40)과 this.d = 800이면 윗면이 y 0입니다.
+- this.fixed = true인 오브젝트는 2D처럼 화면에 그립니다. 점수판과 안내 글은 모두 이렇게 만들고, 이때만 rect나 star 같은 2D 모양을 씁니다.
+- 속성(읽고 쓰기): 2D의 것과 this.z d rx ry vz. 읽기만: this.mouseZ(), this.cameraYaw(), this.cameraPitch(). mouseX와 mouseZ는 마우스가 가리키는, 이 오브젝트 높이의 바닥 자리입니다.
+- dir은 바닥에서 본 방향입니다. 0은 +x, 90은 앞(-z)이고 언제나 ry = dir + 90입니다. move, launchUp, follow, turnToward가 이 방향을 씁니다.
+- 조작: usePlatformer(속도, 점프)와 useArrowKeys(속도)는 카메라가 보는 쪽을 앞으로 삼아 바닥을 걷고 몸도 그쪽으로 돕니다. 점프는 스페이스입니다.
+- 카메라: 처음에는 (0, 0, 0)을 앞쪽 위 20도에서 봅니다. 주인공의 onStart에서 this.cameraFollow("self"), this.cameraAngle(0, 25), this.cameraMouse(100)을 부르는 것이 보통입니다. 1인칭은 this.cameraFirstPerson("self", 25)입니다.
+- 벽과 바닥(solid, oneway)은 어느 축으로든 기울일 수 있습니다. 화면 끝이 없으므로 떨어진 것은 y로 확인합니다. 예) this.onWhen(function() -> bool { return this.y < -500 }, ...)
+- "2D."라고 적힌 것은 쓰지 않습니다.
 
 # Mika 언어
 - 숫자는 float(3.5)와 int(3). 섞어 계산하면 float이고, float을 int에 넣을 때는 int(값)으로 바꿉니다. 목록 번호는 int입니다. 나머지는 int끼리 %로 구합니다.

@@ -97,7 +97,7 @@ function run(Runner w, int ticks) -> void {
 t.same("예전 엔진 이름", store.modern("import SNUWFIELD\nclass A : SNUWFIELD.GameObject {"), "import MikaEngine\nclass A : MikaEngine.GameObject {")
 
 // 예제: 문제 없이 검사되고, 저장하고 읽어도 같고, 5초 동안 오류 없이 돈다
-for name in ["samples/점프 게임", "samples/별 받기", "samples/벽돌 깨기", "tests/parity"] {
+for name in ["samples/점프 게임", "samples/별 받기", "samples/벽돌 깨기", "samples/3D 섬 건너기", "tests/parity", "tests/space"] {
     var got = store.loadFolder(name, cat)
     if (got is error) {
         t.ok("${name} ${got.message}", false)

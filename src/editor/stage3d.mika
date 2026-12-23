@@ -1,0 +1,351 @@
+// 3D 프로젝트의 무대 편집: 둘러보는 카메라, 고르기, 옮기고 돌리고 크기를 바꾸는 손잡이.
+// 화면에 고정한 오브젝트는 2D와 같으므로 stageview가 맡는다
+import core.gfx
+import core.solid
+import core.world
+from core.model import Obj
+from core.world import Actor
+from core.solid import Eye
+from editor.ui import UI
+import editor.objects
+from editor.session import Session, Orbit
+
+function eyeOf(Session app) -> Eye { return app.preview.space.eye }
+function screenX(Session app, Eye e) -> float { return app.sx + app.sw / 2.0 + e.sx * app.sw / float(app.p.width) }
+function screenY(Session app, Eye e) -> float { return app.sy + app.sh / 2.0 - e.sy * app.sh / float(app.p.height) }
+// 게임이 시작할 때의 카메라로
+function home(Session app) -> void {
+    Orbit v = app.orbit
+    v.x = 0.0
+    v.y = 0.0
+    v.z = 0.0
+    v.yaw = 0.0
+    v.pitch = 20.0
+    v.away = 0.0
+}
+// 고른 오브젝트를 가운데에
+function focus(Session app) -> void {
+    Obj o = app.obj()
+    if (o == null || o.fixed || o.broken != "") { return }
+    Orbit v = app.orbit
+    v.x = o.x
+    v.y = o.y
+    v.z = o.z
+    v.away = maxFloat(maxFloat(maxFloat(o.w, o.h), o.d) * 3.0, 200.0)
+}
+// 끌어서 돌리고, 휠로 다가가고, 스페이스나 Shift를 누르고 끌어 옮긴다. 미리 보기를 그리기 전에 부른다
+function camera(Session app, float x, float y, float w, float h) -> void {
+    UI u = app.ui
+    Orbit v = app.orbit
+    Eye e = eyeOf(app)
+    app.preview.space.editing = true
+    app.preview.space.grid = app.set.on("grid3") ? 100.0 : 0.0
+    e.fov = 50.0
+    e.high = float(app.p.height)
+    e.aim()
+    if (v.away <= 0.0) { v.away = e.lens }
+    bool over = u.over(x, y, w, h) && app.popup == ""
+    if (!u.rightWas) { v.turning = false }
+    if (over && u.rightPressed) {
+        v.turning = true
+        u.stopEdit()
+    }
+    float dx = u.mx - v.lastX
+    float dy = u.my - v.lastY
+    v.lastX = u.mx
+    v.lastY = u.my
+    float k = v.away / e.lens * float(app.p.height) / maxFloat(app.sh, 1.0)
+    if (v.turning && !u.shift) {
+        v.yaw -= dx * 0.4
+        v.pitch = maxFloat(minFloat(v.pitch + dy * 0.4, 89.0), -89.0)
+    } else if (v.turning || app.panning) {
+        v.x -= (e.right[0] * dx - e.up[0] * dy) * k
+        v.y -= (e.right[1] * dx - e.up[1] * dy) * k
+        v.z -= (e.right[2] * dx - e.up[2] * dy) * k
+    }
+    if (over && u.wheel != 0.0) { zoom(app, u.wheel) }
+    e.yaw = v.yaw
+    e.pitch = v.pitch
+    e.aim()
+    e.back(v.x, v.y, v.z, v.away)
+}
+function zoom(Session app, float by) -> void { app.orbit.away = maxFloat(minFloat(app.orbit.away * pow(0.88, by), 12000.0), 20.0) }
+function percent(Session app) -> int {
+    float lens = eyeOf(app).lens
+    return int(lens / maxFloat(app.orbit.away > 0.0 ? app.orbit.away : lens, 1.0) * 100.0 + 0.5)
+}
+
+// ---- 손잡이 ----
+
+function shown(Session app, Obj o) -> Actor {
+    for a in app.preview.group(o.name) { return a }
+    return null
+}
+function outline(Session app, Obj o, string hex) -> void {
+    Actor a = shown(app, o)
+    if (a != null) { app.preview.space.wire(app.g, a, app.sx + app.sw / 2.0, app.sy + app.sh / 2.0, app.sw / float(app.p.width), hex, false) }
+}
+// 화면에서 늘 같은 크기로 보이는 길이
+function reach(Session app, Obj o) -> float {
+    Eye e = eyeOf(app)
+    if (!e.project(o.x, o.y, o.z)) { return 0.0 }
+    return 84.0 * e.far / e.lens * float(app.p.width) / maxFloat(app.sw, 1.0)
+}
+function hexOf(Session app, int axis) -> string { return axis == 0 ? app.t.axisX : (axis == 1 ? app.t.axisY : app.t.axisZ) }
+function worldAxis(int i) -> list<float> { return [i == 0 ? 1.0 : 0.0, i == 1 ? 1.0 : 0.0, i == 2 ? 1.0 : 0.0] }
+// 돌리는 축. 셋을 rz, rx, ry 차례로 돌리므로 ry는 세상의 y축, rx는 ry만큼 돈 x축, angle은 오브젝트의 앞쪽이다
+function turnAxis(Obj o, int i) -> list<float> {
+    if (i == 1) { return [0.0, 1.0, 0.0] }
+    list<float> b = i == 0 ? solid.axesOf(0.0, o.ry, 0.0) : solid.axesOf(o.rx, o.ry, 0.0)
+    return i == 0 ? b[0:3] : b[6:9]
+}
+function faceAxis(Obj o, int i) -> list<float> {
+    list<float> b = solid.axesOf(o.rx, o.ry, o.angle)
+    return [b[i * 3], b[i * 3 + 1], b[i * 3 + 2]]
+}
+function sizeOf(Obj o, int i) -> float { return i == 0 ? o.w : (i == 1 ? o.h : o.d) }
+// 점과 선분의 거리
+function toLine(float px, float py, float ax, float ay, float bx, float by) -> float {
+    float dx = bx - ax
+    float dy = by - ay
+    float n = dx * dx + dy * dy
+    float t = n < 0.001 ? 0.0 : maxFloat(minFloat(((px - ax) * dx + (py - ay) * dy) / n, 1.0), 0.0)
+    return world.hypot(px - ax - dx * t, py - ay - dy * t)
+}
+// 마우스가 가리키는 선에 가장 가까운, 축 위의 자리
+function along(Session app, list<float> axis, float x, float y, float z) -> float {
+    Eye e = eyeOf(app)
+    list<float> way = e.through((app.ui.mx - app.sx - app.sw / 2.0) * float(app.p.width) / app.sw, (app.sy + app.sh / 2.0 - app.ui.my) * float(app.p.height) / app.sh)
+    float dx = x - e.x
+    float dy = y - e.y
+    float dz = z - e.z
+    float b = axis[0] * way[0] + axis[1] * way[1] + axis[2] * way[2]
+    float c = dx * axis[0] + dy * axis[1] + dz * axis[2]
+    float f = dx * way[0] + dy * way[1] + dz * way[2]
+    float n = 1.0 - b * b
+    if (n < 0.002) { return 0.0 }
+    return (b * f - c) / n
+}
+// 마우스가 가리키는 바닥(높이 y)의 자리. 옆에서 볼 때는 세워진 면에서 찾는다
+function floorAt(Session app, float x, float y, float z) -> list<float> {
+    Eye e = eyeOf(app)
+    list<float> way = e.through((app.ui.mx - app.sx - app.sw / 2.0) * float(app.p.width) / app.sw, (app.sy + app.sh / 2.0 - app.ui.my) * float(app.p.height) / app.sh)
+    if (fabs(e.ahead[1]) > 0.14) {
+        float t = fabs(way[1]) < 0.0001 ? -1.0 : (y - e.y) / way[1]
+        if (t < 0.0 || t > 30000.0) { return [] }
+        return [e.x + way[0] * t, y, e.z + way[2] * t]
+    }
+    bool front = fabs(e.ahead[2]) >= fabs(e.ahead[0])
+    float down = front ? way[2] : way[0]
+    float t = fabs(down) < 0.0001 ? -1.0 : (front ? z - e.z : x - e.x) / down
+    if (t < 0.0) { return [] }
+    return [e.x + way[0] * t, e.y + way[1] * t, e.z + way[2] * t]
+}
+function spin(Obj o, list<float> axis, float far, float turn) -> list<float> {
+    // 축에 직각인 두 방향
+    list<float> a = fabs(axis[1]) < 0.9 ? [axis[2], 0.0, 0.0 - axis[0]] : [1.0, 0.0, 0.0]
+    float dot = a[0] * axis[0] + a[1] * axis[1] + a[2] * axis[2]
+    a = [a[0] - axis[0] * dot, a[1] - axis[1] * dot, a[2] - axis[2] * dot]
+    float n = maxFloat(world.hypot(world.hypot(a[0], a[1]), a[2]), 0.0001)
+    a = [a[0] / n, a[1] / n, a[2] / n]
+    list<float> b = [axis[1] * a[2] - axis[2] * a[1], axis[2] * a[0] - axis[0] * a[2], axis[0] * a[1] - axis[1] * a[0]]
+    float c = world.cosDeg(turn) * far
+    float s = world.sinDeg(turn) * far
+    return [o.x + a[0] * c + b[0] * s, o.y + a[1] * c + b[1] * s, o.z + a[2] * c + b[2] * s]
+}
+// 손잡이를 그리고, 누르면 끌기를 시작한다
+function handles(Session app, Obj o) -> void {
+    UI u = app.ui
+    Eye e = eyeOf(app)
+    Orbit v = app.orbit
+    float far = reach(app, o)
+    if (far <= 0.0 || o.broken != "") { return }
+    float cx = screenX(app, e)
+    float cy = screenY(app, e)
+    u.spot("body", cx - 1.0, cy - 1.0, 2.0, 2.0)
+    if (o.locked) { return }
+    bool ready = u.pressed && app.dragKind == "" && u.over(app.sx, app.sy, app.sw, app.sh)
+    string best = ""
+    float bestD = 8.0
+    if (v.tool == 0) {
+        for i in (0..2) {
+            list<float> a = worldAxis(i)
+            if (!e.project(o.x + a[0] * far, o.y + a[1] * far, o.z + a[2] * far)) { continue }
+            float ex = screenX(app, e)
+            float ey = screenY(app, e)
+            bool on = app.dragKind == "axis${i}"
+            app.g.line(cx, cy, ex, ey, on ? 4.0 : 2.5, hexOf(app, i), 1.0)
+            app.g.rect(ex - 5.0, ey - 5.0, 10.0, 10.0, 5.0, hexOf(app, i))
+            u.spot("axis${i}", ex - 2.0, ey - 2.0, 4.0, 4.0)
+            // 보는 쪽과 나란한 축은 끌 수 없다. 가운데는 바닥으로 옮기기에 남겨 둔다
+            if (world.hypot(ex - cx, ey - cy) < 14.0) { continue }
+            float d = toLine(u.mx, u.my, cx + (ex - cx) * 0.25, cy + (ey - cy) * 0.25, ex, ey)
+            if (d < bestD) {
+                best = "axis${i}"
+                bestD = d
+            }
+        }
+    } else if (v.tool == 1) {
+        for i in (0..2) {
+            if (o.shape == "text") { break }
+            list<float> a = turnAxis(o, i)
+            bool on = app.dragKind == "turn${i}"
+            float lx = 0.0
+            float ly = 0.0
+            bool was = false
+            for step in (0..48) {
+                list<float> p = spin(o, a, far, float(step) * 7.5)
+                bool seen = e.project(p[0], p[1], p[2])
+                // 뒤쪽 반은 흐리게
+                bool back = seen && e.far > (o.x - e.x) * e.ahead[0] + (o.y - e.y) * e.ahead[1] + (o.z - e.z) * e.ahead[2] + far * 0.05
+                float ex = screenX(app, e)
+                float ey = screenY(app, e)
+                if (step == 6) { u.spot("turn${i}", ex - 1.0, ey - 1.0, 2.0, 2.0) }
+                if (seen && was) {
+                    app.g.line(lx, ly, ex, ey, on ? 3.5 : 2.0, hexOf(app, i), back ? 0.25 : 1.0)
+                    float d = toLine(u.mx, u.my, lx, ly, ex, ey) + (back ? 4.0 : 0.0)
+                    if (d < bestD) {
+                        best = "turn${i}"
+                        bestD = d
+                        if (ready) {
+                            float n = maxFloat(world.hypot(ex - lx, ey - ly), 0.01)
+                            // 이 자리에서 고리를 따라 1도 도는 만큼의 화면 거리와 방향
+                            v.wayX = (ex - lx) / n
+                            v.wayY = (ey - ly) / n
+                            v.perDeg = maxFloat(n / 7.5, 0.35)
+                        }
+                    }
+                }
+                lx = ex
+                ly = ey
+                was = seen
+            }
+        }
+    } else {
+        for i in (0..2) {
+            if (o.shape == "text" && i != 1 || o.shape == "image" && i == 2) { continue }
+            list<float> a = o.shape == "text" ? worldAxis(i) : faceAxis(o, i)
+            for sign in [1.0, -1.0] {
+                float n = sizeOf(o, i) / 2.0 * sign
+                if (!e.project(o.x + a[0] * n, o.y + a[1] * n, o.z + a[2] * n)) { continue }
+                float ex = screenX(app, e)
+                float ey = screenY(app, e)
+                string id = "size${i}${sign > 0.0 ? "+" : "-"}"
+                app.g.frame(ex - 5.0, ey - 5.0, 10.0, 10.0, 2.0, hexOf(app, i), app.t.bright, 1.0)
+                u.spot(id, ex - 2.0, ey - 2.0, 4.0, 4.0)
+                float d = world.hypot(u.mx - ex, u.my - ey)
+                if (d < bestD + 2.0) {
+                    best = id
+                    bestD = d
+                }
+            }
+        }
+    }
+    if (ready && best != "") {
+        u.stopEdit()
+        app.dragKind = best
+        grab(app, o)
+    }
+}
+function grab(Session app, Obj o) -> void {
+    Orbit v = app.orbit
+    v.from_ = [o.x, o.y, o.z, o.w, o.h, o.d, o.rx, o.ry, o.angle]
+    v.pressX = app.ui.mx
+    v.pressY = app.ui.my
+    if (app.dragKind.startsWith("axis")) { v.start = along(app, worldAxis(int(app.dragKind[4:]) else 0), o.x, o.y, o.z) }
+    if (app.dragKind.startsWith("size")) { v.start = along(app, o.shape == "text" ? worldAxis(1) : faceAxis(o, int(app.dragKind[4:5]) else 0), o.x, o.y, o.z) }
+    if (app.dragKind == "slide") {
+        list<float> at = floorAt(app, o.x, o.y, o.z)
+        if (at.len() == 0) { app.dragKind = "" } else { v.grip = [at[0] - o.x, at[1] - o.y, at[2] - o.z] }
+    }
+}
+// 무대를 눌렀을 때 고를 것
+function pick(Session app) -> Actor {
+    list<Actor> skipped = []
+    for a in app.preview.actors {
+        Obj o = app.scene().find(a.name)
+        if (a.visible && (o == null || o.locked)) {
+            a.visible = false
+            skipped.push(a)
+        }
+    }
+    float s = app.sw / float(app.p.width)
+    Actor hit = app.preview.space.pickAt((app.ui.mx - app.sx - app.sw / 2.0) / s, (app.sy + app.sh / 2.0 - app.ui.my) / s)
+    for a in skipped { a.visible = true }
+    return hit
+}
+function even(float v, float step) -> float { return floor(v / step + 0.5) * step }
+// 끌고 있는 동안
+function drag(Session app, Obj o) -> void {
+    UI u = app.ui
+    Orbit v = app.orbit
+    string kind = app.dragKind
+    float step = maxFloat(app.set.num("snap"), 1.0)
+    // 살짝 눌렀을 뿐이면 옮기지 않는다
+    if (world.hypot(u.mx - v.pressX, u.my - v.pressY) < 3.0 && o.x == v.from_[0] && o.y == v.from_[1] && o.z == v.from_[2]) { return }
+    if (kind == "slide") {
+        list<float> at = floorAt(app, v.from_[0], v.from_[1], v.from_[2])
+        if (at.len() == 0) { return }
+        list<float> to = []
+        for i in (0..2) {
+            float one = at[i] - v.grip[i]
+            to.push(fabs(one - v.from_[i]) < 0.01 ? v.from_[i] : even(one, step))
+        }
+        objects.shift(app, to[0] - o.x, to[1] - o.y, to[2] - o.z)
+    } else if (kind.startsWith("axis")) {
+        int i = int(kind[4:]) else 0
+        float by = along(app, worldAxis(i), v.from_[0], v.from_[1], v.from_[2]) - v.start
+        float to = even(v.from_[i] + by, step)
+        objects.shift(app, i == 0 ? to - o.x : 0.0, i == 1 ? to - o.y : 0.0, i == 2 ? to - o.z : 0.0)
+    } else if (kind.startsWith("turn")) {
+        int i = int(kind[4:]) else 0
+        float by = ((u.mx - v.pressX) * v.wayX + (u.my - v.pressY) * v.wayY) / v.perDeg
+        float to = even(v.from_[6 + i] + by, u.shift ? 1.0 : 5.0)
+        to -= 360.0 * floor((to + 180.0) / 360.0)
+        if (i == 0) { o.rx = to } else if (i == 1) { o.ry = to } else { o.angle = to }
+        app.changed()
+    } else if (kind.startsWith("size")) {
+        int i = int(kind[4:5]) else 0
+        float sign = kind.endsWith("+") ? 1.0 : -1.0
+        bool text = o.shape == "text"
+        list<float> axis = text ? worldAxis(i) : faceAxis(o, i)
+        float by = (along(app, axis, v.from_[0], v.from_[1], v.from_[2]) - v.start) * sign
+        float was = v.from_[3 + i]
+        float to = maxFloat(even(was + by, step), minFloat(step, 4.0))
+        float k = to / was
+        // Shift는 비율 그대로. 그림과 모델도 찌그러지지 않는 쪽이 보통이지만 그림만 그렇게 한다
+        bool whole = u.shift || o.shape == "image" || text
+        o.w = i == 0 ? to : (whole ? maxFloat(floor(v.from_[3] * k + 0.5), 1.0) : v.from_[3])
+        o.h = i == 1 ? to : (whole ? maxFloat(floor(v.from_[4] * k + 0.5), 1.0) : v.from_[4])
+        o.d = i == 2 ? to : (u.shift ? maxFloat(floor(v.from_[5] * k + 0.5), 1.0) : v.from_[5])
+        // 반대쪽 면은 제자리에 둔다
+        float n = (to - was) / 2.0 * sign
+        o.x = tidy(v.from_[0] + axis[0] * n)
+        o.y = tidy(v.from_[1] + axis[1] * n)
+        o.z = tidy(v.from_[2] + axis[2] * n)
+        app.changed()
+    }
+}
+function tidy(float v) -> float { return floor(v * 100.0 + 0.5) / 100.0 }
+// 무대 왼쪽 위의 단추. 눌렀으면 true
+function tools(Session app, float x, float y) -> bool {
+    UI u = app.ui
+    list<string> names = ["이동", "회전", "크기", "맞추기", "처음"]
+    list<string> helps = ["화살표를 끌어 옮긴다. 오브젝트를 끌면 바닥을 따라 움직인다", "고리를 끌어 돌린다. 5도씩, Shift는 1도씩", "면을 끌어 크기를 바꾼다. Shift는 비율 그대로", "고른 오브젝트를 가운데에 놓고 본다", "게임이 시작할 때의 카메라로 본다. 오른쪽 단추 끌기는 돌리기, 휠은 거리, Space 끌기는 옮기기"]
+    bool hit = false
+    float at = x + 8.0
+    for i in (0..names.len() - 1) {
+        float bw = app.g.textWidth(names[i], 12.0, false) + 20.0
+        if (i == 3) { at += 8.0 }
+        app.g.rectAlpha(at, y + 8.0, bw, 24.0, 4.0, app.t.panel, 0.85)
+        hit = hit || u.over(at, y + 8.0, bw, 24.0)
+        if (u.button(at, y + 8.0, bw, 24.0, names[i], i < 3 && app.orbit.tool == i ? "pick" : "plain")) {
+            if (i < 3) { app.orbit.tool = i }
+            if (i == 3) { focus(app) }
+            if (i == 4) { home(app) }
+        }
+        u.hint(at, y + 8.0, bw, 24.0, helps[i])
+        at += bw + 4.0
+    }
+    return hit
+}

@@ -1,0 +1,14 @@
+import MikaEngine
+from project import Vars
+
+class LastIsland : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("끝 섬", "box")
+        Vars this.vars = vars
+        this.place(820, 30, 300, 80)
+        this.setColor("#69db7c")
+        this.z = -560
+        this.d = 300
+        this.physics = "solid"
+    }
+}

@@ -1,9 +1,11 @@
-// 소스 저장소: 게임이 쓰는 그림과 소리는 모두 <게임>/sources 에 있고 index.txt가 번호와 이름을 적어 둔다.
+// 소스 저장소: 게임이 쓰는 그림과 소리, 3D 모델은 모두 <게임>/sources 에 있고 index.txt가 번호와 이름을 적어 둔다.
 // 게임에서는 먼저 로드한 소스만 보인다. 소스는 번호("3" 또는 "#3"), 이름, 파일 이름으로 가리킨다.
 
 import core.guard
 
 function isSound(string file) -> bool { return file.lower().endsWith(".wav") || file.lower().endsWith(".mp3") }
+// 3D 모델
+function isModel(string file) -> bool { return file.lower().endsWith(".glb") || file.lower().endsWith(".gltf") || file.lower().endsWith(".obj") }
 
 class Source {
     function init(int id, string name, string file) {
@@ -59,12 +61,13 @@ class Shelf {
         for s in this.all { out.push(s.name) }
         return out
     }
-    function sounds() -> list<string> { return this.kind(true) }
-    function pictures() -> list<string> { return this.kind(false) }
-    function kind(bool sound) -> list<string> {
+    function sounds() -> list<string> { return this.kind(true, false) }
+    function pictures() -> list<string> { return this.kind(false, false) }
+    function models() -> list<string> { return this.kind(false, true) }
+    function kind(bool sound, bool model) -> list<string> {
         list<string> out = []
         for s in this.all {
-            if (isSound(s.file) == sound) { out.push(s.name) }
+            if (isSound(s.file) == sound && isModel(s.file) == model) { out.push(s.name) }
         }
         return out
     }

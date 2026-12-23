@@ -1,0 +1,257 @@
+// 3D 충돌 상자와 회전 계산. 오브젝트를 모르는 순수한 계산만 있다.
+// 좌표: +x 오른쪽, +y 위, +z 보는 사람 쪽. 각도는 도이고 회전 순서는 rz, rx, ry (graphics의 drawModel과 같다)
+
+extern function sin(float) -> float
+extern function cos(float) -> float
+extern function atan2(float, float) -> float
+
+// 외부 함수는 한 모듈에서만 선언할 수 있어서 다른 모듈은 이것을 부른다
+function sinOf(float r) -> float { return sin(r) }
+function cosOf(float r) -> float { return cos(r) }
+function atanOf(float y, float x) -> float { return atan2(y, x) }
+
+// 회전한 세 축. [x축, y축, z축] 차례로 아홉 값
+function axesOf(float rx, float ry, float rz) -> list<float> {
+    float k = 0.01745329252
+    float cx = cos(rx * k)
+    float sx = sin(rx * k)
+    float cy = cos(ry * k)
+    float sy = sin(ry * k)
+    float cz = cos(rz * k)
+    float sz = sin(rz * k)
+    return [
+        cy * cz + sy * sx * sz, cx * sz, cy * sx * sz - sy * cz,
+        sy * sx * cz - cy * sz, cx * cz, sy * sz + cy * sx * cz,
+        sy * cx, 0.0 - sx, cy * cx
+    ]
+}
+// 90도의 배수인가
+function square(float deg) -> bool {
+    float r = deg - floor(deg / 90.0) * 90.0
+    return r < 0.05 || r > 89.95
+}
+
+// 기울 수 있는 상자. 몸(기울지 않은 상자)과 겹치는지, 어느 쪽으로 얼마나 빼야 하는지 잰다
+class Solid {
+    function init() {
+        float this.x = 0.0
+        float this.y = 0.0
+        float this.z = 0.0
+        float this.ry = 0.0
+        float this.w = 0.0              // 마지막으로 잰 크기와 회전. 그대로면 다시 계산하지 않는다
+        float this.h = 0.0
+        float this.d = 0.0
+        float this.rx = 0.0
+        float this.rz = 0.0
+        float this.ex = 0.0             // 둘러싼 상자의 반
+        float this.ey = 0.0
+        float this.ez = 0.0
+        bool this.plain = true          // 기울지 않았다
+        list<float> this.box = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+        list<float> this.tests = []     // 나눠 보는 축: x y z 와 그 축에서 내 반지름
+        // 지난 틱의 자리
+        float this.px = 0.0
+        float this.py = 0.0
+        float this.pz = 0.0
+        float this.pry = 0.0
+        bool this.moved = false
+        // exit와 side가 알려 주는 면의 방향
+        float this.nx = 0.0
+        float this.ny = 0.0
+        float this.nz = 0.0
+    }
+    function keep() -> void {
+        this.px = this.x
+        this.py = this.y
+        this.pz = this.z
+        this.pry = this.ry
+    }
+    function set(float x, float y, float z, float w, float h, float d, float rx, float ry, float rz) -> void {
+        this.x = x
+        this.y = y
+        this.z = z
+        w = fabs(w)
+        h = fabs(h)
+        d = fabs(d)
+        if (this.tests.len() > 0 && w == this.w && h == this.h && d == this.d && rx == this.rx && ry == this.ry && rz == this.rz) { return }
+        this.w = w
+        this.h = h
+        this.d = d
+        this.rx = rx
+        this.ry = ry
+        this.rz = rz
+        list<float> b = axesOf(rx, ry, rz)
+        this.box = b
+        float hw = w / 2.0
+        float hh = h / 2.0
+        float hd = d / 2.0
+        this.ex = fabs(b[0]) * hw + fabs(b[3]) * hh + fabs(b[6]) * hd
+        this.ey = fabs(b[1]) * hw + fabs(b[4]) * hh + fabs(b[7]) * hd
+        this.ez = fabs(b[2]) * hw + fabs(b[5]) * hh + fabs(b[8]) * hd
+        this.plain = square(rx) && square(ry) && square(rz)
+        this.tests = []
+        this.test(1.0, 0.0, 0.0)
+        this.test(0.0, 1.0, 0.0)
+        this.test(0.0, 0.0, 1.0)
+        if (this.plain) { return }
+        for i in (0..2) {
+            float ax = b[i * 3]
+            float ay = b[i * 3 + 1]
+            float az = b[i * 3 + 2]
+            this.test(ax, ay, az)
+            // 모서리끼리 만나는 축: 세 축과의 외적
+            this.test(0.0, 0.0 - az, ay)
+            this.test(az, 0.0, 0.0 - ax)
+            this.test(0.0 - ay, ax, 0.0)
+        }
+    }
+    function test(float x, float y, float z) -> void {
+        float n = sqrt(x * x + y * y + z * z)
+        if (n < 0.001) { return }
+        x = x / n
+        y = y / n
+        z = z / n
+        list<float> b = this.box
+        float r = fabs(x * b[0] + y * b[1] + z * b[2]) * this.w / 2.0
+        r += fabs(x * b[3] + y * b[4] + z * b[5]) * this.h / 2.0
+        r += fabs(x * b[6] + y * b[7] + z * b[8]) * this.d / 2.0
+        for v in [x, y, z, r] { this.tests.push(v) }
+    }
+    // 가운데가 (x, y, z)이고 반이 (hx, hy, hz)인 몸과 겹치는가
+    function hits(float x, float y, float z, float hx, float hy, float hz) -> bool {
+        float rx = x - this.x
+        float ry = y - this.y
+        float rz = z - this.z
+        if (fabs(rx) >= this.ex + hx || fabs(ry) >= this.ey + hy || fabs(rz) >= this.ez + hz) { return false }
+        if (this.plain) { return true }
+        list<float> t = this.tests
+        int i = 12      // 앞의 세 축은 위에서 보았다
+        while (i < t.len()) {
+            float far = fabs(t[i]) * hx + fabs(t[i + 1]) * hy + fabs(t[i + 2]) * hz + t[i + 3]
+            if (fabs(rx * t[i] + ry * t[i + 1] + rz * t[i + 2]) >= far) { return false }
+            i += 4
+        }
+        return true
+    }
+    // 겹친 몸을 (ux, uy, uz) 쪽으로 얼마나 옮기면 떨어지는가. 닿는 면의 방향은 nx ny nz
+    function exit(float x, float y, float z, float hx, float hy, float hz, float ux, float uy, float uz) -> float {
+        float best = 1000000000.0
+        list<float> t = this.tests
+        int i = 0
+        while (i < t.len()) {
+            float along = t[i] * ux + t[i + 1] * uy + t[i + 2] * uz
+            if (fabs(along) > 0.00001) {
+                float s = along > 0.0 ? 1.0 : -1.0
+                float far = fabs(t[i]) * hx + fabs(t[i + 1]) * hy + fabs(t[i + 2]) * hz + t[i + 3]
+                float at = (x - this.x) * t[i] + (y - this.y) * t[i + 1] + (z - this.z) * t[i + 2]
+                float need = (far - at * s) / fabs(along)
+                if (need < best) {
+                    best = need
+                    this.nx = t[i] * s
+                    this.ny = t[i + 1] * s
+                    this.nz = t[i + 2] * s
+                }
+            }
+            i += 4
+        }
+        return maxFloat(best, 0.0)
+    }
+    // 옆으로 가장 조금 옮겨서 떨어지는 양. 방향은 nx nz (길이 1)
+    function side(float x, float y, float z, float hx, float hy, float hz) -> float {
+        float best = 1000000000.0
+        list<float> t = this.tests
+        this.ny = 0.0
+        int i = 0
+        while (i < t.len()) {
+            float flat = sqrt(t[i] * t[i] + t[i + 2] * t[i + 2])
+            if (flat > 0.01) {
+                float far = fabs(t[i]) * hx + fabs(t[i + 1]) * hy + fabs(t[i + 2]) * hz + t[i + 3]
+                float at = (x - this.x) * t[i] + (y - this.y) * t[i + 1] + (z - this.z) * t[i + 2]
+                float s = at >= 0.0 ? 1.0 : -1.0
+                float need = (far - at * s) / flat
+                if (need < best) {
+                    best = need
+                    this.nx = t[i] / flat * s
+                    this.nz = t[i + 2] / flat * s
+                }
+            }
+            i += 4
+        }
+        return maxFloat(best, 0.0)
+    }
+    // 점에서 (ux, uy, uz) 쪽으로 쏜 선이 처음 닿는 거리. 닿지 않으면 -1
+    function shot(float x, float y, float z, float ux, float uy, float uz) -> float {
+        list<float> b = this.box
+        list<float> half = [this.w / 2.0, this.h / 2.0, this.d / 2.0]
+        float lo = 0.0
+        float hi = 1000000000.0
+        for i in (0..2) {
+            float at = (x - this.x) * b[i * 3] + (y - this.y) * b[i * 3 + 1] + (z - this.z) * b[i * 3 + 2]
+            float go = ux * b[i * 3] + uy * b[i * 3 + 1] + uz * b[i * 3 + 2]
+            if (fabs(go) < 0.000001) {
+                if (fabs(at) > half[i]) { return -1.0 }
+                continue
+            }
+            float t1 = (0.0 - half[i] - at) / go
+            float t2 = (half[i] - at) / go
+            lo = maxFloat(lo, minFloat(t1, t2))
+            hi = minFloat(hi, maxFloat(t1, t2))
+        }
+        return lo <= hi ? lo : -1.0
+    }
+}
+
+// 보는 곳을 화면으로 옮기는 계산. 화면 좌표는 가운데가 (0, 0)이고 위가 +, 높이가 high인 게임 칸이다
+class Eye {
+    function init() {
+        float this.x = 0.0
+        float this.y = 0.0
+        float this.z = 0.0
+        float this.yaw = 0.0            // 0이면 -z 쪽(앞)을 본다. +면 왼쪽으로 돈다
+        float this.pitch = 0.0          // +면 내려다본다
+        float this.fov = 50.0
+        float this.high = 540.0
+        float this.lens = 1.0           // 거리가 이만큼일 때 1칸이 화면 1칸
+        list<float> this.right = []
+        list<float> this.up = []
+        list<float> this.ahead = []
+        // project의 답
+        float this.sx = 0.0
+        float this.sy = 0.0
+        float this.far = 0.0
+        this.aim()
+    }
+    function aim() -> void {
+        float k = 0.01745329252
+        float half = maxFloat(minFloat(this.fov, 150.0), 5.0) / 2.0 * k
+        this.lens = this.high / 2.0 * cos(half) / sin(half)
+        list<float> b = axesOf(0.0 - this.pitch, this.yaw, 0.0)
+        this.right = [b[0], b[1], b[2]]
+        this.up = [b[3], b[4], b[5]]
+        this.ahead = [0.0 - b[6], 0.0 - b[7], 0.0 - b[8]]
+    }
+    // (x, y, z)에서 n만큼 물러난 곳에 선다
+    function back(float x, float y, float z, float n) -> void {
+        this.x = x - this.ahead[0] * n
+        this.y = y - this.ahead[1] * n
+        this.z = z - this.ahead[2] * n
+    }
+    // 화면의 어디에 보이는가. 뒤에 있으면 false
+    function project(float x, float y, float z) -> bool {
+        float dx = x - this.x
+        float dy = y - this.y
+        float dz = z - this.z
+        this.far = dx * this.ahead[0] + dy * this.ahead[1] + dz * this.ahead[2]
+        if (this.far < 1.0) { return false }
+        this.sx = (dx * this.right[0] + dy * this.right[1] + dz * this.right[2]) * this.lens / this.far
+        this.sy = (dx * this.up[0] + dy * this.up[1] + dz * this.up[2]) * this.lens / this.far
+        return true
+    }
+    // 화면의 그 자리를 지나는 선의 방향 (길이 1)
+    function through(float sx, float sy) -> list<float> {
+        list<float> out = []
+        float n = sqrt(sx * sx + sy * sy + this.lens * this.lens)
+        for i in (0..2) { out.push((this.ahead[i] * this.lens + this.right[i] * sx + this.up[i] * sy) / n) }
+        return out
+    }
+}

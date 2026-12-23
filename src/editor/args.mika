@@ -1,5 +1,6 @@
 // 블록의 값 칸 읽고 쓰기
 import core.blocks
+import core.gfx
 import core.model
 import core.expr
 from core.model import Block
@@ -38,11 +39,13 @@ function choices(Session app, string kind) -> list<string> {
         return out
     }
     if (kind == "music") { return app.srcs.sounds() }
+    if (kind == "model") { return app.srcs.models() }
     if (kind == "image") { return app.srcs.pictures() }
+    if (kind == "shape" && app.p.space && !app.obj().fixed) { return gfx.solidNames() }
     if (kind == "shape") { return widgets.plainShapes()[0:3] }
     if (kind == "physics") { return blocks.physicsNames() }
-    if (kind == "prop") { return blocks.propNames() }
-    if (kind == "tweenprop") { return blocks.tweenProps() }
+    if (kind == "prop") { return blocks.propNames(app.p.space) }
+    if (kind == "tweenprop") { return blocks.tweenProps(app.p.space) }
     if (kind == "ease") { return blocks.easeNames() }
     if (kind == "flip") { return ["left", "right"] }
     if (kind == "mulop") { return ["*=", "/="] }

@@ -1,6 +1,6 @@
 // 프로젝트 폴더 읽고 쓰기. 모든 것이 Mika 코드다.
 //   main.mika                 시작 (자동)
-//   project.mika              게임 이름, 화면 크기, 변수
+//   project.mika              게임 이름, 화면 크기, 변수. 3D 프로젝트는 Settings 대신 Settings3D
 //   scenes/장면/_scene.mika    배경과 오브젝트 순서
 //   scenes/장면/이름.mika      오브젝트 하나 = 파일 하나
 import core.model
@@ -55,10 +55,10 @@ class Files {
 }
 
 function projectCode(Project p) -> string {
-    Names names = Names()
+    Names names = expr.namesOf(p.space)
     dict<string:string> none = {}
     expr.Scope scope = expr.Scope(names, none, none)
-    string s = "import MikaEngine\n\nfunction settings() -> MikaEngine.Settings {\n    return MikaEngine.Settings(${expr.literal(p.name)}, ${p.width}, ${p.height})\n}\n\n"
+    string s = "import MikaEngine\n\nfunction settings() -> MikaEngine.Settings {\n    return MikaEngine.Settings${p.space ? "3D" : ""}(${expr.literal(p.name)}, ${p.width}, ${p.height})\n}\n\n"
     s += "// 모든 오브젝트가 함께 쓰는 변수. 코드에서는 this.vars.이름\nclass Vars {\n    function init() {\n"
     for n in p.varNames {
         var e = expr.parse(p.vars[n], names)
@@ -172,12 +172,14 @@ function readProjectFile(Project p, string text, Catalog cat) -> bool {
     int i = 0
     bool found = false
     while (i < ps.toks.len()) {
-        if ((ps.is_(i, "MikaEngine") || ps.is_(i, "SNUWFIELD")) && ps.is_(i + 1, ".") && ps.is_(i + 2, "Settings") && ps.is_(i + 3, "(")) {
+        if ((ps.is_(i, "MikaEngine") || ps.is_(i, "SNUWFIELD")) && ps.is_(i + 1, ".") && (ps.is_(i + 2, "Settings") || ps.is_(i + 2, "Settings3D")) && ps.is_(i + 3, "(")) {
             list<int> at = ps.commas(i + 4, ps.close(i + 3))
             if (at.len() == 4) {
                 p.name = ps.plain(at[0], at[1] - 1) else p.name
                 p.width = minInt(maxInt(int(ps.source(at[1], at[2] - 1)) else 960, 160), 4096)
                 p.height = minInt(maxInt(int(ps.source(at[2], at[3] - 1)) else 540, 120), 4096)
+                p.space = ps.is_(i + 2, "Settings3D")
+                cat.space = p.space
                 found = true
             }
         }
@@ -201,7 +203,7 @@ function load(function(string) -> string read, Catalog cat) -> Project {
     string text = read("project.mika")
     if (text == "") { return error("project.mika가 없어요") }
     readProjectFile(p, text, cat) else return
-    Names names = Names()
+    Names names = expr.namesOf(p.space)
     dict<string:string> types = model.varTypes(p, names)
     Parser main = parserOf(read("main.mika"), cat)
     list<string> dirs = []

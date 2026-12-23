@@ -4,6 +4,7 @@
 import graphics
 import core.gfx
 import core.world
+import core.space
 import core.trial
 import core.sound
 from core.sound import Sound
@@ -32,6 +33,14 @@ class Settings {
         string this.name = name
         int this.width = width
         int this.height = height
+        bool this.space = false
+    }
+}
+// 3D 프로젝트. project.mika가 이것을 주면 게임 전체가 3D 공간에서 돈다
+class Settings3D : Settings {
+    function init(string name, int width, int height) {
+        super.init(name, width, height)
+        this.space = true
     }
 }
 
@@ -132,6 +141,20 @@ class GameObject : Actor {
             this.tick()
         }
     }
+    function glideXYZ(float seconds, float x, float y, float z) -> void {
+        float t0 = this.world.now
+        float x0 = this.x
+        float y0 = this.y
+        float z0 = this.z
+        while (true) {
+            float k = seconds <= 0.0 ? 1.0 : minFloat((this.world.now - t0) / seconds, 1.0)
+            this.x = x0 + (x - x0) * k
+            this.y = y0 + (y - y0) * k
+            this.z = z0 + (z - z0) * k
+            if (k >= 1.0) { return }
+            this.tick()
+        }
+    }
     function clone(string name) -> void { this.world.cloneOf(this.world.nearest(this, name)) }
     function spawn(string name, float x, float y) -> void { this.world.spawnAt(name, x, y) }
     function destroy() -> void {
@@ -179,6 +202,7 @@ function runScript(Game game, CodeScript s) -> void {
 class Game : World {
     function init(Settings settings) {
         super.init(settings.width, settings.height, ".", Sound(false))
+        if (settings.space) { this.space = space.Space3D(this) }
         string this.title = settings.name
         CodeScript this.current = null
         dict<string:function() -> GameObject> this.makers = {}

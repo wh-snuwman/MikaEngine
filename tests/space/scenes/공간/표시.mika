@@ -1,0 +1,16 @@
+import MikaEngine
+from project import Vars
+
+class Pyosi : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("표시", "text")
+        Vars this.vars = vars
+        this.place(0, 230, 100, 30)
+        this.setColor("#4dabf7")
+        this.fixed = true
+    }
+
+    function label() -> string {
+        return "점프 ${this.text(this.vars.jumps)} 거리 ${this.text(this.round(this.vars.far))} 카메라 ${this.text(this.round(this.cameraYaw()))}"
+    }
+}

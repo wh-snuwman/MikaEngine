@@ -17,7 +17,8 @@ class Writer {
     function init(Project p, Obj o, Catalog cat) {
         Obj this.o = o
         Catalog this.cat = cat
-        Names this.names = Names()
+        bool this.space = p.space
+        Names this.names = expr.namesOf(p.space)
         Scope this.scope = Scope(this.names, model.varTypes(p, this.names), model.fieldTypes(o, this.names))
         list<string> this.out = []
         int this.depth = 0              // repeat가 겹친 깊이 (n1, n2 ...)
@@ -351,6 +352,12 @@ class Writer {
         this.line(2, "this.setColor(${expr.literal(o.color)})")
         if (o.image != "") { this.line(2, "this.image = ${expr.literal(o.image)}") }
         if (o.angle != 0.0) { this.line(2, "this.angle = ${this.num(o.angle)}") }
+        if (this.space) {
+            if (o.z != 0.0) { this.line(2, "this.z = ${this.num(o.z)}") }
+            if (o.d != 60.0) { this.line(2, "this.d = ${this.num(o.d)}") }
+            if (o.rx != 0.0) { this.line(2, "this.rx = ${this.num(o.rx)}") }
+            if (o.ry != 0.0) { this.line(2, "this.ry = ${this.num(o.ry)}") }
+        }
         if (o.alpha != 100.0) { this.line(2, "this.setAlpha(${this.num(o.alpha)})") }
         if (o.physics != "none") { this.line(2, "this.physics = ${expr.literal(o.physics)}") }
         if (o.tag != "") { this.line(2, "this.tag = ${expr.literal(o.tag)}") }
@@ -583,7 +590,8 @@ class Parser {
         list<Tok> this.toks = this.lexer.toks
         int this.pos = 0
         Catalog this.cat = cat
-        Names this.names = Names()
+        bool this.space = "#3d" in globals      // 3D 프로젝트의 코드
+        Names this.names = expr.namesOf(this.space)
         dict<string:string> none = {}
         Scope this.scope = Scope(this.names, globals, none)
         list<string> this.defs = []
@@ -1320,7 +1328,7 @@ class Parser {
             value = this.short(minus)
         }
         if (to.kind == "prop") {
-            if (!(to.name in blocks.propNames())) { return error("블록이 아니에요") }
+            if (!(to.name in blocks.propNames(this.space))) { return error("블록이 아니에요") }
             if (op == "*=" || op == "/=") {
                 Block r = Block("calc_prop")
                 r.args = [to.name, op, value]
@@ -1654,7 +1662,7 @@ class Parser {
                 if (name == "visible") { o.visible = on } else { o.fixed = on }
                 return true
             }
-            if (name in ["x", "y", "w", "h", "angle"]) {
+            if (name in ["x", "y", "w", "h", "angle"] || this.space && name in ["z", "d", "rx", "ry"]) {
                 var v = this.number(a + 4, b)
                 if (v is error) { return false }
                 float n = v
@@ -1663,6 +1671,10 @@ class Parser {
                 if (name == "w") { o.w = n }
                 if (name == "h") { o.h = n }
                 if (name == "angle") { o.angle = n }
+                if (name == "z") { o.z = n }
+                if (name == "d") { o.d = n }
+                if (name == "rx") { o.rx = n }
+                if (name == "ry") { o.ry = n }
                 return true
             }
             var v = this.plain(a + 4, b)

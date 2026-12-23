@@ -2,6 +2,7 @@
 import graphics
 import core.sources
 import editor.files
+from core.model import Obj
 from editor.ui import UI
 import editor.objects
 import editor.assets
@@ -74,25 +75,29 @@ function objectsPopup(Session app) -> void {
         }
     } else if (at == 1) {
         app.g.frame(x, y, w, 120.0, 6.0, app.t.edit, app.t.line, 1.0)
-        app.g.textCenter("그림(PNG, JPG, BMP)이나 다른 프로젝트의 오브젝트 파일(.mika)", x, y + 18.0, w, 22.0, 13.0, false, app.t.ink)
+        app.g.textCenter(app.p.space ? "3D 모델(GLB, GLTF, OBJ), 그림(PNG, JPG, BMP), 오브젝트 파일(.mika)" : "그림(PNG, JPG, BMP)이나 다른 프로젝트의 오브젝트 파일(.mika)", x, y + 18.0, w, 22.0, 13.0, false, app.t.ink)
         app.g.textCenter("창으로 끌어다 놓아도 됩니다", x, y + 40.0, w, 20.0, 12.0, false, app.t.dim)
         if (u.button(x + w / 2.0 - 65.0, y + 72.0, 130.0, 32.0, "파일 고르기...", "main")) {
             app.closePopup()
-            assets.choose_(app, "import", "오브젝트 가져오기", "그림과 오브젝트|*.png;*.jpg;*.jpeg;*.bmp;*.mika", "many")
+            assets.choose_(app, "import", "오브젝트 가져오기", app.p.space ? "모델, 그림, 오브젝트|*.glb;*.gltf;*.obj;*.png;*.jpg;*.jpeg;*.bmp;*.mika" : "그림과 오브젝트|*.png;*.jpg;*.jpeg;*.bmp;*.mika", "many")
             return
         }
         list<string> mine = []
         for s in app.srcs.all {
-            if (!sources.isSound(s.file)) { mine.push(s.file) }
+            if (!sources.isSound(s.file) && (app.p.space || !sources.isModel(s.file))) { mine.push(s.file) }
         }
-        app.g.text(mine.len() == 0 ? "소스 저장소가 비어 있습니다" : "소스 저장소의 그림", x, y + 134.0, 12.0, app.t.dim)
+        app.g.text(mine.len() == 0 ? "소스 저장소가 비어 있습니다" : (app.p.space ? "소스 저장소의 그림과 모델" : "소스 저장소의 그림"), x, y + 134.0, 12.0, app.t.dim)
         string got = pictures(app, mine, app.folder + "/sources/", x, y + 156.0, w, h - 156.0)
         sources.Source src = got == "" ? null : app.srcs.find(got)
         if (src != null) {
             app.closePopup()
-            assets.imageObject(app, src)
+            assets.sourceObject(app, src)
         }
     } else {
+        if (app.p.space) {
+            solids(app, x, y, w)
+            return
+        }
         list<string> names = ["빈 오브젝트", "글상자"]
         list<string> helps = ["네모에서 시작해 크기, 색, 그림을 정한다", "점수판이나 설명처럼 글을 보여 준다"]
         for i in (0..1) {
@@ -108,6 +113,37 @@ function objectsPopup(Session app) -> void {
                 objects.addObject(app, i == 0 ? "오브젝트" : "글상자", i == 0 ? "rect" : "text")
                 return
             }
+        }
+    }
+}
+// 3D 프로젝트의 새로 만들기
+function solids(Session app, float x, float y, float w) -> void {
+    UI u = app.ui
+    list<string> names = ["상자", "공", "원기둥", "화면 글상자", "공간의 글"]
+    list<string> helps = ["벽, 바닥, 몸. 크기와 색을 바꿔 무엇이든 만든다", "굴러가는 것, 아이템, 등불", "기둥, 동전, 바퀴", "점수판이나 설명. 카메라와 상관없이 화면에 고정된다", "공간에 떠 있는 이름표나 안내. 언제나 카메라를 본다"]
+    list<string> shapes = ["box", "sphere", "cylinder", "text", "text"]
+    for i in (0..names.len() - 1) {
+        float by = y + float(i) * 66.0
+        bool hot = u.over(x, by, w, 58.0)
+        app.g.frame(x, by, w, 58.0, 5.0, hot ? app.t.soft : app.t.edit, hot ? app.t.main : app.t.line, 1.0)
+        if (i >= 3) { app.g.textCenter("T", x + 14.0, by + 13.0, 38.0, 32.0, 24.0, true, i == 3 ? app.t.ink : app.t.main) } else {
+            float wide = i == 2 ? 18.0 : 26.0
+            app.g.rect(x + 33.0 - wide / 2.0, by + 16.0, wide, 26.0, i == 1 ? 13.0 : (i == 2 ? 6.0 : 3.0), app.t.sample)
+        }
+        app.g.bold(names[i], x + 68.0, by + 10.0, 14.0, app.t.ink)
+        app.g.text(helps[i], x + 68.0, by + 32.0, 12.0, app.t.dim)
+        u.spot("solid:" + names[i], x, by, w, 58.0)
+        if (hot && u.pressed) {
+            app.closePopup()
+            Obj o = objects.addObject(app, i >= 3 ? "글상자" : names[i], shapes[i])
+            if (i == 3) {
+                o.fixed = true
+                o.x = 0.0
+                o.y = 230.0
+                o.z = 0.0
+                o.color = "#212529"
+            }
+            return
         }
     }
 }
@@ -135,7 +171,7 @@ function pictures(Session app, list<string> names, string dir, float x, float y,
             float k = minFloat(minFloat((cell - 26.0) / maxFloat(iw, 1.0), 66.0 / maxFloat(ih, 1.0)), 1.0)
             app.g.imageAt(handle, cx + cell / 2.0 - 3.0, cy + 41.0, iw * k, ih * k, 0.0, 1.0, false)
         } else {
-            app.g.textCenter("{ }", cx, cy + 20.0, cell - 6.0, 40.0, 18.0, true, app.t.faint)
+            app.g.textCenter(files.isModel(names[i].lower()) ? "3D" : "{ }", cx, cy + 20.0, cell - 6.0, 40.0, 18.0, true, app.t.faint)
         }
         app.g.textCenter(app.g.fit(files.stem(base), 12.0, false, cell - 18.0), cx, cy + 82.0, cell - 6.0, 18.0, 12.0, false, app.t.ink)
         if (hot && app.ui.pressed) { got = names[i] }

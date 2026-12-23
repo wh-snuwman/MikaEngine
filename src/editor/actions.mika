@@ -106,8 +106,7 @@ function appAct(Session app, string what) -> bool {
     if (what == "docs") {
         topbar.openDocs(app)
     } else if (what == "newProject") {
-        project.commit(app)
-        project.create(app, "")
+        app.openPopup("newProject", 0.0, 0.0)
     } else if (what == "openProject") {
         app.openPopup("open", cx, 120.0)
     } else if (what == "import") {
@@ -290,7 +289,7 @@ function objectAct(Session app, string what) -> bool {
     dict<string:float> grow = {"bigger": 1.1, "smaller": 0.9, "muchBigger": 1.5, "muchSmaller": 0.667}
     if (what in dx) {
         float step = app.set.num("nudge")
-        if (objects.movable(app).len() > 0) { objects.nudge(app, dx[what] * step, dy[what] * step) }
+        if (app.p.space && app.obj() != null && !app.obj().fixed) { objects.shift(app, dx[what] * step, 0.0, 0.0 - dy[what] * step) } else if (objects.movable(app).len() > 0) { objects.nudge(app, dx[what] * step, dy[what] * step) }
     } else if (what in wide || what in grow) {
         for o in objects.movable(app) {
             float nw = what in wide ? o.w + wide[what] : floor(o.w * grow[what] + 0.5)

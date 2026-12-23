@@ -1,0 +1,21 @@
+import MikaEngine
+from project import Vars
+
+class Goal : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("도착", "box")
+        Vars this.vars = vars
+        this.place(880, 130, 20, 120)
+        this.setColor("#4263eb")
+        this.z = -560
+        this.d = 120
+        this.setAlpha(45)
+    }
+
+    function scripts() -> void {
+        this.onTouch("플레이어", function() -> void {
+            this.playSound("win")
+            this.endGame("도착! 동전 ${this.text(this.vars.score)}개")
+        })
+    }
+}

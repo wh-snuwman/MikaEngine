@@ -34,9 +34,11 @@ fail=0; pids=()
 again & pids+=($!)
 one "tests/parity" "$OUT" p1 & pids+=($!)
 one "tests/features" "$OUT" p5 & pids+=($!)
+one "tests/space" "$OUT" p6 & pids+=($!)
+one "samples/3D 섬 건너기" "$OUT" p7 & pids+=($!)
 one "samples/점프 게임" "$OUT" p2 & pids+=($!)
 one "samples/별 받기" "$OUT" p3 & pids+=($!)
 one "samples/벽돌 깨기" "$OUT" p4 & pids+=($!)
 for p in "${pids[@]}"; do wait $p || fail=1; done
-rm -f tests/parity/main.o tests/language/main.o tests/features/main.o samples/*/main.o
+rm -f tests/parity/main.o tests/language/main.o tests/features/main.o tests/space/main.o samples/*/main.o
 exit $fail

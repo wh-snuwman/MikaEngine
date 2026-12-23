@@ -1,0 +1,16 @@
+import MikaEngine
+from project import Vars
+
+class Hint : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("안내", "text")
+        Vars this.vars = vars
+        this.place(0, -240, 200, 20)
+        this.setColor("#495057")
+        this.fixed = true
+    }
+
+    function label() -> string {
+        return "방향키로 걷고 스페이스로 점프, 오른쪽 단추로 끌면 카메라가 돕니다"
+    }
+}

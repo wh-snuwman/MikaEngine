@@ -43,6 +43,9 @@ class Theme {
         string this.screen = "#0b0e12"      // 무대 바깥과 무대 위의 안내
         string this.problem = "#ffb3b9"     // 콘솔의 오류 글
         string this.sample = "#4dabf7"      // 오브젝트 창의 사각형 그림
+        string this.axisX = "#ff6b6b"       // 3D 무대의 손잡이
+        string this.axisY = "#69db7c"
+        string this.axisZ = "#4dabf7"
         // 블록. 종류마다의 색은 core/blocks.mika의 colors에 있다
         string this.blockInk = "#ffffff"    // 블록 위의 글과 표시
         string this.blockDim = "#c3ccd8"    // 덜 중요한 글

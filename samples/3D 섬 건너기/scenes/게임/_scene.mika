@@ -1,0 +1,41 @@
+import MikaEngine
+from project import Vars
+import "출발 섬.mika" as o1
+import "비탈.mika" as o2
+import "높은 섬.mika" as o3
+import "움직이는 발판.mika" as o4
+import "끝 섬.mika" as o5
+import "상자.mika" as o6
+import "기둥.mika" as o7
+import "동전.mika" as o8
+import "동전2.mika" as o9
+import "동전3.mika" as o10
+import "동전4.mika" as o11
+import "동전5.mika" as o12
+import "등불.mika" as o13
+import "도착.mika" as o14
+import "플레이어.mika" as o15
+import "점수판.mika" as o16
+import "안내.mika" as o17
+
+// 먼저 쓴 것이 뒤에 그려진다
+function build(MikaEngine.Game game, Vars vars) -> void {
+    game.background = "#a5d8ff"
+    game.add(function() -> MikaEngine.GameObject { return o1.StartIsland(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o2.Ramp(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o3.HighIsland(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o4.Lift(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o5.LastIsland(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o6.Crate(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o7.Pillar(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o8.Coin(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o9.Coin2(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o10.Coin3(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o11.Coin4(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o12.Coin5(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o13.Lamp(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o14.Goal(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o15.Player(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o16.ScoreBoard(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o17.Hint(vars) })
+}

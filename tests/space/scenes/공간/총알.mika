@@ -1,0 +1,20 @@
+import MikaEngine
+from project import Vars
+
+class Bullet : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("총알", "sphere")
+        Vars this.vars = vars
+        this.place(0, 0, 20, 20)
+        this.setColor("#4dabf7")
+        this.d = 20
+        this.visible = false
+    }
+
+    function scripts() -> void {
+        this.onClone(function() -> void {
+            this.wait(0.7)
+            this.destroy()
+        })
+    }
+}

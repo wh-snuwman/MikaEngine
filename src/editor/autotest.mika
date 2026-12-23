@@ -5,6 +5,7 @@
 //   move 이름 away (편집기 밖에 놓기) | closefloat 창 (떼어 둔 창의 닫기 단추) | sizefloat 창 너비 높이 | shot 이름 창 (떼어 둔 창을 찍기)
 //   remember (창 크기를 외워 두고 grown으로 견준다) | put 파일 글 (파일 쓰기)
 //   bring 파일 (불러오기) | exportto 파일 (내보내기)
+//   pull 이름 x y (그만큼 끌기) | swing 이름 x y (오른쪽 단추로 끌기)
 //   space on/off (스페이스를 누르고 있기) | aim 이름 (마우스만 올리기)
 //   time 횟수 이름 (한 프레임의 평균 시간) | wait 프레임 | wheel x y 양 | shot 이름 | pick 오브젝트 | play | big (크게 보기) | stop | expect 항목 값
 import graphics
@@ -165,6 +166,12 @@ class Script {
         }
         if (what == "pos") { return "${model.numValue(e.obj().x)},${model.numValue(e.obj().y)}" }
         if (what == "size") { return "${model.numValue(e.obj().w)},${model.numValue(e.obj().h)}" }
+        if (what == "kind") { return e.p.space ? "3d" : "2d" }
+        if (what == "spot3") { return "${model.numValue(e.obj().x)},${model.numValue(e.obj().y)},${model.numValue(e.obj().z)}" }
+        if (what == "size3") { return "${model.numValue(e.obj().w)},${model.numValue(e.obj().h)},${model.numValue(e.obj().d)}" }
+        if (what == "turn3") { return "${model.numValue(e.obj().rx)},${model.numValue(e.obj().ry)},${model.numValue(e.obj().angle)}" }
+        if (what == "shape") { return e.obj().shape }
+        if (what == "orbit") { return "${int(floor(e.orbit.yaw + 0.5))},${int(floor(e.orbit.pitch + 0.5))}" }
         if (what == "playing") { return e.running() ? "yes" : "no" }
         if (what == "child") { return e.childWindow() != 0 ? "yes" : "no" }
         if (what == "childshown") { return e.childShown() ? "yes" : "no" }
@@ -352,6 +359,23 @@ store.Files want = store.filesOf(e.p, e.cat)
             this.wait = 0
             return
         }
+        // pull 이름 x y: 가운데를 잡고 그만큼 끈다. swing은 오른쪽 단추로
+        if (op == "pull" || op == "swing") {
+            gfx.Rect r = this.spot(e, w[1])
+            this.fromAt = this.toAt
+            if (r == null) {
+                this.check("자리", "없음: " + w[1], "있음")
+                this.at += 1
+                return
+            }
+            float x = r.x + r.w / 2.0
+            float y = r.y + r.h / 2.0
+            this.lines[this.at] = "${op == "pull" ? "drag" : "rdrag"} ${x} ${y} ${x + (float(w[2]) else 0.0)} ${y + (float(w[3]) else 0.0)}"
+            this.wait = 0
+            return
+        }
+        bool swing = op == "rdrag"
+        if (swing) { op = "drag" }
         if (op == "click" || op == "right" || op == "drag") {
             float x = float(w[1]) else 0.0
             float y = float(w[2]) else 0.0
@@ -363,8 +387,8 @@ store.Files want = store.filesOf(e.p, e.cat)
                 return
             }
             if (this.phase == 2) {
-                u.fakeDown = op != "right"
-                u.fakeRight = op == "right"
+                u.fakeDown = op != "right" && !swing
+                u.fakeRight = op == "right" || swing
                 return
             }
             if (op == "drag" && this.phase < 14) {

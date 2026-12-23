@@ -1,16 +1,17 @@
 // 프로젝트 열기, 되돌리기, 바깥에서 바뀐 파일 읽기
 import core.model
 import core.code
+import core.expr
 import core.store
 import core.sources
 import editor.files
 from core.blocks import Catalog
-from core.model import Project, Scene
+from core.model import Project, Scene, Obj
 import editor.saving
 import editor.sync
 import editor.player
 import editor.assets
-from editor.session import Session
+from editor.session import Session, Orbit
 
 // 예전 형식(project.json)은 Mika 파일로 바꾸고, 원본은 project.old.json으로 남긴다
 function convert(string folder, Catalog cat) -> Project {
@@ -42,6 +43,8 @@ function open(Session app, string folder) -> bool {
     setProject(app, p)
     readDisk(app)
     app.sceneAt = 0
+    app.untouched = false
+    app.orbit = Orbit()
     app.srcs = sources.Shelf(folder)
     assets.adoptImages(app)
     app.pickFirst()
@@ -67,6 +70,9 @@ function readDisk(Session app) -> void {
 function setProject(Session app, Project p) -> void {
     app.p = p
     app.popup = ""
+    app.cat.space = p.space
+    app.names = expr.namesOf(p.space)
+    app.canvas.names = app.names
     app.canvas.held = null
     app.canvas.drag = []
     app.canvas.was = []
@@ -77,7 +83,30 @@ function setProject(Session app, Project p) -> void {
     app.codeOf = ""
     app.checkStale = true
 }
-function create(Session app, string sample) -> void {
+// 빈 3D 장면은 위아래를 알 수 없으므로 디딜 바닥을 하나 둔다
+function ground(Project p) -> void {
+    p.space = true
+    p.scenes[0].background = "#cfeeff"
+    Obj o = Obj("바닥", "box")
+    o.y = -20.0
+    o.w = 800.0
+    o.h = 40.0
+    o.d = 800.0
+    o.color = "#8ce99a"
+    o.physics = "solid"
+    p.scenes[0].objects.push(o)
+}
+// 처음 켰을 때 저절로 만든 빈 프로젝트를 3D로
+function deepen(Session app) -> void {
+    ground(app.p)
+    setProject(app, app.p)
+    app.picked = "바닥"
+    app.snap = model.dump(app.p)
+    app.undos = []
+    app.untouched = false
+    saveLater(app)
+}
+function create(Session app, string sample, bool space) -> void {
     string name = sample == "" ? "새 게임" : sample
     string path = files.freeFolder("projects", name)
     file.mkdir(path) else false
@@ -86,6 +115,7 @@ function create(Session app, string sample) -> void {
         p.setVar("score", "0")
         Scene s = Scene("게임")
         p.scenes.push(s)
+        if (space) { ground(p) }
         dict<string:string> disk = {}
         store.save(path, store.filesOf(p, app.cat), disk) else false
     } else {

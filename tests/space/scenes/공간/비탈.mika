@@ -1,0 +1,16 @@
+import MikaEngine
+from project import Vars
+
+class Bital : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("비탈", "box")
+        Vars this.vars = vars
+        this.place(0, 40, 300, 20)
+        this.setColor("#4dabf7")
+        this.z = -300
+        this.d = 300
+        this.rx = 25
+        this.ry = 20
+        this.physics = "solid"
+    }
+}

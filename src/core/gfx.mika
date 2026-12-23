@@ -1,6 +1,7 @@
 // 화면 그리기: 도형(SDF 셰이더), 그림, 글자, 클리핑. graphics 모듈 위의 얇은 층이다.
 // 모든 좌표는 "논리 픽셀"이고 scale(모니터 배율)을 곱해 실제 픽셀이 된다.
 import graphics
+import core.solid
 
 extern function glEnable(int) -> int
 extern function glDisable(int) -> int
@@ -70,11 +71,15 @@ function shapeNames() -> list<string> {
     return ["rect", "circle", "triangle", "star", "heart", "jelly", "monster", "coin", "cloud", "spike", "flag", "brick"]
 }
 
+// 3D 공간에 놓는 모양
+function solidNames() -> list<string> { return ["box", "sphere", "cylinder"] }
+
 function shapeLabel(string shape) -> string {
     dict<string:string> names = {
         "rect": "네모", "circle": "동그라미", "triangle": "세모", "star": "별", "heart": "하트",
         "jelly": "젤리", "monster": "몬스터", "coin": "동전", "cloud": "구름", "spike": "가시",
-        "flag": "깃발", "brick": "벽돌", "text": "글자", "image": "그림"
+        "flag": "깃발", "brick": "벽돌", "text": "글자", "image": "그림",
+        "box": "상자", "sphere": "공", "cylinder": "원기둥", "model": "3D 모델"
     }
     return names.get(shape, shape)
 }
@@ -85,6 +90,18 @@ class Run {
         string this.text = text
         bool this.plain = plain
         int this.count = count
+    }
+}
+
+// 3D를 그려 두는 판. 다 그린 뒤 그림 한 장처럼 화면에 놓는다
+class Sheet3D {
+    function init() {
+        int this.target = -1
+        int this.w = 0
+        int this.h = 0
+        int this.wantW = 0
+        int this.wantH = 0
+        float this.since = 0.0          // 이 크기를 바란 때
     }
 }
 
@@ -111,6 +128,9 @@ class Gfx {
         string this.monoPath = file.exists("C:/Windows/Fonts/CascadiaMono.ttf") ? "C:/Windows/Fonts/CascadiaMono.ttf" : "C:/Windows/Fonts/consola.ttf"
         int this.uses = 0
         dict<string:int> this.images = {}
+        dict<string:int> this.models = {}
+        dict<int:list<float>> this.modelBoxes = {}      // 모델이 차지하는 자리: 가운데 x y z, 크기 w h d
+        dict<int:Sheet3D> this.sheets = {}              // 창마다 3D를 그려 두는 판
         dict<string:Color> this.colors = {}
         list<Rect> this.clips = []
         int this.shape = -1
@@ -368,6 +388,97 @@ void main() {
             graphics.unloadImage(this.images[path])
             this.images.remove(path)
         }
+    }
+    function model(string path) -> int {
+        if (path in this.models) { return this.models[path] }
+        int handle = file.exists(path) ? graphics.loadModel(path) : -1
+        this.models[path] = handle
+        return handle
+    }
+    function forgetModel(string path) -> void {
+        if (path in this.models) {
+            if (this.models[path] in this.modelBoxes) { this.modelBoxes.remove(this.models[path]) }
+            graphics.unloadModel(this.models[path])
+            this.models.remove(path)
+        }
+    }
+    // 한 변이 1인 기본 모양: box sphere cylinder plane
+    function basic(string kind) -> int {
+        string key = "*" + kind
+        if (!(key in this.models)) {
+            if (kind == "sphere") {
+                this.models[key] = graphics.createSphere(0.5)
+            } else if (kind == "cylinder") {
+                this.models[key] = graphics.createCylinder(0.5, 1.0)
+            } else if (kind == "plane") {
+                this.models[key] = graphics.createPlane(1.0, 1.0)
+            } else {
+                this.models[key] = graphics.createBox(1.0, 1.0, 1.0)
+            }
+        }
+        return this.models[key]
+    }
+    function modelBox(int handle) -> list<float> {
+        if (!(handle in this.modelBoxes)) {
+            list<float> lo = []
+            list<float> hi = []
+            for i in (0..2) {
+                lo.push(graphics.modelMin(handle, i))
+                hi.push(graphics.modelMax(handle, i))
+            }
+            this.modelBoxes[handle] = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0, maxFloat(hi[0] - lo[0], 0.0001), maxFloat(hi[1] - lo[1], 0.0001), maxFloat(hi[2] - lo[2], 0.0001)]
+        }
+        return this.modelBoxes[handle]
+    }
+    // w x h 크기의 3D 그리기를 시작한다. closeScene으로 끝내면 그 자리에 놓인다
+    function openScene(float w, float h, Color back) -> bool {
+        int pw = int(w * this.scale + 0.5)
+        int ph = int(h * this.scale + 0.5)
+        if (this.still || pw < 2 || ph < 2) { return false }
+        int window = graphics.activeWindow()
+        if (!(window in this.sheets)) { this.sheets[window] = Sheet3D() }
+        Sheet3D sheet = this.sheets[window]
+        if (pw != sheet.wantW || ph != sheet.wantH) {
+            sheet.wantW = pw
+            sheet.wantH = ph
+            sheet.since = time.now()
+        }
+        // 칸의 크기를 끌어 바꾸는 동안은 있던 판을 늘려 쓰고, 멈추면 맞는 크기로 다시 만든다
+        if (sheet.target < 0 || (pw != sheet.w || ph != sheet.h) && time.now() - sheet.since > 0.15) {
+            if (sheet.target >= 0) {
+                int old = graphics.renderTargetTexture(sheet.target)
+                graphics.destroyRenderTarget(sheet.target)
+                graphics.unloadImage(old)
+            }
+            sheet.target = graphics.createRenderTarget(pw, ph)
+            sheet.w = pw
+            sheet.h = ph
+        }
+        if (sheet.target < 0) { return false }
+        glDisable(3089)
+        graphics.setRenderTarget(sheet.target)
+        graphics.clear(back.r, back.g, back.b, 1.0)
+        graphics.begin3D()
+        return true
+    }
+    function closeScene(float x, float y, float w, float h) -> void {
+        graphics.end3D()
+        graphics.setRenderTarget(-1)
+        this.applyClip()
+        Sheet3D sheet = this.sheets[graphics.activeWindow()]
+        this.imageAt(graphics.renderTargetTexture(sheet.target), x + w / 2.0, y + h / 2.0, w, h, 0.0, 1.0, false)
+    }
+    // 떼어 둔 창을 닫을 때. 판은 창과 함께 사라진다
+    function forgetWindow(int window) -> void {
+        if (window in this.sheets) { this.sheets.remove(window) }
+    }
+    // 두 점을 잇는 선
+    function line(float x0, float y0, float x1, float y1, float t, string hex, float alpha) -> void {
+        float dx = x1 - x0
+        float dy = y1 - y0
+        float n = sqrt(dx * dx + dy * dy)
+        Color c = this.color(hex)
+        this.shapeAt(0, (x0 + x1) / 2.0, (y0 + y1) / 2.0, n + t, t, solid.atanOf(0.0 - dy, dx) * 57.2957795131, c, alpha, t * this.scale / 2.0, c, 0.0)
     }
     function imageAt(int handle, float cx, float cy, float w, float h, float deg, float alpha, bool flip) -> void {
         this.imageCell(handle, cx, cy, w, h, deg, alpha, flip, 1, 1, 0)

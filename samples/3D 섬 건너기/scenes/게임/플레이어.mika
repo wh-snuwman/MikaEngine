@@ -1,0 +1,29 @@
+import MikaEngine
+from project import Vars
+
+class Player : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("플레이어", "box")
+        Vars this.vars = vars
+        this.place(0, 40, 40, 60)
+        this.setColor("#e64980")
+        this.z = 100
+        this.d = 40
+        this.physics = "body"
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.usePlatformer(5, 15)
+            this.cameraFollow("self")
+            this.cameraAngle(0, 25)
+            this.cameraMouse(100)
+        })
+
+        this.onWhen(function() -> bool { return this.y < -500 }, function() -> void {
+            this.playSound("lose")
+            this.goToXYZ(0, 60, 100)
+            this.setVelocityXYZ(0, 0, 0)
+        })
+    }
+}

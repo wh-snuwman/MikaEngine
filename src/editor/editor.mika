@@ -264,8 +264,12 @@ class Editor : Session {
         string last = file.read(files.work() + "/last.txt") else ""
         if (folder != "") { last = folder }
         bool there = last != "" && (file.exists(last + "/project.mika") || file.exists(last + "/project.json"))
-        if (!there || !project.open(this, last)) { project.create(this, "") }
-        if (folder == "" && this.set.text("start") == "ask") { this.openPopup("open", this.g.width() / 2.0 - 130.0, 120.0) }
+        if (!there || !project.open(this, last)) {
+            project.create(this, "", false)
+            this.untouched = true
+            if (folder == "") { this.openPopup("newProject", 0.0, 0.0) }
+        }
+        if (there && folder == "" && this.set.text("start") == "ask") { this.openPopup("open", this.g.width() / 2.0 - 130.0, 120.0) }
     }
     function finish() -> void {
         player.stop(this)

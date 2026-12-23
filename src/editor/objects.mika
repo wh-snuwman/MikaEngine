@@ -13,11 +13,19 @@ function addObject(Session app, string name, string shape) -> Obj {
         o.color = "#ffffff"
         o.h = 32.0
     }
+    if (app.p.space) { settle(app, o) }
     s.objects.push(o)
     app.picked = o.name
     app.also = []
     app.changed()
     return o
+}
+// 3D에서 새 오브젝트는 보고 있는 곳의 바닥에 놓는다
+function settle(Session app, Obj o) -> void {
+    if (o.fixed) { return }
+    o.x = floor(app.orbit.x + 0.5)
+    o.y = o.h / 2.0
+    o.z = floor(app.orbit.z + 0.5)
 }
 function duplicateObject(Session app) -> void {
     Scene s = app.scene()
@@ -29,7 +37,7 @@ function duplicateObject(Session app) -> void {
         c.name = model.freeName(s, o.name)
         c.file = ""
         c.x += 30.0
-        c.y -= 30.0
+        if (app.p.space && !c.fixed) { c.z += 30.0 } else { c.y -= 30.0 }
         s.objects.push(c)
         made.push(c.name)
     }
@@ -84,6 +92,17 @@ function nudge(Session app, float dx, float dy) -> void {
         if (o.locked || o.broken != "") { continue }
         o.x += dx
         o.y += dy
+    }
+    app.changed()
+}
+// 3D에서 옮기기. 화면에 고정한 것은 함께 골라도 움직이지 않는다
+function shift(Session app, float dx, float dy, float dz) -> void {
+    if (dx == 0.0 && dy == 0.0 && dz == 0.0) { return }
+    for o in movable(app) {
+        if (o.fixed) { continue }
+        o.x += dx
+        o.y += dy
+        o.z += dz
     }
     app.changed()
 }

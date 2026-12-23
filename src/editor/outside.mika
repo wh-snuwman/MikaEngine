@@ -1,5 +1,5 @@
 // 창 없이 쓰는 명령. 대화형 AI(tools/cli)처럼 파일을 직접 고치는 프로그램이 부른다.
-//   --new 폴더 이름         빈 프로젝트를 만든다
+//   --new 폴더 이름 [3d]    빈 프로젝트를 만든다
 //   --sync 폴더             파일에 맞춰 _scene.mika와 main.mika를 다시 쓰고, 검사하고, 컴파일까지 해 본다
 //   --run 폴더 초 [입력]     창 없이 돌리고 1초마다 상태를 찍는다. 입력: right@0-2,space@1,click:0:-50@1.5
 import core.model
@@ -16,8 +16,9 @@ from core.blocks import Catalog
 // 이 글이 나오면 tools/cli가 게임을 컴파일해서 대신 돌린다 (MikaEngine.mika의 --probe)
 function needsBuild() -> string { return "컴파일해야 하는 게임이에요" }
 
-function make(string folder, string name) -> bool {
+function make(string folder, string name, bool space) -> bool {
     Project p = Project(name)
+    p.space = space
     p.setVar("score", "0")
     p.scenes.push(Scene("게임"))
     dict<string:string> disk = {}
@@ -27,7 +28,7 @@ function make(string folder, string name) -> bool {
 // 새로 생긴 오브젝트 파일과 장면 폴더를 넣고, 없어진 파일의 오브젝트는 뺀다
 function adopt(string folder, Catalog cat) -> Project {
     Project p = store.loadFolder(folder, cat) else return
-    dict<string:string> types = model.varTypes(p, expr.Names())
+    dict<string:string> types = model.varTypes(p, expr.namesOf(p.space))
     list<string> dirs = file.list(folder + "/scenes") else []
     dirs.sort()
     for dir in dirs {

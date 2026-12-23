@@ -1,0 +1,15 @@
+import MikaEngine
+from project import Vars
+
+class Ramp : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("비탈", "box")
+        Vars this.vars = vars
+        this.place(0, 22, 160, 20)
+        this.setColor("#c98b4a")
+        this.z = -290
+        this.d = 300
+        this.rx = 20
+        this.physics = "solid"
+    }
+}

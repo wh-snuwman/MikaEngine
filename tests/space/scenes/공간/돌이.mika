@@ -1,0 +1,30 @@
+import MikaEngine
+from project import Vars
+
+class Doli : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("돌이", "box")
+        Vars this.vars = vars
+        this.place(-300, 30, 60, 60)
+        this.setColor("#4dabf7")
+        this.z = 300
+        this.ry = 30
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            for n1 in (1..200) {
+                this.move(4)
+                this.dir = this.dir + 3
+                this.moveZ(-0.5)
+                this.tick()
+            }
+            this.cameraGoToXYZ(0, 0, -100)
+            this.wait(1)
+            this.cameraFirstPerson("주인공", 25)
+            this.setSun(60, 40, 80)
+            this.setAmbient(20)
+            this.showShadows(false)
+        })
+    }
+}

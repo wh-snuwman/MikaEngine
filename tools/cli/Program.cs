@@ -287,10 +287,12 @@ static class Program
     static async Task<string> Create(string name)
     {
         name = Clean(name.Trim() == "" ? "새 게임" : name);
+        // 나중에 바꿀 수 없으므로 먼저 묻는다
+        bool space = Prompt.Pick("어떤 공간에서 움직이나요?", ["2D  평면", "3D  공간"]) == 1;
         string folder = Path.Combine(Projects, name);
         for (int n = 2; Path.Exists(folder); n++) folder = Path.Combine(Projects, $"{name} {n}");
         Directory.CreateDirectory(folder);
-        await engine.New(folder, name);
+        await engine.New(folder, name, space);
         return folder;
     }
     static string Clean(string name) => string.Concat(name.Trim().Select(c => Path.GetInvalidFileNameChars().Contains(c) || c is '%' or '.' ? '_' : c));

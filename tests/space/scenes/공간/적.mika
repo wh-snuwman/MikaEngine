@@ -1,0 +1,20 @@
+import MikaEngine
+from project import Vars
+
+class Enemy : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("적", "sphere")
+        Vars this.vars = vars
+        this.place(-200, 40, 60, 60)
+        this.setColor("#4dabf7")
+        this.z = -200
+        this.physics = "body"
+    }
+
+    function scripts() -> void {
+        this.onUpdate(function() -> void {
+            this.follow("주인공", 2)
+            this.vars.far = this.distance("주인공")
+        })
+    }
+}

@@ -1,0 +1,28 @@
+import MikaEngine
+from project import Vars
+
+class Coin3 : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("동전3", "cylinder")
+        Vars this.vars = vars
+        this.place(90, 110, 36, 6)
+        this.setColor("#fab005")
+        this.z = -500
+        this.d = 36
+        this.rx = 90
+        this.tag = "coin"
+    }
+
+    function scripts() -> void {
+        this.onUpdate(function() -> void {
+            this.ry += 3
+        })
+
+        this.onTouch("플레이어", function() -> void {
+            this.vars.score += 1
+            this.playSound("coin")
+            this.particles("#ffd43b", 14)
+            this.destroy()
+        })
+    }
+}

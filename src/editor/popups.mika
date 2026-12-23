@@ -21,6 +21,7 @@ import editor.funcbox
 import editor.finder
 import editor.layout
 import editor.docking
+from editor.ui import UI
 from editor.session import Session
 
 function fileMenu(Session app) -> void {
@@ -31,8 +32,7 @@ function fileMenu(Session app) -> void {
     float y = app.popY
     app.closePopup()
     if (got == 0) {
-        project.commit(app)
-        project.create(app, "")
+        app.openPopup("newProject", 0.0, 0.0)
     }
     if (got == 1) { app.openPopup("open", x, y) }
     if (got == 2) { app.openPopup("samples", x, y) }
@@ -51,6 +51,66 @@ function fileMenu(Session app) -> void {
     if (got == 10) { player.export(app) }
     if (got == 11) { transfer.showFolder(app) }
     if (got == 13) { app.quit = true }
+}
+// 새 프로젝트: 2D인지 3D인지 정한다. 나중에 바꿀 수 없다
+function newProject(Session app) -> void {
+    UI u = app.ui
+    if (!widgets.dialog(app, "새 프로젝트", 560.0, 326.0)) { return }
+    float x = app.popX + 18.0
+    float y = app.popY + 60.0
+    float w = (app.boxW - 48.0) / 2.0
+    float h = 206.0
+    list<string> names = ["2D", "3D"]
+    list<string> helps = ["평면에서 움직이는 게임", "공간에서 움직이는 게임"]
+    list<string> more = ["플랫포머, 슈팅, 퍼즐", "카메라와 빛, 3D 모델(glb, gltf, obj)"]
+    int got = -1
+    for i in (0..1) {
+        float cx = x + float(i) * (w + 12.0)
+        bool hot = u.over(cx, y, w, h)
+        app.g.frame(cx, y, w, h, 6.0, hot ? app.t.soft : app.t.edit, hot ? app.t.main : app.t.line, hot ? 2.0 : 1.0)
+        float mx = cx + w / 2.0
+        float my = y + 68.0
+        if (i == 0) {
+            app.g.rect(mx - 58.0, my + 24.0, 116.0, 6.0, 2.0, app.t.faint)
+            app.g.rect(mx - 40.0, my - 16.0, 40.0, 40.0, 4.0, app.t.main)
+            app.g.rect(mx + 14.0, my - 18.0, 28.0, 28.0, 14.0, app.t.warn)
+        } else {
+            cube(app, mx, my - 4.0, 30.0)
+        }
+        app.g.textCenter(names[i], cx, y + 118.0, w, 26.0, 19.0, true, app.t.ink)
+        app.g.textCenter(helps[i], cx, y + 146.0, w, 20.0, 13.0, false, app.t.ink)
+        app.g.textCenter(more[i], cx, y + 168.0, w, 20.0, 12.0, false, app.t.dim)
+        u.spot("new:" + names[i], cx, y, w, h)
+        if (hot && u.pressed) { got = i }
+    }
+    app.g.textCenter("만든 뒤에는 바꿀 수 없습니다", app.popX, y + h + 14.0, app.boxW, 18.0, 12.0, false, app.t.dim)
+    if (got < 0) { return }
+    app.closePopup()
+    if (app.untouched && app.undos.len() == 0 && app.p.scenes.len() == 1 && app.scene().objects.len() == 0) {
+        // 처음 켤 때 만들어 둔 빈 프로젝트를 그대로 쓴다
+        if (got == 1) { project.deepen(app) }
+        app.untouched = false
+        return
+    }
+    project.commit(app)
+    project.create(app, "", got == 1)
+}
+// 선으로 그린 정육면체. 뒤에 가린 모서리(1번)로 가는 선은 뺀다
+function cube(Session app, float x, float y, float n) -> void {
+    list<float> xs = []
+    list<float> ys = []
+    for i in (0..7) {
+        float a = float(i % 2) * 2.0 - 1.0
+        float b = float(i / 2 % 2) * 2.0 - 1.0
+        float c = float(i / 4) * 2.0 - 1.0
+        xs.push(x + (a * 0.86 + c * 0.86) * n / 1.4)
+        ys.push(y + ((c - a) * 0.5 - b) * n / 1.4)
+    }
+    for i in (0..7) {
+        for bit in [1, 2, 4] {
+            if (i / bit % 2 == 0 && i != 1 && i + bit != 1) { app.g.line(xs[i], ys[i], xs[i + bit], ys[i + bit], 2.5, app.t.main, 1.0) }
+        }
+    }
 }
 function editMenu(Session app) -> void {
     bool some = app.canvas.selected != 0 || app.obj() != null
@@ -94,23 +154,33 @@ function windowsMenu(Session app) -> void {
 }
 // 모양 고르기: 기본 도형, 글자, 프로젝트의 그림
 function shapePopup(Session app, Obj o) -> void {
+    bool deep = app.p.space && !o.fixed
     list<string> names = widgets.plainShapes()
+    if (deep) {
+        names = gfx.solidNames()
+        names.push("text")
+    }
     list<string> labels = []
     for n in names { labels.push(gfx.shapeLabel(n)) }
     labels.push("-")
     list<string> pictures = app.srcs.pictures()
+    int flat = pictures.len()
+    if (deep) {
+        for n in app.srcs.models() { pictures.push(n) }
+    }
     for n in pictures { labels.push("소스: " + n) }
-    if (pictures.len() == 0) { labels.push("!소스 저장소에 그림이 없음") }
-    int got = widgets.menu(app, labels, o.shape == "image" ? "소스: " + o.image : gfx.shapeLabel(o.shape), 250.0)
+    if (pictures.len() == 0) { labels.push(deep ? "!소스 저장소에 그림과 모델이 없음" : "!소스 저장소에 그림이 없음") }
+    int got = widgets.menu(app, labels, o.shape == "image" || o.shape == "model" ? "소스: " + o.image : gfx.shapeLabel(o.shape), 250.0)
     if (got < 0) { return }
     if (got < names.len()) {
         o.shape = names[got]
         if (o.shape == "text" && o.text == "") { o.text = "글자" }
     } else {
-        o.shape = "image"
+        o.shape = got - names.len() - 1 < flat ? "image" : "model"
         o.image = pictures[got - names.len() - 1]
         assets.needs(app, o, o.image)
     }
+    app.changed()
     app.closePopup()
 }
 function colorPopup(Session app, string current) -> string {
@@ -156,7 +226,7 @@ function argPopup(Session app) -> void {
     }
     if (labels.len() == 0) {
         widgets.panel(app, app.popX, app.popY, 270.0, 40.0)
-        app.g.text(par.kind in ["image", "source", "music"] ? (par.kind == "music" ? "소스 저장소에 소리를 넣으세요" : "소스 저장소에 파일을 넣으세요") : "먼저 함수 블록을 만드세요", app.popX + 14.0, app.popY + 11.0, 13.0, app.t.dim)
+        app.g.text(par.kind in ["image", "source", "music", "model"] ? (par.kind == "music" ? "소스 저장소에 소리를 넣으세요" : (par.kind == "model" ? "소스 저장소에 3D 모델을 넣으세요" : "소스 저장소에 파일을 넣으세요")) : "먼저 함수 블록을 만드세요", app.popX + 14.0, app.popY + 11.0, 13.0, app.t.dim)
         return
     }
     bool nested = app.editPath.len() > 0 || app.editMode == "args"
@@ -167,6 +237,7 @@ function argPopup(Session app) -> void {
     if (got < values.len()) {
         if (nested) { args.setArg(app, expr.quote(values[got], "\"")) } else { b.args[n] = values[got] }
         // 소리 파일은 로드해야 난다
+        if (par.kind == "model") { assets.needs(app, app.obj(), values[got]) }
         if (par.kind in ["sound", "music"] && values[got] in app.srcs.sounds()) { assets.needs(app, app.obj(), values[got]) }
         app.closePopup()
         return
@@ -243,7 +314,7 @@ function exprPopup(Session app, Block b, int n, string kind) -> void {
     for v in app.obj().fieldNames { vars.push("this." + v) }
     for v in app.p.varNames { vars.push(v) }
     if (vars.len() > 0) { y = funcbox.chips(app, vars[0:12], y, mode, id) }
-    y = funcbox.chips(app, ["x", "y", "vx", "vy", "mouseX", "mouseY", "time"], y, mode, id)
+    y = funcbox.chips(app, (app.p.space ? "x y z vx vy vz ry dir time" : "x y vx vy mouseX mouseY time").split(" "), y, mode, id)
     if (!letters) {
         y = funcbox.chips(app, ["random(1, 10)", "distance(\"mouse\")", "clamp(x, 0, 10)"], y, mode, id)
         y = funcbox.chips(app, [" + ", " - ", " * ", " / ", " > ", " < ", " == ", " && ", " || "], y, mode, id)
@@ -382,13 +453,15 @@ function popups(Session app) -> void {
         }
     } else if (kind == "scene") {
         scenePopup(app)
+    } else if (kind == "newProject") {
+        newProject(app)
     } else if (kind == "samples") {
         list<string> samples = files.folders("samples")
         int got = widgets.menu(app, samples, "", 220.0)
         if (got >= 0) {
             app.closePopup()
             project.commit(app)
-            project.create(app, samples[got])
+            project.create(app, samples[got], false)
         }
     } else if (kind == "open") {
         list<string> names = files.folders("projects")

@@ -1,0 +1,26 @@
+import MikaEngine
+from project import Vars
+
+class Lift : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("움직이는 발판", "box")
+        Vars this.vars = vars
+        this.place(260, 55, 140, 20)
+        this.setColor("#ffd43b")
+        this.z = -560
+        this.d = 140
+        this.physics = "solid"
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            while (true) {
+                this.glideXYZ(3, 560, 55, -560)
+                this.wait(0.5)
+                this.glideXYZ(3, 260, 55, -560)
+                this.wait(0.5)
+                this.tick()
+            }
+        })
+    }
+}
