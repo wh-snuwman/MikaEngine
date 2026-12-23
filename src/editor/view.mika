@@ -1,6 +1,6 @@
 // 테스트 프로그램(tools/tester)에 화면을 내주는 창구. 시험 창은 숨은 데스크톱에 있어서 밖에서는 찍을 수 없다.
 // 클릭과 계산은 매 프레임 하고, 그리기는 1초에 한 번만 해서 파일로 내준다. (환경 변수 MIKA_VIEW=1 일 때만)
-//   .mika/view.raw = 아래 줄부터 BGRA,  .mika/view.txt = 너비 높이 몇 번째
+//   .mika/view.raw = 아래 줄부터 BGRA,  .mika/view.txt = 너비 높이 몇 번째 무대x 무대y 무대너비 무대높이 (픽셀)
 import graphics
 from editor.editor import Editor
 from editor.autotest import Script
@@ -22,7 +22,7 @@ class View {
         float this.last = 0.0
         float this.tick = 0.0
     }
-    function give() -> void {
+    function give(Editor e) -> void {
         int w = graphics.windowWidth()
         int h = graphics.windowHeight()
         if (w < 1 || h < 1) { return }
@@ -35,7 +35,8 @@ class View {
         _lseek(this.file, 0, 0)
         _write(this.file, this.box, w * h * 4)
         this.count += 1
-        file.write(".mika/view.txt", "${w} ${h} ${this.count}") else false
+        float k = e.g.scale
+        file.write(".mika/view.txt", "${w} ${h} ${this.count} ${int(e.sx * k + 0.5)} ${int(e.sy * k + 0.5)} ${int(e.sw * k)} ${int(e.sh * k)}") else false
     }
     // 한 프레임. 그림은 1초에 한 번이나 시험이 화면을 찍을 때만 새로 그린다
     function frame(Editor e, Script test) -> void {
@@ -48,7 +49,7 @@ class View {
         if (look) {
             this.last = now
             test.look = false
-            this.give()
+            this.give(e)
             _flushall()     // 모아 둔 시험 기록도 같이 내보낸다
             graphics.swapBuffers()
         }

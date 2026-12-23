@@ -17,7 +17,7 @@
   1. `session.mika`의 `Session`: 상태와 어디서나 쓰는 작은 동작
   2. 화면과 기능 파일: `Session app`을 받는 함수들. `stageview.stage(app, ...)`처럼 파일 이름을 붙여 부른다
   3. `editor.mika`의 `Editor : Session`: 화면 배치와 한 프레임
-- 화면: `topbar`, `hierarchy`, `stageview`, `inspector`, `workspace`(블록과 코드), `dockview`(콘솔, 문제, AI 탭)
+- 화면: `chrome`(아이콘 단추, 탭, 파일 목록, 상태 줄), `topbar`, `hierarchy`, `stageview`, `inspector`, `workspace`(블록과 코드), `dockview`(콘솔, 문제, AI 탭)
 - 창과 메뉴: `popups`, `preferences`, `objectbox`, `sourcebox`, `funcbox`, `finder`, `widgets`(틀)
 - 동작: `project`, `saving`, `sync`(코드와 블록 잇기), `player`(실행과 빌드), `objects`, `assets`, `transfer`, `args`, `zones`, `assistant`, `actions`(단축키)
 - 블록 필드와 끌기: `src/editor/canvas.mika`, 블록 겉모양: `src/editor/skin.mika`

@@ -102,10 +102,11 @@ sealed class Engine
             }
             var size = File.ReadAllText(Path.Combine(temp, @".mika\view.txt")).Split(' ');
             int width = int.Parse(size[0]), height = int.Parse(size[1]);
+            int left = Math.Clamp(int.Parse(size[3]), 0, width - 1), top = Math.Clamp(int.Parse(size[4]), 0, height - 1);
             byte[] raw;
             using (var f = new FileStream(Path.Combine(temp, @".mika\view.raw"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) { raw = new byte[width * height * 4]; f.ReadExactly(raw); }
-            // 위의 제목 줄(48)과 아래의 실행 줄(44)을 뺀 무대만
-            return Png(raw, width, height, 48, 44);
+            // 메뉴와 상태 줄을 뺀 무대만
+            return Png(raw, width, height, left, top, Math.Clamp(int.Parse(size[5]), 1, width - left), Math.Clamp(int.Parse(size[6]), 1, height - top));
         }
         finally
         {
@@ -120,22 +121,21 @@ sealed class Engine
         foreach (string d in Directory.GetDirectories(from)) Copy(d, Path.Combine(to, Path.GetFileName(d)));
     }
     // raw는 아래 줄부터 BGRA
-    static byte[] Png(byte[] raw, int width, int height, int top, int bottom)
+    static byte[] Png(byte[] raw, int width, int height, int left, int top, int cols, int rows)
     {
-        int rows = height - top - bottom;
-        var lines = new byte[rows * (width * 3 + 1)];
+        var lines = new byte[rows * (cols * 3 + 1)];
         int at = 0;
-        for (int y = top; y < height - bottom; y++)
+        for (int y = top; y < top + rows; y++)
         {
             lines[at++] = 0;
-            int from = (height - 1 - y) * width * 4;
-            for (int x = 0; x < width; x++, from += 4) { lines[at++] = raw[from + 2]; lines[at++] = raw[from + 1]; lines[at++] = raw[from]; }
+            int from = ((height - 1 - y) * width + left) * 4;
+            for (int x = 0; x < cols; x++, from += 4) { lines[at++] = raw[from + 2]; lines[at++] = raw[from + 1]; lines[at++] = raw[from]; }
         }
         var packed = new MemoryStream();
         using (var z = new ZLibStream(packed, CompressionLevel.Optimal, true)) z.Write(lines);
         var png = new MemoryStream();
         png.Write([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-        Chunk("IHDR", [.. Big(width), .. Big(rows), 8, 2, 0, 0, 0]);
+        Chunk("IHDR", [.. Big(cols), .. Big(rows), 8, 2, 0, 0, 0]);
         Chunk("IDAT", packed.ToArray());
         Chunk("IEND", []);
         return png.ToArray();

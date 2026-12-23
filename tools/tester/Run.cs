@@ -43,7 +43,7 @@ sealed class Run(Case test, int round)
             if (!File.Exists(note)) return;
             using var small = new StreamReader(Open(note));
             var parts = small.ReadToEnd().Split(' ');
-            if (parts.Length != 3 || !int.TryParse(parts[0], out int w) || !int.TryParse(parts[1], out int h) || !int.TryParse(parts[2], out int now) || now == stamp) return;
+            if (parts.Length < 3 || !int.TryParse(parts[0], out int w) || !int.TryParse(parts[1], out int h) || !int.TryParse(parts[2], out int now) || now == stamp) return;
             var got = new byte[w * h * 4];
             using (var raw = Open(Path.Combine(folder, @".mika\view.raw"))) raw.ReadExactly(got);
             // OpenGL은 아래 줄부터 준다
