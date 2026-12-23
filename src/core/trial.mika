@@ -1,5 +1,6 @@
 // 시험용: 창 없이 게임을 돌리고 상태를 찍는다. 키와 마우스도 정해진 대로 넣는다.
 // 즉시 실행기와 컴파일된 게임이 같은 결과를 내는지 이것으로 비교한다.
+import core.blocks
 import core.world
 from core.world import World
 
@@ -29,4 +30,98 @@ function play(World w, int ticks) -> void {
     }
     w.stopAll()
     for line in w.log { print(line) }
+}
+
+// ---- AI가 게임을 돌려 볼 때 쓰는 것. 바로 실행(editor/outside.mika)과 컴파일된 게임(MikaEngine.mika)이 같이 쓴다 ----
+
+// 긴 글은 앞부분만
+function brief(string s) -> string { return s.len() > 160 ? s[0:160] + "..." : s }
+
+// 시간에 맞춘 입력 하나: right@0-2  space@1  click:0:-50@1.5  mouse:20:0@0-1
+class Press {
+    function init(string text) {
+        list<string> half = text.split("@")
+        list<string> this.what = half[0].trim().split(":")
+        list<string> span = half.len() > 1 ? half[1].split("-") : ["0"]
+        int this.from_ = int((float(span[0]) else 0.0) * 60.0) + 1
+        int this.to = span.len() > 1 ? int((float(span[1]) else 0.0) * 60.0) : this.from_ + 5
+    }
+}
+class Input {
+    function init(string text) {
+        list<Press> this.all = []
+        string this.bad = ""
+        list<string> mouse = ["click", "rightclick", "mouse"]
+        for part in text.split(",") {
+            if (part.trim() == "") { continue }
+            Press k = Press(part)
+            if (!(k.what[0] in mouse)) { k.what[0] = blocks.keyId(k.what[0]) }
+            if (!(k.what[0] in mouse) && !(k.what[0] in blocks.keyNames())) { this.bad = "모르는 키예요: ${part.trim()}. 쓸 수 있는 것: ${" ".join(blocks.keyNames())} click:x:y rightclick:x:y mouse:x:y" }
+            this.all.push(k)
+        }
+    }
+    // i번째 틱에 들어갈 입력을 넣는다
+    function feed(World w, int i) -> void {
+        for k in this.all {
+            string key = k.what[0]
+            if (key == "click" || key == "rightclick" || key == "mouse") {
+                if (i < k.from_ || i > k.to) { continue }
+                w.input.mouseX = k.what.len() > 1 ? float(k.what[1]) else 0.0 : 0.0
+                w.input.mouseY = k.what.len() > 2 ? float(k.what[2]) else 0.0 : 0.0
+                if (key == "click") {
+                    if (i == k.from_) { w.input.clicked = true }
+                    w.input.down = i < k.to
+                }
+                if (key == "rightclick") {
+                    if (i == k.from_) { w.input.rightClicked = true }
+                    w.input.rightHeld = i < k.to
+                }
+                continue
+            }
+            if (i == k.from_) {
+                w.input.held[key] = true
+                w.input.pressed.push(key)
+            }
+            if (i == k.to) {
+                w.input.held[key] = false
+                w.input.released.push(key)
+            }
+        }
+    }
+}
+// 1초마다의 상태. 두 번째부터는 달라진 오브젝트만 적어서 오래 돌려도 읽을 만하게 한다
+class Watch {
+    function init() {
+        dict<int:string> this.last = {}
+        string this.scene = ""
+    }
+    function state(World w, int second, string vars) -> string {
+        string s = "${second}초 장면=${w.sceneName}${vars}"
+        if (w.ended != "") { s += " 끝남=[${w.ended}]" }
+        if (w.sceneName != this.scene) { this.last = {} }
+        this.scene = w.sceneName
+        dict<int:string> now = {}
+        int shown = 0
+        int same = 0
+        int more = 0
+        dict<string:int> named = {}     // 복제본이 수백 개여도 이름마다 몇 개만 적는다
+        for a in w.actors {
+            string text = w.captionOf(a)
+            string line = "${a.name} (${world.numText(a.x)}, ${world.numText(a.y)}) ${world.numText(a.w)}x${world.numText(a.h)}${a.visible ? "" : " 안 보임"}${text == "" ? "" : " \"${brief(text)}\""}"
+            now[a.id] = line
+            if (a.id in this.last && this.last[a.id] == line) {
+                same += 1
+            } else if (shown < 60 && named.get(a.name, 0) < 6) {
+                shown += 1
+                named[a.name] = named.get(a.name, 0) + 1
+                s += "\n  " + line
+            } else {
+                more += 1
+            }
+        }
+        this.last = now
+        if (more > 0) { s += "\n  ... 달라진 것 ${more}개 더" }
+        if (same > 0) { s += "\n  (그대로인 것 ${same}개)" }
+        return s
+    }
 }

@@ -8,10 +8,13 @@ import core.blocks
 import core.store
 import core.runtime
 import core.sound
-import core.world
+import core.trial
 import editor.ai
 from core.model import Project, Scene, Obj
 from core.blocks import Catalog
+
+// 이 글이 나오면 tools/cli가 게임을 컴파일해서 대신 돌린다 (MikaEngine.mika의 --probe)
+function needsBuild() -> string { return "컴파일해야 하는 게임이에요" }
 
 function make(string folder, string name) -> bool {
     Project p = Project(name)
@@ -66,67 +69,30 @@ function sync(string folder) -> list<string> {
     return bad.len() > 0 ? bad : ai.compileCheck(p, cat)
 }
 
-function state(runtime.Runner w, int second) -> string {
-    string s = "${second}초 장면=${w.sceneName}"
-    for name in w.vars.keys() { s += " ${name}=${w.vars[name].text()}" }
-    if (w.ended != "") { s += " 끝남=[${w.ended}]" }
-    int n = 0
-    for a in w.actors {
-        n += 1
-        if (n > 60) { continue }
-        string more = w.captionOf(a) == "" ? "" : " \"${w.captionOf(a)}\""
-        s += "\n  ${a.name} (${world.numText(a.x)}, ${world.numText(a.y)}) ${world.numText(a.w)}x${world.numText(a.h)}${a.visible ? "" : " 안 보임"}${more}"
-    }
-    return s + (n > 60 ? "\n  ... 모두 ${n}개" : "")
-}
-class Press {
-    function init(string text) {
-        list<string> half = text.split("@")
-        list<string> this.what = half[0].trim().split(":")
-        list<string> span = half.len() > 1 ? half[1].split("-") : ["0"]
-        int this.from_ = int((float(span[0]) else 0.0) * 60.0) + 1
-        int this.to = span.len() > 1 ? int((float(span[1]) else 0.0) * 60.0) : this.from_ + 5
-    }
+function varsOf(runtime.Runner w) -> string {
+    string s = ""
+    for name in w.vars.keys() { s += " ${name}=${trial.brief(w.vars[name].text())}" }
+    return s
 }
 function run(string folder, int seconds, string input) -> bool {
     Catalog cat = Catalog()
     Project p = store.loadFolder(folder, cat) else return
     list<string> bad = model.check(p, cat)
     if (bad.len() > 0) { return error("먼저 고칠 문제가 있어요: " + bad[0]) }
-    if (model.needsBuild(p)) { return error("컴파일해야 하는 코드가 있어서 모의 실행은 할 수 없어요. 검사는 됩니다") }
-    list<Press> presses = []
-    for part in input.split(",") {
-        if (part.trim() != "") { presses.push(Press(part)) }
-    }
+    if (model.needsBuild(p)) { return error(needsBuild()) }
+    trial.Input input_ = trial.Input(input)
+    trial.Watch watch = trial.Watch()
+    if (input_.bad != "") { return error(input_.bad) }
     var w = runtime.Runner(p, folder, cat, sound.Sound(false))
+    w.savePath = ""     // 시험 삼아 돌린 것이 사용자의 저장을 읽거나 바꾸지 않게 한다
     w.start("")
-    print(state(w, 0))
+    print(watch.state(w, 0, varsOf(w)))
     for i in (1..seconds * 60) {
-        for k in presses {
-            string key = k.what[0]
-            if (key == "click" || key == "mouse") {
-                if (i < k.from_ || i > k.to) { continue }
-                w.input.mouseX = k.what.len() > 1 ? float(k.what[1]) else 0.0 : 0.0
-                w.input.mouseY = k.what.len() > 2 ? float(k.what[2]) else 0.0 : 0.0
-                if (key == "click") {
-                    if (i == k.from_) { w.input.clicked = true }
-                    w.input.down = i < k.to
-                }
-                continue
-            }
-            if (i == k.from_) {
-                w.input.held[key] = true
-                w.input.pressed.push(key)
-            }
-            if (i == k.to) {
-                w.input.held[key] = false
-                w.input.released.push(key)
-            }
-        }
+        input_.feed(w, i)
         w.tick()
         for line in w.printed { print("출력: " + line) }
         w.printed.clear()
-        if (i % 60 == 0) { print(state(w, i / 60)) }
+        if (i % 60 == 0) { print(watch.state(w, i / 60, varsOf(w))) }
     }
     w.stopAll()
     for line in w.log { print("문제: " + line) }

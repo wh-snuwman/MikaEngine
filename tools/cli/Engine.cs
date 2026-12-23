@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.IO.Compression;
 using System.Text;
 using MikaEngine.Tester;
 
@@ -71,82 +70,113 @@ sealed class Engine
         // 살펴보지 못했으면 안전하다고 하지 않는다
         return code == 0 ? [] : text == "" ? ["코드를 살펴보지 못했어요"] : [.. text.Split('\n')];
     }
-    public async Task<string> Simulate(Workspace w, int seconds, string input, CancellationToken stop)
+    /// 창 없이 돌려 본 상태. 블록만 쓴 게임은 바로 돌리고, 코드가 있는 게임은 컴파일해서 돌려야 하므로 null
+    public async Task<string?> Simulate(Workspace w, int seconds, string input, CancellationToken stop)
     {
-        var (code, text) = await Run(exe, Root, 60, stop, null, "--run", w.Folder, seconds.ToString(), input);
-        if (code != 0) throw new ToolError(text);
-        return text.Length > 24000 ? text[..12000] + "\n... (가운데 생략) ...\n" + text[^12000..] : text;
+        var (code, text) = await Run(exe, Root, 120, stop, null, "--run", w.Folder, seconds.ToString(), input);
+        if (code != 0) return text.StartsWith("컴파일해야 하는 게임") ? null : throw new ToolError(text);
+        return Short(text);
     }
+    static string Short(string text) => text.Length > 24000 ? text[..12000] + "\n... (가운데 생략) ...\n" + text[^12000..] : text;
 
-    /// 보이지 않는 데스크톱에서 게임을 돌리고 그때의 화면을 PNG로 가져온다
-    public Task<byte[]> Look(Workspace w, double seconds, string[] keys, CancellationToken stop) => Task.Run(() =>
+    string probed = "", probe = "";     // 돌려 보려고 컴파일해 둔 게임의 내용과 그 폴더
+    /// 게임을 컴파일해 보이지 않는 데스크톱에서 정해진 입력으로 빠르게 돌린다. 1초마다의 상태와, shots(초)마다의 화면을 PNG로 돌려준다.
+    /// 진짜 게임과 저장 파일은 바뀌지 않게 사본으로 한다
+    public Task<(string Text, List<byte[]> Shots)> Probe(Workspace w, int seconds, string input, double[] shots, CancellationToken stop) => Task.Run(async () =>
     {
-        string temp = Path.Combine(Path.GetTempPath(), "mika-look-" + Guid.NewGuid().ToString("N")[..8]);
-        try
+        // 명령줄에 그대로 들어가므로 입력에 쓰는 글자만 받는다
+        if (input.Any(c => !char.IsLetterOrDigit(c) && !" ,:@.-".Contains(c))) throw new ToolError("입력은 right@0-2,space@1,click:0:-50@1.5 처럼 써 주세요");
+        var files = w.Files();
+        string now = w.Folder + "\n" + string.Join("\n", files.Select(f => f.Key + "\n" + f.Value));
+        // 게임 폴더에 든 DLL이 불려 오지 않게 실행 파일은 게임 사본 바깥의 빈 폴더에 두고 거기서 켠다
+        string game = Path.Combine(probe, "run", "game.exe");
+        if (now != probed || !File.Exists(game))
         {
-            // 편집기가 저장하더라도 진짜 게임은 바뀌지 않게 사본으로 돌린다
-            Copy(Path.Combine(Root, "src"), Path.Combine(temp, "src"));
-            Copy(w.Folder, Path.Combine(temp, @"projects\t"));
-            Directory.CreateDirectory(Path.Combine(temp, ".mika"));
-            File.WriteAllLines(Path.Combine(temp, "look.txt"), ["wait 10", "play", "until playing yes", "big", .. keys.Select(k => "hold " + k), $"wait {(int)(seconds * 60)}", "shot look"]);
-            using var desktop = new HiddenDesktop();
-            using var child = desktop.Start(exe, "projects/t --test look.txt", temp, new Dictionary<string, string> { ["MIKA_VIEW"] = "1" });
-            _ = Task.Run(() => { try { while (child.Output.ReadLine() != null) { } } catch (Exception e) when (e is IOException or ObjectDisposedException) { } }, CancellationToken.None);
-            string flag = Path.Combine(temp, @".mika\shot.txt");
-            var clock = Stopwatch.StartNew();
-            while (!File.Exists(flag))
-            {
-                stop.ThrowIfCancellationRequested();
-                if (child.Wait(50)) throw new ToolError("게임을 켜지 못했어요. check로 문제를 먼저 확인하세요");
-                if (clock.Elapsed.TotalSeconds > seconds + 40) throw new ToolError("화면이 나오지 않았어요");
-            }
-            var size = File.ReadAllText(Path.Combine(temp, @".mika\view.txt")).Split(' ');
-            int width = int.Parse(size[0]), height = int.Parse(size[1]);
-            int left = Math.Clamp(int.Parse(size[3]), 0, width - 1), top = Math.Clamp(int.Parse(size[4]), 0, height - 1);
-            byte[] raw;
-            using (var f = new FileStream(Path.Combine(temp, @".mika\view.raw"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) { raw = new byte[width * height * 4]; f.ReadExactly(raw); }
-            // 메뉴와 상태 줄을 뺀 무대만
-            return Png(raw, width, height, left, top, Math.Clamp(int.Parse(size[5]), 1, width - left), Math.Clamp(int.Parse(size[6]), 1, height - top));
+            // main.mika는 위험한 코드 검사에서 빠지므로 엔진이 새로 쓴 것만 컴파일한다
+            if (await Check(w, stop) is { Count: > 0 } bad) throw new ToolError("먼저 고칠 문제가 있어요:\n" + string.Join("\n", bad.Take(10)));
+            files = w.Files();
+            now = w.Folder + "\n" + string.Join("\n", files.Select(f => f.Key + "\n" + f.Value));
+            Forget();
+            probe = Path.Combine(Path.GetTempPath(), "mika-look-" + Guid.NewGuid().ToString("N")[..8]);
+            string to = Path.Combine(probe, "game");
+            game = Path.Combine(probe, "run", "game.exe");
+            Directory.CreateDirectory(Path.GetDirectoryName(game)!);
+            Copy(w.Folder, to);
+            File.WriteAllText(Path.Combine(to, "main.mika"), Peek(files.GetValueOrDefault("main.mika", ""), files.GetValueOrDefault("project.mika", "")));
+            var (code, said) = await Run(Mika, to, 200, stop, new() { ["MIKA_PATH"] = Path.Combine(Root, "src"), ["CCC_OVERRIDE_OPTIONS"] = "", ["NoDefaultCurrentDirectoryInExePath"] = "1" }, "build", "main.mika", "-o", @"..\run\game.exe");
+            if (code != 0) throw new ToolError("게임을 컴파일하지 못했어요. check로 문제를 먼저 확인하세요\n" + said);
+            probed = now;
         }
-        finally
+        string run = Path.Combine(probe, "run");
+        foreach (string old in Directory.GetFiles(run, "shot*.*")) File.Delete(old);
+        File.Delete(Path.Combine(probe, "game", "save.txt"));       // 늘 처음 하는 사람처럼 시작한다
+        string when = string.Join(",", shots.Select(s => s.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)));
+        using var desktop = new HiddenDesktop();
+        using var child = desktop.Start(game, $"--folder ../game --probe {seconds} --keys \"{input} \" --shots \"{when} \" --at shot", run);
+        using var kill = stop.Register(child.Kill);
+        var read = child.Output.ReadToEndAsync(CancellationToken.None);
+        int limit = 60 + seconds * 3;
+        if (await Task.WhenAny(read, Task.Delay(limit * 1000, stop)) != read)
         {
-            for (int i = 0; i < 20 && Directory.Exists(temp); i++)
-                try { Directory.Delete(temp, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Thread.Sleep(100); }
+            child.Kill();
+            stop.ThrowIfCancellationRequested();
+            throw new ToolError($"{limit}초 안에 끝나지 않아서 멈췄어요. 끝나지 않는 반복이 있거나 한 틱에 하는 일이 너무 많아요");
         }
+        stop.ThrowIfCancellationRequested();
+        child.Wait(3000);
+        string text = (await read).Replace("\r", "").Trim();
+        if (child.ExitCode != 0) text += $"\n문제: 게임이 오류로 꺼졌어요 (코드 {child.ExitCode})";
+        var all = new List<byte[]>();
+        for (int i = 1; i <= shots.Length; i++)
+        {
+            string at = Path.Combine(run, $"shot{i}");
+            if (!File.Exists(at + ".txt")) continue;
+            var size = File.ReadAllText(at + ".txt").Split(' ');
+            all.Add(Png(File.ReadAllBytes(at + ".raw"), int.Parse(size[0]), int.Parse(size[1])));
+        }
+        return (Short(text), all);
     }, stop);
+    /// 돌려 보려고 만든 사본을 치운다
+    public void Forget()
+    {
+        for (int i = 0; i < 20 && probe != "" && Directory.Exists(probe); i++)
+            try { Directory.Delete(probe, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Thread.Sleep(100); }
+        (probed, probe) = ("", "");
+    }
+    /// 상태에 게임 변수도 찍히도록 사본의 main.mika에 함수를 하나 더한다
+    static string Peek(string main, string project)
+    {
+        var say = new StringBuilder("\"\"");
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(project, @"^        (float|string|bool|list<\w+>|dict<\w+:\w+>) this\.(\w+) = ", System.Text.RegularExpressions.RegexOptions.Multiline).Take(60))
+        {
+            string name = m.Groups[2].Value, kind = m.Groups[1].Value, value = "this.vars." + name;
+            say.Append($" + \" {name}=\" + " + (kind == "float" ? $"MikaEngine.shortNumber({value})" : kind == "string" ? $"MikaEngine.shortText({value})" : kind == "bool" ? $"({value} ? \"true\" : \"false\")" : $"\"[\" + {value}.len() + \"개]\""));
+        }
+        return main.Replace("\r", "").Replace("    function first() -> string", $"    function peek() -> string {{ return {say} }}\n    function first() -> string");
+    }
+    /// 게임을 몇 초 돌린 뒤의 화면
+    public async Task<byte[]> Look(Workspace w, double seconds, string input, CancellationToken stop)
+    {
+        var (text, shots) = await Probe(w, (int)Math.Ceiling(seconds), input, [seconds], stop);
+        return shots.Count > 0 ? shots[0] : throw new ToolError("화면이 나오지 않았어요\n" + text);
+    }
     static void Copy(string from, string to)
     {
         Directory.CreateDirectory(to);
         foreach (string f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)));
         foreach (string d in Directory.GetDirectories(from)) Copy(d, Path.Combine(to, Path.GetFileName(d)));
     }
-    // raw는 아래 줄부터 BGRA
-    static byte[] Png(byte[] raw, int width, int height, int left, int top, int cols, int rows)
+    /// 아래 줄부터 BGRA로 온 화면을 PNG로. 큰 모니터의 배율로 커진 것은 줄인다
+    byte[] Png(byte[] raw, int width, int height)
     {
-        var lines = new byte[rows * (cols * 3 + 1)];
-        int at = 0;
-        for (int y = top; y < top + rows; y++)
-        {
-            lines[at++] = 0;
-            int from = ((height - 1 - y) * width + left) * 4;
-            for (int x = 0; x < cols; x++, from += 4) { lines[at++] = raw[from + 2]; lines[at++] = raw[from + 1]; lines[at++] = raw[from]; }
-        }
-        var packed = new MemoryStream();
-        using (var z = new ZLibStream(packed, CompressionLevel.Optimal, true)) z.Write(lines);
-        var png = new MemoryStream();
-        png.Write([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-        Chunk("IHDR", [.. Big(cols), .. Big(rows), 8, 2, 0, 0, 0]);
-        Chunk("IDAT", packed.ToArray());
-        Chunk("IEND", []);
-        return png.ToArray();
-        void Chunk(string name, byte[] data)
-        {
-            byte[] body = [.. Encoding.ASCII.GetBytes(name), .. data];
-            uint crc = 0xffffffff;
-            foreach (byte b in body) { crc ^= b; for (int i = 0; i < 8; i++) crc = (crc >> 1) ^ ((crc & 1) != 0 ? 0xedb88320 : 0); }
-            png.Write(Big(data.Length)); png.Write(body); png.Write(Big((int)~crc));
-        }
-        static byte[] Big(int n) => [(byte)(n >> 24), (byte)(n >> 16), (byte)(n >> 8), (byte)n];
+        // Art도 BGRA로 다룬다. 줄 순서만 뒤집고 불투명하게 한다
+        var all = new byte[width * height * 4];
+        for (int y = 0; y < height; y++) Array.Copy(raw, (height - 1 - y) * width * 4, all, y * width * 4, width * 4);
+        for (int i = 3; i < all.Length; i += 4) all[i] = 255;
+        (all, width, height) = Art.Shrink(all, width, height, 1024, false);
+        string file = Path.Combine(Work, $"shot-{Environment.ProcessId}.png");
+        try { Art.Save(file, all, width, height); return File.ReadAllBytes(file); }
+        finally { File.Delete(file); }
     }
 
     // ---- 사람이 쓰는 명령 ----

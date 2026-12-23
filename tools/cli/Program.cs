@@ -21,7 +21,7 @@ static class Program
         new("/image", "/그림", "그림을 만들어 게임 소스로 넣기. /그림 불 뿜는 빨간 용", "/이미지"),
         new("/sound", "/소리", "효과음이나 배경음악을 만들어 게임 소스로 넣기. /소리 동전 줍는 소리", "/음악"),
         new("/listen", "/듣기", "게임 소스의 소리 들어 보기. /듣기 동전. 이름 없이 쓰면 멈춤"),
-        new("/search", "/검색", "웹에서 찾아 보고 답하기 (ChatGPT)", "/웹"),
+        new("/search", "/검색", "웹에서 찾아 보고 답하기 (Claude, ChatGPT)", "/웹"),
         new("/undo", "/되돌리기", "마지막 부탁으로 바뀐 것 되돌리기", "/취소"),
         new("/redo", "/다시하기", "되돌린 것을 다시 하기"),
         new("/diff", "/바뀐것", "마지막 부탁으로 바뀐 줄 보기"),
@@ -82,6 +82,7 @@ static class Program
         finally
         {
             foreach (var a in all) a.Dispose();
+            engine?.Forget();
             tools?.Dispose();
         }
     }
@@ -113,7 +114,7 @@ static class Program
         tools.Draw = all.OfType<Codex>().First().Draw;
         var saved = Load("settings.json");
         ai = Find(who != "" ? who : (string?)saved["ai"] ?? "") ?? (who != "" ? throw new InvalidOperationException("모르는 AI예요: " + who + "  (claude, codex, gemini)") : all[0]);
-        string deep = Named(efforts, effort != "" ? effort : (string?)saved["effort"] ?? "") ?? (effort != "" ? throw new InvalidOperationException("low, medium, high, xhigh, max 중 하나를 써 주세요") : "medium");
+        string deep = Named(efforts, effort != "" ? effort : (string?)saved["effort"] ?? "") ?? (effort != "" ? throw new InvalidOperationException("low, medium, high, xhigh, max 중 하나를 써 주세요") : "high");
         foreach (var a in all)
         {
             // 생각 정도와 부스트는 AI마다 따로 기억한다
@@ -354,6 +355,7 @@ static class Program
     {
         foreach (var a in all) { a.Restart(); a.Session = ""; }
         (seen, handover) = (null, false);
+        tools.Todo = [];
         talk.Clear();
     }
 
@@ -420,6 +422,23 @@ static class Program
         return (got.Pictures, got.Words);
     }
     static bool planned;        // 지난번에 계획 모드로 말했다
+    /// AI가 말을 끝냈지만 일이 덜 끝났으면 이어서 할 말. 다 했거나 더 나아가지 못하면 null
+    static string? Next(ref bool tried, ref int more, ref string mark)
+    {
+        if (tools.ReadOnly || tools.Waiting) return null;
+        var rest = tools.Planned ? tools.Todo.Where(t => !t.Done).Select(t => t.Text).ToList() : [];
+        if (rest.Count > 0)
+        {
+            // 이어서 하라고 했는데 할 일도 파일도 그대로면 멈춘다
+            string now = string.Join("\n", rest) + "\n" + string.Join("\n", work.Files().Select(f => f.Key + "\n" + f.Value));
+            if (now == mark || more++ == 20) { Screen.Under($"할 일이 {rest.Count}개 남았어요. \"계속\"이라고 하면 이어서 해요."); return null; }
+            mark = now;
+            return "todo에 남은 일이 있습니다. 이어서 하세요. 필요 없어진 일은 까닭을 말하고 todo에서 빼세요. 사용자의 답이 꼭 있어야 하면 todo에 waiting을 true로 적고 물어보세요.\n" + string.Join("\n", rest.Select(t => "[ ] " + t));
+        }
+        if (tried || tools.Untried < 4) return null;
+        tried = true;
+        return "여러 곳을 고쳤지만 마지막으로 고친 뒤에 돌려 보지 않았습니다. simulate로 고친 부분까지 가 보고 화면도 shots로 확인하세요. 이상한 것은 고치세요. 앞에서 한 설명은 되풀이하지 말고 새로 알게 된 것만 말하세요.";
+    }
     static async Task<bool> Turn(string text, IReadOnlyList<Shown>? pictures = null)
     {
         pictures ??= [];
@@ -434,28 +453,41 @@ static class Program
         if (bad.Count > 0) about += "사용자가 게임을 해 보는 동안 난 문제:\n" + string.Join("\n", bad) + "\n\n";
         if (handover) about += "사용자가 다른 AI와 나누던 대화를 이어받습니다. 지금까지의 대화:\n" + string.Join("\n", talk.TakeLast(12).Select(t => (t.Me ? "사용자: " : "AI: ") + (t.Text.Length > 1500 ? t.Text[..1500] + "..." : t.Text))) + "\n\n";
         if (pictures.Count > 0) about += "사용자가 이 말에 붙인 그림 (순서대로. see_image로도 볼 수 있습니다):\n" + string.Join("\n", pictures.Select(p => $"{p.Name}: {p.From} ({p.Width}x{p.Height})")) + "\n\n";
-        if (tools.ReadOnly) about += "계획 모드입니다. 파일을 고치지 말고, 무엇을 어떻게 할지 짧게 정리해서 답하세요.\n\n";
+        if (tools.ReadOnly) about += "계획 모드입니다. 파일을 고치지 말고, 무엇을 어떤 순서로 어떻게 할지 부탁의 크기에 맞게 정리해서 답하세요.\n\n";
         else if (planned) about += "계획 모드가 끝났습니다. 이제 파일을 고칠 수 있습니다.\n\n";
+        if (tools.Todo.Any(t => !t.Done)) about += "지난번 할 일에서 남은 것 (사용자가 이어 가기를 바라면 마저 하고, 다른 부탁이면 todo를 새로 적으세요):\n" + string.Join("\n", tools.Todo.Where(t => !t.Done).Select(t => "[ ] " + t.Text)) + "\n\n";
         planned = tools.ReadOnly;
+        (tools.Planned, tools.Waiting, tools.Untried) = (false, false, 0);
         bool ok = false, stopped = false;
+        string said = "";       // 이어서 시킨 것까지 모두
         string problem = "";
         try
         {
             ok = await Busy("생각하는 중", async stop =>
             {
                 string say = about == "" ? text : $"<상황>\n{about.Trim()}\n</상황>\n\n{text}";
-                for (int tries = 1; ; tries++)
+                bool first = true, tried = false;
+                int tries = 1, more = 0;
+                string mark = "";
+                while (true)
                 {
-                    problem = await ai.Ask(say, tries == 1 ? pictures : [], stop);
+                    problem = await ai.Ask(say, first ? pictures : [], stop);
+                    said += ai.Said.Trim() + "\n";
+                    first = false;
                     if (stop.IsCancellationRequested) { stopped = true; return false; }
                     if (problem != "") return false;
-                    if (!work.Dirty) return true;
                     // AI가 검사를 빼먹었으면 대신 해 보고, 남은 문제는 다시 맡긴다
-                    Screen.Status("검사하는 중");
-                    var left = await engine.Check(work, stop);
-                    if (left.Count == 0) return true;
+                    if (work.Dirty) Screen.Status("검사하는 중");
+                    var left = work.Dirty ? await engine.Check(work, stop) : [];
+                    if (left.Count == 0)
+                    {
+                        if (Next(ref tried, ref more, ref mark) is not { } next) return true;
+                        (say, tries) = (next, 1);
+                        Screen.Status("이어서 하는 중");
+                        continue;
+                    }
                     foreach (string l in left.Take(5)) Screen.Under(Screen.Red(l));
-                    if (tries == 3) { problem = "검사에서 나온 문제가 아직 남아 있어요. /undo 로 되돌리거나 다시 부탁해 주세요."; return false; }
+                    if (tries++ == 3) { problem = "검사에서 나온 문제가 아직 남아 있어요. /undo 로 되돌리거나 다시 부탁해 주세요."; return false; }
                     Screen.Status("남은 문제를 고치는 중");
                     say = "엔진 검사에서 나온 문제입니다. 고쳐 주세요.\n" + string.Join("\n", left.Take(40));
                 }
@@ -469,10 +501,10 @@ static class Program
         seen = after;
         Remember();
         var changed = Workspace.Diff(before, after).Where(d => d.Path != "main.mika").ToList();
-        if (ai.Said.Trim() != "")
+        if (said.Trim() != "")
         {
             talk.Add((true, text));
-            talk.Add((false, ai.Said.Trim()));
+            talk.Add((false, said.Trim()));
             handover = false;
         }
         if (stopped) Screen.Under("멈췄어요.");
@@ -505,7 +537,7 @@ static class Program
                 double at = double.TryParse(rest, System.Globalization.CultureInfo.InvariantCulture, out double s) ? Math.Clamp(s, 0.5, 10) : 1;
                 byte[]? png = null;
                 if (!await Trust()) break;
-                await Try("화면을 가져오는 중", async stop => { png = await engine.Look(work, at, [], stop); return $"{at:0.#}초 뒤의 화면"; });
+                await Try("화면을 가져오는 중", async stop => { png = await engine.Look(work, at, "", stop); return $"{at:0.#}초 뒤의 화면"; });
                 if (png == null) break;
                 string file = Path.Combine(engine.Work, "look.png");
                 File.WriteAllBytes(file, png);
@@ -513,12 +545,16 @@ static class Program
                 break;
             case "/run":
                 int seconds = int.TryParse(rest, out int n) ? Math.Clamp(n, 1, 30) : 3;
+                bool compile = false;
+                static string First(string text) => text.Split('\n') is { Length: > 40 } all ? string.Join("\n", all.Take(40)) + "\n" + Screen.Dim($"... {all.Length - 40}줄 더") : text;
                 await Try("돌려 보는 중", async stop =>
                 {
                     if (await engine.Check(work, stop) is { Count: > 0 } bad) return Screen.Red(string.Join("\n", bad));
-                    var lines = (await engine.Simulate(work, seconds, "", stop)).Split('\n');
-                    return string.Join("\n", lines.Take(40)) + (lines.Length > 40 ? "\n" + Screen.Dim($"... {lines.Length - 40}줄 더") : "");
+                    if (await engine.Simulate(work, seconds, "", stop) is { } text) return First(text);
+                    compile = true;
+                    return Screen.Dim("코드가 있는 게임이라 컴파일해서 돌려요.");
                 });
+                if (compile && await Trust()) await Try("컴파일해서 돌려 보는 중", async stop => First((await engine.Probe(work, seconds, "", [], stop)).Text));
                 break;
             case "/build":
                 await Try("exe를 만드는 중", async stop => "만들었어요: " + await engine.Export(work, stop));
@@ -554,7 +590,7 @@ static class Program
                 break;
             case "/search":
                 if (rest == "") { Screen.Under("무엇을 찾을지 써 주세요. 예: /검색 플랫폼 게임에서 점프를 기분 좋게 만드는 법"); break; }
-                if (ai is not Codex) { Screen.Under("웹 검색은 ChatGPT로 이야기할 때 돼요. /ai chatgpt 로 바꿔 보세요."); break; }
+                if (ai is Gemini) { Screen.Under("웹 검색은 Claude나 ChatGPT로 이야기할 때 돼요. /ai 로 바꿔 보세요."); break; }
                 await Turn("웹에서 찾아보고, 본 곳과 함께 짧게 알려 줘. 파일은 고치지 마: " + rest);
                 break;
             case "/idea": await Turn("지금 게임을 살펴보고, 다음에 넣으면 더 재미있어질 것을 세 가지만 골라 짧게 말해 줘. 파일은 고치지 마." + (rest == "" ? "" : " 특히 이런 쪽으로: " + rest)); break;

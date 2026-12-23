@@ -20,6 +20,10 @@ sealed class Tools : IDisposable
     /// 이 주소로 부르면 도구 이름 앞에 game_을 붙인다. Gemini는 자기 도구를 막을 때 이름이 같은 read_file, write_file도 함께 뺀다
     public const string Marked = "/game";
     public bool ReadOnly;       // 계획만 세우는 중
+    /// AI가 적은 할 일. 이번 부탁에서 적었거나 고쳤으면 Planned, 사용자의 답을 기다리면 Waiting
+    public List<(bool Done, string Text)> Todo = [];
+    public bool Planned, Waiting;
+    public int Untried;         // 마지막으로 돌려 본 뒤에 고친 횟수
     public readonly Attach Shown;
     /// 설명과 바탕 그림으로 새 그림을 만들어 파일 경로를 돌려준다. 지금 누구와 이야기하든 ChatGPT가 그린다
     public Func<string, string?, bool, CancellationToken, Task<string>> Draw = (_, _, _, _) => throw new ToolError("그림을 만들 수 없어요");
@@ -109,10 +113,13 @@ sealed class Tools : IDisposable
             ("path", "string", "파일 경로", true), ("old_text", "string", "지금 있는 글 그대로 (공백과 줄바꿈 포함)", true), ("new_text", "string", "바꿀 글", true)),
         Tool("delete_file", "오브젝트 파일을 지운다. 장면에서도 빠진다.", ("path", "string", "파일 경로", true)),
         Tool("check", "새 파일을 장면에 넣고, 코드와 이름을 검사하고, 짧게 돌려 보고, 필요하면 컴파일까지 해 본다. 고친 다음에는 꼭 부른다."),
-        Tool("simulate", "창 없이 게임을 빠르게 돌리고 1초마다 변수와 모든 오브젝트의 위치를 알려 준다. 움직임, 충돌, 점수, 끝나는 조건을 확인할 때 쓴다.",
-            ("seconds", "integer", "돌릴 시간. 1~30", true), ("input", "string", "누를 키와 시간(초). 예: right@0-2,space@1,click:0:-50@1.5 (click:x:y는 그 자리를 누르기)", false)),
-        Tool("look", "게임을 몇 초 돌린 뒤의 화면을 그림으로 본다. 배치, 색, 글자가 어떻게 보이는지 확인할 때만 쓴다. 몇 초 걸린다.",
-            ("seconds", "number", "시작하고 몇 초 뒤의 화면인지. 0.5~10", true), ("hold", "string", "그동안 누르고 있을 키. 예: right", false)),
+        Tool("todo", "할 일 목록을 적고 고친다. 단계가 셋 이상인 일은 시작할 때 적고, 하나를 끝낼 때마다 전체 목록을 다시 보낸다. 사용자에게 진행 상황으로 보인다. 남은 일이 있으면 말을 끝내도 엔진이 이어서 하게 한다.",
+            ("items", "string", "한 줄에 하나. 끝난 일은 [x], 남은 일은 [ ]로 시작한다. 예: [x] 플레이어 조작\n[ ] 적 세 종류", true), ("waiting", "boolean", "사용자의 답이 없으면 더 할 수 없을 때만 true", false)),
+        Tool("simulate", "사람 대신 게임을 해 본다. 정한 입력으로 빠르게 돌리고 1초마다 변수와 달라진 오브젝트의 위치를 알려 준다. 움직임, 충돌, 점수, 장면 넘어가기, 끝나는 조건을 확인한다. shots를 쓰면 그때의 화면도 함께 본다. 실제 시간보다 빨리 끝난다.",
+            ("seconds", "integer", "돌릴 시간. 1~60", true), ("input", "string", "누를 것과 시간(초). 예: right@0-2,space@1,click:0:-50@1.5,rightclick:0:0@2,mouse:120:40@0-3 (좌표는 게임 화면 좌표. mouse는 그동안 포인터를 거기 둔다)", false),
+            ("shots", "string", "화면을 볼 때(초). 네 개까지. 예: 0.5,4,9.5", false)),
+        Tool("look", "게임을 몇 초 돌린 뒤의 화면 한 장을 그림으로 본다. 배치, 색, 글자가 어떻게 보이는지 확인할 때 쓴다.",
+            ("seconds", "number", "시작하고 몇 초 뒤의 화면인지. 0.5~60", true), ("input", "string", "그때까지 누를 것. simulate와 같다. 예: enter@0.5,right@1-3", false)),
         Tool("see_image", "그림 하나를 본다. 사용자가 붙인 그림(첨부1)이나 게임의 소스 이름을 쓴다.", ("name", "string", "첨부1 또는 소스 이름", true)),
         Tool("add_image", "사용자가 붙인 그림을 게임의 소스로 넣는다.",
             ("from", "string", "첨부1 같은 첨부 이름", true), ("name", "string", "새 소스 이름. 짧은 한국어", true), ("size", "integer", "긴 쪽의 점 수. 16~1024. 보통 게임에서 보일 크기의 두 배. 기본 256", false), ("replace", "boolean", "같은 이름의 소스가 있으면 바꾼다", false)),
@@ -146,16 +153,27 @@ sealed class Tools : IDisposable
             Stop.ThrowIfCancellationRequested();
             if (name == "look")
             {
-                double at = Math.Clamp(Number(args, "seconds"), 0.5, 10);
-                string hold = Text(args, "hold", false);
-                Note("화면 보기", $"{at:0.#}초 뒤" + (hold == "" ? "" : $"  {hold}"));
-                var keys = hold.Split([',', ' '], StringSplitOptions.RemoveEmptyEntries);
-                if (keys.Any(k => !k.All(char.IsLetterOrDigit))) throw new ToolError("hold에는 키 이름만 쓸 수 있어요");
-                // 화면을 보려면 게임을 진짜로 켠다. AI가 쓴 코드가 사람 모르게 컴퓨터를 건드리지 못하게 한다
-                var risky = await engine.Risks(Work, Stop);
-                if (risky.Count > 0) throw new ToolError("파일이나 프로그램을 다룰 수 있는 코드가 있어서 AI는 게임을 켤 수 없어요. 그 코드를 빼거나 사용자에게 /look 을 부탁하세요:\n" + string.Join("\n", risky.Take(10)));
+                double at = Math.Clamp(Number(args, "seconds"), 0.5, 60);
+                string keys = Text(args, "input", false);
+                Note("화면 보기", $"{at:0.#}초 뒤" + (keys == "" ? "" : $"  {keys}"));
+                await Safe();
                 byte[] png = await engine.Look(Work, at, keys, Stop);
-                return Result(new JsonObject { ["type"] = "image", ["data"] = Convert.ToBase64String(png), ["mimeType"] = "image/png" }, false);
+                Untried = 0;
+                return Result([Image(png)], false);
+            }
+            if (name == "simulate")
+            {
+                int seconds = (int)Math.Clamp(Number(args, "seconds"), 1, 60);
+                string input = Text(args, "input", false);
+                double[] shots = [.. Text(args, "shots", false).Split([',', ' '], StringSplitOptions.RemoveEmptyEntries).Take(4)
+                    .Select(s => double.TryParse(s, System.Globalization.CultureInfo.InvariantCulture, out double n) ? Math.Clamp(n, 0.1, seconds) : throw new ToolError("shots에는 초를 써 주세요. 예: 0.5,4"))];
+                Note("모의 실행", $"{seconds}초  {input}" + (shots.Length > 0 ? $"  화면 {shots.Length}장" : ""));
+                if (Work.Dirty) await engine.Check(Work, Stop);
+                if (shots.Length == 0 && await engine.Simulate(Work, seconds, input, Stop) is { } state) { Untried = 0; return Result(Words(state), false); }
+                await Safe();
+                var (text, seen) = await engine.Probe(Work, seconds, input, shots, Stop);
+                Untried = 0;
+                return Result([Words(text), .. seen.Select(Image)], false);
             }
             if (name == "see_image")
             {
@@ -164,7 +182,7 @@ sealed class Tools : IDisposable
                 (byte[] p, int w, int h) = Art.Load(Picture(which), which);
                 (p, w, h) = Art.Shrink(p, w, h, 1024, false);
                 string file = Path.Combine(engine.Work, $"see-{Environment.ProcessId}.png");
-                try { Art.Save(file, p, w, h); return Result(new JsonObject { ["type"] = "image", ["data"] = Convert.ToBase64String(File.ReadAllBytes(file)), ["mimeType"] = "image/png" }, false); }
+                try { Art.Save(file, p, w, h); return Result(Image(File.ReadAllBytes(file)), false); }
                 finally { File.Delete(file); }
             }
             return Result(Words(await Do(name, args)), false);
@@ -175,11 +193,20 @@ sealed class Tools : IDisposable
             return Result(Words(e.Message), true);
         }
         catch (OperationCanceledException) { return Result(Words("사용자가 멈췄어요"), true); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or FormatException) { return Result(Words("도구를 쓰지 못했어요: " + e.Message), true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or FormatException or System.ComponentModel.Win32Exception) { return Result(Words("도구를 쓰지 못했어요: " + e.Message), true); }
         finally { one.Release(); }
     }
+    /// 화면을 보거나 컴파일해서 돌리려면 게임을 진짜로 켠다. AI가 쓴 코드가 사람 모르게 컴퓨터를 건드리지 못하게 한다
+    async Task Safe()
+    {
+        if (await engine.Risks(Work, Stop) is not { Count: > 0 } risky) return;
+        Untried = 0;        // 해 볼 수 없는 게임이라 더 재촉하지 않는다
+        throw new ToolError("파일이나 프로그램을 다룰 수 있는 코드가 있어서 AI는 게임을 켤 수 없어요. 엔진 기능으로 바꿀 수 있으면 바꾸고(마우스 고정은 this.moveMouse(0, 0)으로 됩니다), 꼭 필요한 코드면 사용자에게 /look 을 부탁하세요:\n" + string.Join("\n", risky.Take(10)));
+    }
+    static JsonObject Image(byte[] png) => new() { ["type"] = "image", ["data"] = Convert.ToBase64String(png), ["mimeType"] = "image/png" };
     static JsonObject Words(string text) => new() { ["type"] = "text", ["text"] = text };
-    static JsonObject Result(JsonNode content, bool bad) => new() { ["content"] = new JsonArray(content), ["isError"] = bad };
+    static JsonObject Result(JsonNode content, bool bad) => Result([content], bad);
+    static JsonObject Result(JsonNode[] content, bool bad) => new() { ["content"] = new JsonArray(content), ["isError"] = bad };
     string Picture(string name) => Shown.Find(name)?.File ?? Work.PictureFile(name) ?? throw new ToolError($"'{name}' 그림이 없어요. list_files로 소스 이름을 확인하세요");
     /// 그림을 만들어 소스로 넣는다. 넣은 이름과 크기를 돌려준다
     public async Task<(string Name, int Width, int Height)> Make(string name, string prompt, bool background, string from, int size, bool replace, CancellationToken stop)
@@ -232,6 +259,7 @@ sealed class Tools : IDisposable
             case "write_file":
             case "edit_file":
                 var (before, after) = name == "write_file" ? Work.Write(path, Text(args, "content")) : Work.Edit(path, Text(args, "old_text"), Text(args, "new_text"));
+                Untried++;
                 if (before == "") Note("새 파일", $"{path}  {after.Count(c => c == '\n')}줄");
                 else
                 {
@@ -249,12 +277,13 @@ sealed class Tools : IDisposable
                 var bad = await engine.Check(Work, Stop);
                 foreach (string b in bad.Take(5)) Screen.Under(Screen.Red(b));
                 return bad.Count == 0 ? "문제 없음" : "문제가 있습니다:\n" + string.Join("\n", bad.Take(40));
-            case "simulate":
-                int seconds = (int)Math.Clamp(Number(args, "seconds"), 1, 30);
-                string input = Text(args, "input", false);
-                Note("모의 실행", $"{seconds}초  {input}");
-                if (Work.Dirty) await engine.Check(Work, Stop);
-                return await engine.Simulate(Work, seconds, input, Stop);
+            case "todo":
+                var items = Text(args, "items").Split('\n').Select(l => l.Trim().TrimStart('-', '*').Trim()).Where(l => l != "")
+                    .Select(l => (Done: l.StartsWith("[x]", StringComparison.OrdinalIgnoreCase), Text: l.StartsWith('[') && l.IndexOf(']') is > 0 and < 4 and var end ? l[(end + 1)..].Trim() : l)).Take(40).ToList();
+                (Todo, Planned, Waiting) = (items, true, Yes(args, "waiting"));
+                Note("할 일", $"{items.Count(i => i.Done)}/{items.Count}");
+                foreach (var (done, what) in items) Screen.Under(done ? Screen.Dim("✓ " + what) : "○ " + what);
+                return items.All(i => i.Done) ? "적었습니다. 모두 끝났습니다" : "적었습니다";
             case "add_image":
                 string which = Text(args, "from");
                 if (Shown.Find(which) is not { } given) throw new ToolError($"'{which}' 첨부가 없어요");

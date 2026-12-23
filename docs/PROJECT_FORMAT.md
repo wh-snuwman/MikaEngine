@@ -155,18 +155,49 @@ class Star : MikaEngine.GameObject {
 - this.log(string): 편집기 콘솔에 남긴다
 
 속성(읽고 쓰기): this.x y w h angle dir vx vy. 읽기만: this.onGround, this.visible, this.scale(), this.mouseX(), this.mouseY(), this.mouseDown(), this.time(), this.stateName(), this.stateTime(), this.animFrame(), this.received()(sendValue로 받은 값), this.rightDown(), this.onScreen(), this.onWall()
-값을 주는 함수: this.touching(이름) key("left") pressed("space") distance(이름) angleTo(이름) count(이름) ray(각도, 길이) other(이름).x random(a, b) loadData("best", 0) abs round floor ceil sqrt pow sign min max clamp(v, a, b) lerp(a, b, t) sin(도) cos(도) text(숫자) number(글자) pad(숫자, 자릿수) sees(이름) rayHit(각도, 길이) cooldown("이름", 초) chance(퍼센트) approach(값, 목표, 양) angleDiff(a, b) loadText("이름", "기본")
+값을 주는 함수(모두 앞에 this.를 붙입니다. this.max(a, b)처럼): touching(이름) key("left") pressed("space") distance(이름) angleTo(이름) count(이름) ray(각도, 길이) other(이름).x random(a, b) loadData("best", 0) abs round floor ceil sqrt pow sign min max clamp(v, a, b) lerp(a, b, t) sin(도) cos(도) text(숫자) number(글자) pad(숫자, 자릿수) sees(이름) rayHit(각도, 길이) cooldown("이름", 초) chance(퍼센트) approach(값, 목표, 양) angleDiff(a, b) loadText("이름", "기본")
 이름 자리에는 "오브젝트 이름", "#태그", "edge"(화면 끝), "mouse", "self"를 씁니다.
 키: left right up down space enter a~z 0~9. 기본 소리: jump coin hit win lose click laser powerup. 소스로 넣은 소리(wav, mp3)는 this.loadSource("이름")으로 로드한 뒤 this.playSound("이름")이나 this.playMusic("이름")으로 틉니다.
 
 # 규칙
 - 계속 도는 반복은 while (true) { ...; this.tick() } 처럼 한 바퀴마다 this.tick()을 부릅니다. this.tick(), this.wait(), this.glide()는 이벤트 코드와 거기서 부른 함수 안에서만 씁니다.
 - 숫자 변수는 float로 만듭니다. 위의 기능으로 되는 일은 위의 기능으로 씁니다. 그래야 사용자가 블록으로도 고칠 수 있습니다. 그 밖의 Mika 코드(클래스, 리스트, 사전, 도우미 함수)도 필요하면 자유롭게 씁니다.
+- 변수(필드, Vars, 지역 변수)와 함수 이름으로 쓸 수 없는 것: 위에 나온 속성과 함수 이름 전부(count, text, time, scale, move, turn ...)와 id name tag image shape world alpha layer wall air. foeCount, moveSpeed처럼 뜻을 붙여 짓습니다.
 - Mika에는 기본 인자, 함수 오버로딩, 한글 변수 이름이 없습니다. 글과 숫자는 바로 더할 수 없으니 this.text()로 바꿉니다. return; 뒤에 코드가 이어지면 세미콜론을 붙입니다.
 - 주인공 조작은 onStart에서 this.usePlatformer(속도, 점프) (physics "body")나 this.useArrowKeys(속도)를 한 번 부르는 것이 좋습니다. 점프 15는 약 140 높이라서 발판 사이는 110 이하로 합니다.
 - 계속 나오는 것(총알, 적)은 원본을 this.visible = false로 두고 this.spawn("총알", x, y)로 만듭니다. 만들어진 것의 행동은 onClone에 쓰고, 화면을 벗어나면 this.destroy()를 부릅니다.
 - 벽과 발판은 this.angle로 기울이면 비탈이 되고, 약 50도까지 걸어 올라갑니다. 움직이는 발판은 glide나 vx, vy로 움직이면 위에 있는 것을 태우고 갑니다.
 - 이기는 조건과 지는 조건을 두고 this.endGame("글")로 끝냅니다. 화면 위 글자는 y 230 근처, 바닥은 y -240 근처가 좋습니다.
+
+# Mika 언어
+- 숫자는 float(3.5)와 int(3). 섞어 계산하면 float이고, float을 int에 넣을 때는 int(값)으로 바꿉니다. 목록 번호는 int입니다. 나머지는 int끼리 %로 구합니다.
+- 목록: list<float> this.xs = []   push(v) pop() pop(0) insert(0, v) remove(v) clear() sort() reverse() len()   v in xs   xs[i]   xs[-1]   xs[1:3]   filter(function(float v) -> bool { return v > 1.0 })
+- 사전: dict<string:float> this.price = {"검": 10.0, "활": 20.0}   price["검"]   price.get("창", 0.0)   "창" in price   remove(키) keys() len()
+- 목록과 사전을 적을 때 float은 10이 아니라 10.0으로 씁니다. 없는 번호나 없는 키를 읽으면 그 이벤트가 멈추므로 먼저 len()이나 in으로 확인합니다.
+- 글: s.len() s.split(",") ", ".join(목록) s.replace(a, b) s.indexOf(a) s.startsWith(a) s.trim() s[0:3]   "${this.text(값)}점"
+- 반복: for v in xs { }   for i in (0..xs.len() - 1) { }  범위는 양쪽 끝을 모두 포함하고, 0..-1은 돌지 않습니다.   while (조건) { }   break continue
+- 조건: if (a && !b || c) { } else if (d) { } else { }   값 고르기: 조건 ? a : b (목록과 사전에는 쓸 수 없습니다)
+- 도우미 클래스와 함수는 오브젝트 파일의 class 바깥에 씁니다. 적, 총알, 벽처럼 많은 것을 오브젝트 하나가 직접 다룰 때 좋습니다. 그런 함수 안에는 this가 없으므로 필요한 값을 인자로 넘깁니다.
+class Wave {
+    function init(string kind, float at) {
+        string this.kind = kind
+        float this.at = at
+    }
+}
+  list<Wave> this.waves = [Wave("벌", 1.0), Wave("곰", 5.0)]   Wave first = this.waves[0]   Wave none = null   none == null
+- 클래스로 만든 것끼리는 ==로 비교할 수 없습니다. 번호를 붙여 번호로 비교합니다.
+- project.mika에는 settings와 Vars만 둡니다. 함수나 클래스를 더하지 않습니다.
+- 상속받은 함수와 이름이 같은 함수를 만들면 받는 값과 결과의 종류가 같아야 합니다. 되도록 다른 이름을 씁니다.
+- 파일, 인터넷, 다른 프로그램, extern은 쓰지 않습니다. 저장은 this.saveData와 this.saveText로 합니다.
+
+# 자주 쓰는 방법
+- 오브젝트끼리 값을 주고받기: 함께 쓰는 값은 this.vars, 한 번 알리는 것은 sendValueTo("적", "맞음", 2), 가까운 것의 속성은 this.other("플레이어").x. 신호는 숨어 있는 원본에게도 갑니다.
+- 만들어진 것마다 다르게: spawn 바로 앞에 this.vars.foeKind = 2 처럼 적어 두고, 적의 init에서 float this.kind = this.vars.foeKind 로 받아 둡니다. onClone에서 읽으면 잇달아 만들었을 때 모두 마지막 값을 읽습니다.
+- 큰 맵: 글로 그린 지도를 줄바꿈으로 이어 두고 placeMap으로 글자마다 오브젝트를 놓습니다. 화면보다 큰 맵은 cameraFollow와 cameraBounds를 함께 씁니다. 구간마다 배경, 적, 장치가 달라지게 합니다.
+- 메뉴, 이야기, 게임, 끝 화면은 장면을 나누거나 this.vars.mode 하나로 나눕니다. 장면을 나누면 goToScene으로 갑니다.
+- 마우스로 둘러보기(1인칭): 매 틱 float dx = this.mouseX() 를 읽고 바로 this.moveMouse(0, 0)으로 가운데로 돌려놓으면 dx가 움직인 양입니다. 얼마든지 돌 수 있습니다. 메뉴에서는 돌려놓지 않습니다. 시험할 때 mouse:10:0@0-1 은 매 틱 10만큼 움직인 것이 됩니다.
+- 각도는 모두 도입니다. this.sin(90)은 1입니다.
+- 오브젝트는 한 장면에 1000개까지입니다. 많이 나오는 것은 화면을 벗어나면 없애거나 다시 씁니다.
 
 # 떼어 둔 블록
 사용자가 블록 화면에서 이벤트에 붙이지 않고 따로 둔 것은 클래스 안에 주석으로 남습니다. 실행되지 않습니다. 고치거나 지우지 마세요.

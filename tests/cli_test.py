@@ -1,6 +1,6 @@
 """대화형 AI(tools/cli) 시험. 진짜 Claude Code, Codex, Gemini CLI에 가짜 AI 서버를 붙이고, 숨긴 콘솔에 키를 눌러 가며 대화한다.
    python tests/cli_test.py 임시폴더 [--show] [--play]   --play는 게임 창을 띄운다(테스트 프로그램은 안 보이는 데스크톱에서 돈다).  Claude Code가 없으면 건너뛰고, 나머지 둘은 있을 때만 시험한다"""
-import ctypes, ctypes.wintypes as w, http.server, json, os, re, shutil, subprocess, sys, threading, time, wave
+import base64, ctypes, ctypes.wintypes as w, http.server, zlib, json, os, re, shutil, subprocess, sys, threading, time, wave
 sys.stdout.reconfigure(encoding="utf-8")
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 temp, show = os.path.abspath(sys.argv[1]), "--show" in sys.argv
@@ -14,6 +14,24 @@ def ok(name, cond, more=""):
     else:
         fails.append(name)
         print("실패:", name, str(more)[:600])
+
+def colors(png):
+    """PNG에 나오는 색 (8비트 RGB, RGBA)"""
+    wide, n, data, at = int.from_bytes(png[16:20], "big"), 4 if png[25] == 6 else 3, b"", 8
+    while at < len(png):
+        size = int.from_bytes(png[at:at + 4], "big")
+        if png[at + 4:at + 8] == b"IDAT": data += png[at + 8:at + 8 + size]
+        at += size + 12
+    data, line, up, out = zlib.decompress(data), wide * n, bytearray(wide * n), set()
+    for y in range(0, len(data), line + 1):
+        kind, row = data[y], bytearray(data[y + 1:y + 1 + line])
+        for i in range(line):
+            a, b, c = row[i - n] if i >= n else 0, up[i], up[i - n] if i >= n else 0
+            p = a + b - c
+            row[i] = (row[i] + (0, a, b, (a + b) // 2, min((a, b, c), key=lambda v: (abs(p - v))))[kind]) & 255
+        out |= {tuple(row[i:i + 3]) for i in range(0, line, n)}
+        up = row
+    return out
 
 CHASER = '''import MikaEngine
 from project import Vars
@@ -32,6 +50,31 @@ class Chaser : MikaEngine.GameObject {
                 this.follow("없는것", 2)
                 this.tick()
             }
+        })
+    }
+}
+'''
+COUNTER = '''import MikaEngine
+from project import Vars
+
+class Step {
+    function init(float size) { float this.size = size }
+}
+
+class Counter : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("셈", "rect")
+        Vars this.vars = vars
+        this.place(0, 100, 40, 40)
+        this.setColor("#ff0000")
+        list<Step> this.steps = [Step(1.0), Step(2.0)]
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void { this.saveData("시험", 1) })
+        this.onUpdate(function() -> void {
+            for s in this.steps { this.vars.score += s.size }
+            if (this.mouseDown()) { this.log("눌림 ${this.text(this.mouseX())}") }
         })
     }
 }
@@ -78,6 +121,17 @@ SCRIPT = {
     "말을 쏟아 봐": [["flood"]],
     "이어서 할 말": [[say("이어서 했어요.")]],
     "새 대화에서 이어": [[say("요약이에요.")]],
+    # 코드가 있어서 컴파일해야 하는 게임도 돌려 보고 화면을 본다. 할 일을 남기고 말을 끝내면 엔진이 이어서 시킨다
+    "크게 만들어 줘": [
+        [use("todo", items="[ ] 세는 것\n[ ] 마무리"), use("write_file", path="scenes/게임/셈.mika", content=COUNTER)],
+        [use("simulate", seconds=3, input="right@0-1,click:5:7@1", shots="0.5,2"), use("simulate", seconds=1, input="없는키@1"), use("todo", items="- [x] 세는 것\n- [ ] 마무리")],
+        [say("절반 했어요.")]],
+    "할 일을 못 끝내 봐": [[use("todo", items="[ ] 못 하는 일")], [say("여기까지예요.")]],
+    "물어보고 해 봐": [[use("todo", items="[ ] 고를 일", waiting=True)], [say("어느 쪽이 좋아요?")]],
+    "여러 번 고쳐 봐": [[use("write_file", path="scenes/게임/셈.mika", content=COUNTER.replace("40, 40", f"{n}, 40")) for n in (41, 42, 43, 44)], [say("네 번 고쳤어요.")]],
+    "[ ] 못 하는 일": [[say("역시 못 하겠어요.")]],        # 남은 할 일은 다음 말에도 붙으므로 새로 하는 말보다 뒤에 둔다
+    "todo에 남은 일이 있습니다": [[use("todo", items="[x] 세는 것\n[x] 마무리")], [say("마무리까지 했어요.")]],
+    "마지막으로 고친 뒤에 돌려 보지 않았습니다": [[use("look", seconds=1, input="right@0-1")], [say("돌려 봤어요.")]],
     "계획만 세워 봐": [[use("write_file", path=P, content="x")], [say("이렇게 할게요.")]],
 }
 # ChatGPT와 Gemini는 한 번 쓰고 한 번 말한다. ChatGPT는 도구를 자바스크립트로 부르고, 우리 도구가 아닌 것도 하나 건드려 본다
@@ -322,14 +376,14 @@ try:
     now = files()
     ok("장면에 들어감", '"추적자.mika"' in now["scenes/게임/_scene.mika"] and '"플레이어", 2' in now[P])
     first = next(a for a in asks if a[0])
-    ok("게임 도구만 준다", first[2] and all(n.startswith("mcp__mikaengine__") or n == "DeferredToolPlaceholder" for n in first[2]), first[2])
+    ok("게임 도구와 웹 검색만 준다", first[2] and all(n.startswith("mcp__mikaengine__") or n in ("DeferredToolPlaceholder", "WebSearch", "WebFetch") for n in first[2]) and "WebSearch" in first[2], first[2])
+    ok("깊게 생각하는 것이 기본이다", '"effort": "high"' in first[3], re.findall(r'"effort[^,}]*', first[3]))
     ok("설명서와 상황을 준다", "this.follow(" in first[3] and "scenes/게임/깃발.mika" in first[3] and "Mika Engine의 터미널 개발 도우미" in first[3])
     flat = json.dumps(results, ensure_ascii=False)
     ok("검사 결과를 돌려준다", "없는것" in flat and "문제 없음" in flat, flat[:1500])
     ok("모의 실행 결과", "2초 장면=게임" in flat)
     ok("화면을 그림으로 준다", '"image"' in flat and "iVBOR" in flat, flat[-500:])
     if '"image"' in flat:
-        import base64
         pic = next(b["source"]["data"] for e, c in results if isinstance(c, list) for b in c if b["type"] == "image")
         open(os.path.join(temp, "look.png"), "wb").write(base64.b64decode(pic))
 
@@ -341,6 +395,7 @@ try:
     ok("AI는 위험한 코드가 든 게임을 켜지 못한다", results and results[-1][0] and "나쁨.mika" in str(results[-1]) and "os" in str(results[-1]), results)
     type_("/바뀐것"); until("]0;훔친 제목"); ready(); ok("글로 터미널을 조종하지 못한다", "켤 수 [2J없었어요." in screen(), screen()[-800:])
     type_("/look"); until("그래도 켤까요?", 30); press(13, "\r"); until("켜지 않았어요."); ready()
+    type_("/run 1"); until("그래도 켤까요?", 40); press(13, "\r"); until("켜지 않았어요.", 10, 2); ready()
     type_("/undo"); until("되돌림  scenes/게임/나쁨.mika"); ready(); ok("위험한 코드를 되돌린다", files() == now)
 
     type_("/undo"); until("되돌림  " + P); ready()
@@ -373,7 +428,6 @@ try:
         ok("잘못된 설계도는 까닭을 알린다", [bool(e) for e, _ in results[-7:]] == [False] * 4 + [True] * 3 and "kazoo" in str(results[-3]) and "H4" in str(results[-2]), [str(r)[:200] for r in results[-7:]])
         type_("/undo"); until("되돌림  sources/index.txt", times=3); ready(); ok("넣은 소리를 되돌린다", files() == start)
         count = len(asks); type_("C:\\없는곳\\a.png 봐 줘"); until("파일이 없어요"); ready(); ok("없는 파일은 보내지 않는다", len(asks) == count)
-        type_("/검색 점프"); until("ChatGPT로 이야기할 때"); ready()
 
     told = lambda key: next((a[3] for a in asks if key in a[3] and a[0]), "")
     type_(f"http://127.0.0.1:{server.server_port}/page 페이지를 읽어 줘"); until("페이지를 읽었어요.", 40); ready()
@@ -399,6 +453,27 @@ try:
 
     type_("검사를 빼먹어 봐"); until("고쳤어요.", 60); until("/undo 되돌리기", 20); ready()
     ok("스스로 다시 고친다", "scenes/보스/왕.mika" in files() and "보스" in files()["main.mika"] and "없는것" not in files()["scenes/보스/왕.mika"])
+
+    results.clear(); count = len(asks); type_("크게 만들어 줘"); until("마무리까지 했어요.", 90); until("/undo 되돌리기", 20); ready()
+    flat = json.dumps(results, ensure_ascii=False)
+    ok("컴파일해야 하는 게임도 돌려 본다", "3초 장면=게임 score=540" in flat and "눌림 " in flat, re.findall(r"\d초 장면[^\\]*|눌림[^\\]*|문제[^\\]*", flat)[:12])
+    ok("돌려 보며 화면도 본다", sum(b["type"] == "image" for e, c in results if isinstance(c, list) for b in c) == 2, flat[-300:])
+    shot = base64.b64decode(next(b["source"]["data"] for e, c in results if isinstance(c, list) for b in c if b["type"] == "image"))
+    ok("화면의 색이 맞다", (255, 0, 0) in colors(shot) and (0, 0, 255) not in colors(shot))
+    ok("해 본 것이 진짜 저장을 바꾸지 않는다", not os.path.exists(os.path.join(game, "save.txt")))
+    ok("모르는 키는 알려 준다", "모르는 키예요" in flat, flat[:1500])
+    ok("할 일을 보여 준다", "할 일  0/2" in screen() and "✓ 세는 것" in screen() and "할 일  2/2" in screen(), screen()[-1500:])
+    ok("남은 일을 이어서 시킨다", any("todo에 남은 일이 있습니다" in a[3] and "[ ] 마무리" in a[3] for a in asks[count:]))
+    count = len(asks); type_("할 일을 못 끝내 봐"); until("할 일이 1개 남았어요", 60); ready()
+    ok("나아가지 못하면 멈춘다", len(asks) == count + 3, len(asks) - count)
+    count = len(asks); type_("물어보고 해 봐"); until("어느 쪽이 좋아요?", 30); ready()
+    ok("답을 기다릴 때는 이어서 시키지 않는다", len(asks) == count + 2, len(asks) - count)
+    results.clear(); type_("여러 번 고쳐 봐"); until("돌려 봤어요.", 60); ready()
+    ok("고치고 안 돌려 봤으면 돌려 보게 한다", "iVBOR" in json.dumps(results), [str(r)[:200] for r in results])
+    type_("/run 1"); until("1초 장면=게임", 30, 1); ready()
+    # main.mika는 위험한 코드 검사에서 빠지므로, 남이 고쳐 둔 것은 돌리기 전에 엔진이 다시 쓴다
+    main = files()["main.mika"]; open(os.path.join(game, "main.mika"), "a", encoding="utf-8").write('\nos.run("echo hit> hit.txt")\n')
+    type_("/look 1"); until("1초 뒤의 화면", 60); ready(); ok("고쳐 둔 main.mika를 돌리지 않는다", files()["main.mika"] == main)
 
     type_("오래 걸리는 일"); until("5 6 7", 30); press(27, "\x1b"); until("멈췄어요.", 15); ready()
     # 일하는 동안에도 고치며 쓸 수 있고, Enter를 치면 다음 차례로 줄을 선다
@@ -466,9 +541,9 @@ try:
         ok("codex: 셸이 없다", "exec_command" not in flat.split("Object.keys(tools)")[-1], flat[-800:])
     if gemini:
         got = [f["name"] for t in json.loads(others["gemini"][0])["tools"] for f in t["functionDeclarations"]]
-        ok("gemini: 게임 도구만 준다", len(got) == 14 and all(n.startswith("mcp_mikaengine_game_") for n in got), got)
+        ok("gemini: 게임 도구만 준다", len(got) == 15 and all(n.startswith("mcp_mikaengine_game_") for n in got), got)
     type_("/exit"); p.wait(10); ok("끝내기", p.returncode == 0, p.returncode)
-    ok("임시 파일을 치운다", not [f for f in os.listdir(env["MIKA_CLI_HOME"]) if f.startswith("mcp-")])
+    ok("임시 파일을 치운다", not [f for f in os.listdir(env["MIKA_CLI_HOME"]) if f.startswith(("mcp-", "shot-"))])
 finally:
     if show or fails: print(screen())
     if p.poll() is None: subprocess.run(["taskkill", "/f", "/t", "/pid", str(p.pid)], stdin=subprocess.DEVNULL, capture_output=True)

@@ -22,6 +22,10 @@ extern function IsWindow(int) -> int
 extern function PeekMessageW(string, int, int, int, int) -> int
 extern function TranslateMessage(string) -> int
 extern function DispatchMessageW(string) -> int
+extern function glReadPixels(int, int, int, int, int, int, string) -> int
+extern function _open(string, int, int) -> int
+extern function _write(int, string, int) -> int
+extern function _close(int) -> int
 
 class Settings {
     function init(string name, int width, int height) {
@@ -183,6 +187,8 @@ class Game : World {
     // main.mika가 고쳐 쓴다
     function first() -> string { return "" }
     function firstScene() -> string { return this.first() }
+    // 게임 변수를 한 줄로. AI가 돌려 볼 때 tools/cli가 만든 사본의 main.mika가 고쳐 쓴다
+    function peek() -> string { return "" }
 
     // 장면에 오브젝트를 놓는다. 나중에 같은 것을 또 만들 수 있게 만드는 법을 간직한다
     function add(function() -> GameObject maker) -> void {
@@ -252,11 +258,72 @@ function pump(string box) -> void {
         DispatchMessageW(box)
     }
 }
+// AI가 돌려 본다. 정해진 입력으로 빠르게 돌리며 1초마다 상태를 찍고, shots(초, 쉼표로 나눔)의 화면을 파일로 남긴다
+//   at1.raw, at2.raw ... = 아래 줄부터 BGRA,  at1.txt = 너비 높이
+function probe(Game game, string scene, int seconds, string keys, string shots, string at) -> void {
+    trial.Input input_ = trial.Input(keys)
+    trial.Watch watch = trial.Watch()
+    if (input_.bad != "") {
+        print("문제: " + input_.bad)
+        return
+    }
+    list<int> when = []
+    for s in shots.split(",") {
+        if (s.trim() != "") { when.push(maxInt(int((float(s) else 1.0) * 60.0), 1)) }
+    }
+    gfx.Gfx g = null
+    if (when.len() > 0) {
+        g = gfx.Gfx(game.width, game.height, "MikaProbe", true)
+        if (!g.ok) {
+            print("문제: 창을 열 수 없어서 화면을 찍지 못했어요")
+            return
+        }
+    }
+    game.start(scene)
+    print(watch.state(game, 0, game.peek()))
+    for i in (1..seconds * 60) {
+        input_.feed(game, i)
+        game.tick()
+        if (i % 60 == 0) { print(watch.state(game, i / 60, game.peek())) }
+        for n in (0..when.len() - 1) {
+            if (when[n] == i) { shoot(game, g, "${at}${n + 1}") }
+        }
+    }
+}
+function shoot(Game game, gfx.Gfx g, string at) -> void {
+    // 처음 쓰는 그림과 글꼴이 다 올라오도록 두 번 그린다
+    for k in (1..2) {
+        float s = minFloat(g.width() / float(game.width), g.height() / float(game.height))
+        float sw = float(game.width) * s
+        float sh = float(game.height) * s
+        g.begin("#10151c")
+        game.draw(g, (g.width() - sw) / 2.0, (g.height() - sh) / 2.0, sw, sh)
+        if (k == 1) { graphics.swapBuffers() }
+    }
+    int w = graphics.windowWidth()
+    int h = graphics.windowHeight()
+    string box = "................"      // C가 채우는 그릇
+    while (box.len() < w * h * 4) { box += box }
+    glReadPixels(0, 0, w, h, 32993, 5121, box)
+    graphics.swapBuffers()
+    int f = _open(at + ".raw", 1 + 256 + 512 + 32768, 384)     // 쓰기 | 만들기 | 비우기 | 바이너리
+    if (f < 0) { return }
+    _write(f, box, w * h * 4)
+    _close(f)
+    file.write(at + ".txt", "${w} ${h}") else false
+}
+function shortNumber(float v) -> string { return world.numText(v) }
+function shortText(string s) -> string { return "\"" + trial.brief(s) + "\"" }
 // 게임을 시작한다. 인자: --scene 장면  --folder 폴더  --log 파일  --embed 창번호 x y 너비 높이  --dump 틱수
+//   --probe 초  --keys 입력  --shots 초,초  --at 화면 파일 앞부분 (AI가 돌려 볼 때)
 function run(Game game) -> void {
     list<string> args = os.args()
     string scene = ""
     list<int> embed = []
+    int seconds = 0
+    string keys = ""
+    string shots = ""
+    string at = ""
     int i = 0
     while (i < args.len()) {
         string value = i + 1 < args.len() ? args[i + 1] : ""
@@ -266,6 +333,10 @@ function run(Game game) -> void {
             game.savePath = value + "/save.txt"
         }
         if (args[i] == "--log") { game.logPath = value }
+        if (args[i] == "--probe") { seconds = int(value) else 3 }
+        if (args[i] == "--keys") { keys = value }
+        if (args[i] == "--shots") { shots = value }
+        if (args[i] == "--at") { at = value }
         if (args[i] == "--dump") {
             trial.play(game, int(value) else 60)
             return
@@ -275,6 +346,12 @@ function run(Game game) -> void {
             i += 4
         }
         i += args[i].startsWith("--") ? 2 : 1
+    }
+    if (seconds > 0) {
+        probe(game, scene, seconds, keys, shots, at)
+        // 파이버가 남아 있어도 바로 끝낸다
+        fflush(0)
+        os.exit(0)
     }
     bool inside = embed.len() == 5
     string title = inside ? "MikaPlay${embed[0]}" : game.title

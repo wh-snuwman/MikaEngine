@@ -23,6 +23,7 @@
 - 동작: `project`, `saving`, `sync`(코드와 블록 잇기), `player`(실행과 빌드), `objects`, `assets`, `transfer`, `args`, `zones`, `actions`(단축키), `idle`(쉬는 동안 덜 그리기)
 - 터미널과 AI 탭: `tools/cli/Pane.cs`가 보이지 않는 콘솔에서 프로그램을 돌리고 화면(`Grid.cs`)을 줄 단위로 보낸다. `src/editor/pane.mika`가 이 컴퓨터 안의 소켓(암호 확인)으로 받아 `termview`가 그린다
 - 바깥 AI용 설명서와 검사: `ai.mika`
+- AI가 게임을 해 보기: 블록만 쓴 게임은 `outside.mika`의 `--run`, 컴파일하는 게임은 `MikaEngine.mika`의 `--probe`. 입력과 상태 찍기는 둘 다 `core/trial.mika`를 쓴다. `tools/cli/Engine.cs`의 `Probe`가 사본을 컴파일해 숨은 데스크톱에서 돌린다
 - 블록 필드와 끌기: `src/editor/canvas.mika`, 블록 겉모양: `src/editor/skin.mika`
 - 색: `src/editor/theme.mika`. 화면 파일에는 색을 직접 적지 않는다. 블록 종류마다의 색만 `src/core/blocks.mika`의 `colors`에 있다
 - 단추, 글 칸, 스크롤: `src/editor/ui.mika`. 단축키: `keymap.mika`, `settings.mika`

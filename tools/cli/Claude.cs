@@ -76,9 +76,9 @@ sealed class Claude(Engine engine, Tools tools) : Ai(engine, tools)
             WorkingDirectory = Engine.Work, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
         };
-        // 기본 도구는 모두 끄고 게임 도구만 준다. 사용자의 다른 설정, 확장, 메모도 읽지 않는다
+        // 기본 도구는 웹에서 찾고 읽는 것만 남기고 끈다. 파일은 게임 도구로만 만진다. 사용자의 다른 설정, 확장, 메모도 읽지 않는다
         foreach (string a in new[] { "-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages",
-            "--tools", "", "--allowedTools", "mcp__mikaengine", "--permission-mode", "dontAsk", "--strict-mcp-config", "--mcp-config", Tools.Config,
+            "--tools", "WebSearch,WebFetch", "--allowedTools", "mcp__mikaengine,WebSearch,WebFetch", "--permission-mode", "dontAsk", "--strict-mcp-config", "--mcp-config", Tools.Config,
             "--setting-sources", "", "--disable-slash-commands", "--system-prompt-file", guide, "--model", Model }) info.ArgumentList.Add(a);
         if (HasEffort) { info.ArgumentList.Add("--effort"); info.ArgumentList.Add(Depth); }
         if (Boost) { info.ArgumentList.Add("--settings"); info.ArgumentList.Add("{\"fastMode\":true}"); }
@@ -158,6 +158,10 @@ sealed class Claude(Engine engine, Tools tools) : Ai(engine, tools)
                     }
                     if (kind == "content_block_stop" && said) { Screen.EndSay(); Said += "\n"; said = false; }
                 }
+                if (type == "assistant" && !stopped)
+                    foreach (var b in n["message"]?["content"] as JsonArray ?? [])
+                        if ((string?)b?["type"] == "tool_use" && (string?)b["name"] is "WebSearch" or "WebFetch")
+                            Tools.Note((string?)b!["name"] == "WebSearch" ? "웹 검색" : "웹 읽기", (string?)b["input"]?["query"] ?? (string?)b["input"]?["url"] ?? "");
                 if (type == "assistant" && (string?)n["error"] is { Length: > 0 } why) failure = why;
                 if (type == "result")
                 {
