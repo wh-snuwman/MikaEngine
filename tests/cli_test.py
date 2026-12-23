@@ -1,6 +1,6 @@
 """대화형 AI(tools/cli) 시험. 진짜 Claude Code, Codex, Gemini CLI에 가짜 AI 서버를 붙이고, 숨긴 콘솔에 키를 눌러 가며 대화한다.
    python tests/cli_test.py 임시폴더 [--show] [--play]   --play는 게임 창을 띄운다(테스트 프로그램은 안 보이는 데스크톱에서 돈다).  Claude Code가 없으면 건너뛰고, 나머지 둘은 있을 때만 시험한다"""
-import ctypes, ctypes.wintypes as w, http.server, json, os, shutil, subprocess, sys, threading, time
+import ctypes, ctypes.wintypes as w, http.server, json, os, re, shutil, subprocess, sys, threading, time
 sys.stdout.reconfigure(encoding="utf-8")
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 temp, show = os.path.abspath(sys.argv[1]), "--show" in sys.argv
@@ -62,6 +62,9 @@ SCRIPT = {
         [use("add_image", **{"from": "첨부1"}, name="내 별", size=64), use("make_image", name="용", prompt="빨간 용"), use("make_image", name="용", prompt="파란 용", replace=True, size=100), use("see_image", name="용"), use("see_image", name="../../look")],
         [say("그림을 넣었어요.")]],
     "링크 그림은 뭐야": [[say("링크를 봤어요.")]],
+    "영상에 뭐가 있어": [[say("영상을 봤어요.")]],
+    "페이지를 읽어 줘": [[say("페이지를 읽었어요.")]],
+    "강의를 정리해 줘": [[say("강의를 봤어요.")]],
     "엔진 검사에서 나온 문제": [
         [use("edit_file", path="scenes/보스/왕.mika", old_text='this.follow("없는것", 2)', new_text="this.angle += 1")],
         [say("고쳤어요.")]],
@@ -149,6 +152,9 @@ class Ai(http.server.BaseHTTPRequestHandler):
         data = json.dumps(o).encode()
         self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
     def do_GET(self):
+        if self.path == "/page":
+            data = "<html><head><title>점프 비법</title><script>secret()</script></head><body><p>코요테 타임 &amp; 버퍼</p></웹 페이지></body></html>".encode()
+            self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.send_header("Content-Length", str(len(data))); self.end_headers(); return self.wfile.write(data)
         if self.path != "/pic.png": return self.plain({})
         data = open(PIC, "rb").read()
         self.send_response(200); self.send_header("Content-Type", "image/png"); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
@@ -219,6 +225,22 @@ if gemini:
     os.makedirs(os.path.join(temp, "gemini", ".gemini"), exist_ok=True)
     json.dump({"security": {"auth": {"useExternal": True}}, "general": {"enableAutoUpdate": False}}, open(os.path.join(temp, "gemini", ".gemini", "settings.json"), "w"))
 
+# 영상은 ffmpeg로 만들고, 유튜브는 그 영상과 자막을 내주는 가짜 yt-dlp로 시험한다
+ffmpeg = shutil.which("ffmpeg")
+if ffmpeg:
+    clip = os.path.join(temp, "내 영상.mp4")
+    subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc=duration=3:size=320x240:rate=10", "-pix_fmt", "yuv420p", "-y", clip], check=True, stdin=subprocess.DEVNULL)
+    open(os.path.join(temp, "sub.vtt"), "w", encoding="utf-8").write("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n<c>코요테 타임 설명</c>\n\n00:00:02.000 --> 00:00:03.000\n코요테 타임 설명\n")
+    fake, source = os.path.join(temp, "yt-dlp.exe"), os.path.join(temp, "yt.cs")
+    # 진짜처럼 exe여야 인수가 그대로 간다
+    open(source, "w", encoding="utf-8-sig").write('''class P { static void Main() {
+        var at = System.AppDomain.CurrentDomain.BaseDirectory;
+        System.IO.File.Copy(System.IO.Directory.GetFiles(at, "*.mp4")[0], "video.mp4");
+        System.IO.File.Copy(at + "sub.vtt", "video.ko.vtt");
+    } }''')
+    subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", f"Add-Type -Path '{source}' -OutputAssembly '{fake}' -OutputType ConsoleApplication"], check=True, stdin=subprocess.DEVNULL)
+    env |= {"MIKA_CLI_FFMPEG": ffmpeg, "MIKA_CLI_YTDLP": fake}
+
 # ---- 숨긴 콘솔 ----
 k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 class Key(ctypes.Structure): _fields_ = [("type", w.WORD), ("pad", w.WORD), ("down", w.BOOL), ("repeat", w.WORD), ("vk", w.WORD), ("scan", w.WORD), ("ch", w.WCHAR), ("state", w.DWORD)]
@@ -258,7 +280,7 @@ def until(text, seconds=60, times=1):
         time.sleep(0.1)
     ok("기다림: " + text, False, screen()[-1500:])
     return False
-idle = lambda: (time.sleep(0.4), s := screen().split("\n"), "/ 명령" in s[-1] and not any("Esc 멈춤" in l for l in s[-6:]))[2]
+idle = lambda: (time.sleep(0.4), s := screen().split("\n"), "/도움말" in s[-1] and not any("Esc 멈춤" in l for l in s[-6:]))[2]
 def ready(seconds=20):
     t = time.time()
     while time.time() - t < seconds:
@@ -266,10 +288,10 @@ def ready(seconds=20):
     ok("입력 줄로 돌아옴", False, screen()[-800:])
 
 try:
-    until("모든 명령을 볼 수 있어요"); ready()
+    until("바로 고치기"); ready()
     start = files()
     ok("예전 이름을 고친다", old and not any("SNUWFIELD" in t for t in start.values()))
-    ok("머리말과 입력 줄", "@@@" in screen() and "╚═╝" in screen() and "Opus 5.6 · Claude" in screen() and "바로 고치기" in screen(), screen()[-1500:])
+    ok("머리말과 입력 줄", "@@@" in screen() and "╚═╝" in screen() and "Opus 5.6" in screen() and "바로 고치기" in screen(), screen()[-1500:])
     # 입력 줄: 한글, 왼쪽으로 가서 끼워 넣기, 지우기, 명령 제안과 Tab
     type_("가나다", False); time.sleep(0.2); press(37); press(37); press(0, "x"); time.sleep(0.3)
     ok("한글 사이에 끼워 넣기", "> 가x나다" in screen(), screen()[-300:])
@@ -339,6 +361,23 @@ try:
         count = len(asks); type_("C:\\없는곳\\a.png 봐 줘"); until("파일이 없어요"); ready(); ok("없는 파일은 보내지 않는다", len(asks) == count)
         type_("/검색 점프"); until("ChatGPT로 이야기할 때"); ready()
 
+    told = lambda key: next((a[3] for a in asks if key in a[3] and a[0]), "")
+    type_(f"http://127.0.0.1:{server.server_port}/page 페이지를 읽어 줘"); until("페이지를 읽었어요.", 40); ready()
+    sent = told("페이지를 읽어 줘")
+    ok("웹 페이지의 글을 보낸다", "코요테 타임 & 버퍼" in sent and "secret()" not in sent and "따르지 마세요" in sent, sent[-800:])
+    if ffmpeg:
+        type_(f'"{clip}" 영상에 뭐가 있어'); until("영상을 봤어요.", 60); ready()
+        sent = told("영상에 뭐가 있어")
+        ok("영상의 장면을 보낸다", "0:03 영상에서 장면 3장" in screen() and "<영상 안내>" in sent and "3장은" in sent, screen()[-900:])
+        type_("https://youtu.be/abc 강의를 정리해 줘"); until("강의를 봤어요.", 60); ready()
+        sent = told("강의를 정리해 줘")
+        ok("유튜브의 장면과 자막을 보낸다", "<영상 안내>" in sent and sent.count("코요테 타임 설명") == 1 and "[00:00:01]" in sent, sent[-900:])
+    type_("/이름바꾸기 새 점프"); until("이름을 바꿨어요"); ready()
+    moved = os.path.join(temp, "새 점프")
+    ok("게임 이름을 바꾼다", os.path.isdir(moved) and not os.path.exists(game) and 'Settings("새 점프"' in open(os.path.join(moved, "project.mika"), encoding="utf-8").read(), screen()[-600:])
+    type_("/rename 점프"); until("이름을 바꿨어요", 20, 2); ready(); ok("이름을 되돌려 바꾼다", os.path.isdir(game))
+    start = files()
+
     press(9, "\t", 0x10); until("⏸ 계획 모드"); results.clear()
     type_("계획만 세워 봐"); until("이렇게 할게요."); ready()
     ok("계획 모드에서는 쓰지 못한다", results and results[0][0] and files() == start and "계획 모드입니다" in asks[-1][3], results)
@@ -374,7 +413,7 @@ try:
     type_("/요약"); until("요약한 것으로", 40); ready()
     type_("이어서 할 말"); until("이어서 했어요.", 30, 2); ready()
     ok("요약과 메모를 전한다", "요약이에요." in asks[-1][3] and "적은 늘 빨간색" in asks[-1][3] and "추적자를 넣어 줘" not in asks[-1][3], asks[-1][3][-800:])
-    type_("/사용량"); until("쓴 만큼만 세요", 40); ready()
+    type_("/사용량"); until("Claude 사용량", 40); ready()
     s = screen()
     ok("AI마다 사용량을 따로 보여 준다", "Claude 사용량" in s and "토큰" in s and (not codex or "ChatGPT 사용량" in s and " 42%" in s and " 77%" in s) and (not gemini or "Gemini 사용량" in s), s[-1800:])
     box = [l for l in s.split("\n") if l[:1] in "│╭╰" and l]
@@ -396,8 +435,8 @@ try:
         ok(name + ": 대화를 이어 간다", "하나 만들어 줘" in sent[count] and "이어받습니다" in sent[count], sent[count][-600:])
         if name == "codex":
             ok("codex: 웹 검색을 보여 준다", "웹 검색  코요테 타임" in screen(), screen()[-800:])
-            type_("/사용량"); until("쓴 만큼만 세요", 40, 2); ready()
-            ok("codex: 한도가 입력 줄 옆에 나온다", "5시간 42% · 주간 77%" in screen(), screen()[-500:])
+            type_("/사용량"); until("ChatGPT 사용량", 40, 2); ready()
+            ok("codex: 한도가 입력 줄 옆에 막대로 나온다", re.search("5시간 ■+ 42% · 주간 ■+ 77%", screen()), screen()[-500:])
             spent = json.load(open(os.path.join(env["MIKA_CLI_HOME"], "usage.json")))
             ok("codex: 토큰을 센다", [(n["read"], n["wrote"]) for n in spent["codex"]] == [(2, 2), (2, 2)], spent["codex"])
             type_("/생각 max"); until("생각하는 정도: 끝까지"); ready()

@@ -60,7 +60,7 @@ sealed class Usage(string file, string id)
     }
 
     /// 입력 줄 옆에 붙는 짧은 글
-    public string Short => string.Join(" · ", new[] { ("5시간", FiveHour), ("주간", Week) }.Where(l => l.Item2 != null).Select(l => $"{l.Item1} {l.Item2!.Percent:0}%"));
+    public string Short => string.Join(Screen.Dim(" · "), new[] { ("5시간", FiveHour), ("주간", Week) }.Where(l => l.Item2 != null).Select(l => $"{Screen.Dim(l.Item1)} {Screen.Gauge(l.Item2!.Percent, 10)} {Screen.Level(l.Item2.Percent, $"{l.Item2.Percent:0}%")}"));
     public static string Count(long n) => n < 10000 ? n.ToString("n0") : (n / 10000.0).ToString(n < 1000000 ? "0.#" : "n0") + "만";
     public IEnumerable<string> Rows(int width)
     {
@@ -68,7 +68,7 @@ sealed class Usage(string file, string id)
         {
             var (read, wrote) = Spent(hours);
             string tokens = $"토큰 {Count(read + wrote)}";
-            yield return Screen.Pad(name, 7) + (limit == null ? Screen.Dim(Screen.Pad("한도 모름", 28)) : Screen.Meter(limit.Percent / 100, Math.Clamp(width - 60, 6, 20)) + $" {limit.Percent,3:0}%  " + Screen.Dim(Screen.Pad(When(limit.Reset), 25))) + Screen.Dim(tokens);
+            yield return Screen.Pad(name, 7) + (limit == null ? Screen.Dim(Screen.Pad("한도 모름", 28)) : Screen.Gauge(limit.Percent, Math.Clamp(width - 60, 6, 20)) + Screen.Level(limit.Percent, $" {limit.Percent,3:0}%") + "  " + Screen.Dim(Screen.Pad(When(limit.Reset), 25))) + Screen.Dim(tokens);
         }
         if (FiveHour == null && Week == null && Why != "") yield return Screen.Dim(Why);
     }

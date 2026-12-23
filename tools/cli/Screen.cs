@@ -177,7 +177,6 @@ static class Screen
         all.Add(Edge(false, "", "", width, at, span));
         return all;
     }
-    public static List<string> Beside(List<string> a, List<string> b) => [.. a.Zip(b, (x, y) => x + y)];
     /// btop처럼 네모로 채운 막대
     public static string Meter(double part, int cells)
     {
@@ -185,6 +184,15 @@ static class Screen
         int n = part <= 0 ? 0 : Math.Clamp((int)Math.Round(part * cells), 1, cells);
         return Fade(new string('■', n), 0, cells) + Paint("38;2;60;56;70", new string('■', cells - n));
     }
+
+    /// 한도를 쓴 정도. 넉넉하면 초록, 60%부터 노랑, 85%부터 빨강
+    public static string Gauge(double percent, int cells)
+    {
+        cells = Math.Max(cells / Width('■'), 1);
+        int n = percent <= 0 ? 0 : Math.Clamp((int)Math.Round(percent / 100 * cells), 1, cells);
+        return Level(percent, new string('■', n)) + Paint("38;2;60;56;70", new string('■', cells - n));
+    }
+    public static string Level(double percent, string text) => Paint(percent >= 85 ? "91" : percent >= 60 ? "93" : "92", text);
 
     // ---- 창 아래에 붙는 부분: 하는 일, 입력 줄, 안내. 글을 쓸 때마다 지웠다가 다시 그린다 ----
     static List<string> below = [];     // 지금 그릴 아래 부분

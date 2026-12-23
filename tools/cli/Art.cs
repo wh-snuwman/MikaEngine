@@ -4,7 +4,6 @@ using System.Text;
 namespace MikaEngine.Cli;
 
 /// 이미지를 글자 그림으로 바꾼다. 아이콘은 src\assets\cli.png 를 켤 때마다 바꿔 그리므로 파일만 갈아 끼우면 된다.
-///   mikaengine --art 그림 [--size 칸수] [--style ascii|braille|block]
 sealed class Art
 {
     public readonly record struct Rgb(int R, int G, int B)
@@ -69,7 +68,7 @@ sealed class Art
         ('[', [1, .3, 1, 0, 1, .3]), (']', [.3, 1, 0, 1, .3, 1]), ('8', [.9, .9, .9, .9, .9, .9]), ('@', [1, 1, 1, 1, 1, 1]),
     ];
     /// 가로 칸 수에 맞춘 그림. 글자는 세로가 가로의 두 배라고 본다
-    public List<string> Draw(int columns, string style)
+    public List<string> Draw(int columns, bool photo = false)
     {
         int rows = Math.Max(1, (int)Math.Round(columns * (double)height / width / 2));
         double w = (double)width / columns, h = (double)height / rows;
@@ -79,7 +78,7 @@ sealed class Art
             var s = new StringBuilder();
             for (int x = 0; x < columns; x++)
             {
-                if (style == "photo")
+                if (photo)
                 {
                     // 한 칸에 위아래 두 점을 색으로 찍는다
                     var (a, b) = (Mean(x * w, y * h, (x + 1) * w, (y + 0.5) * h).Color, Mean(x * w, (y + 0.5) * h, (x + 1) * w, (y + 1) * h).Color);
@@ -88,26 +87,9 @@ sealed class Art
                 }
                 double Part(int i, int j, int across, int down) => Mean((x + (double)i / across) * w, (y + (double)j / down) * h, (x + (i + 1.0) / across) * w, (y + (j + 1.0) / down) * h).Ink;
                 var (_, color) = Mean(x * w, y * h, (x + 1) * w, (y + 1) * h);
-                char c;
-                if (style == "braille")
-                {
-                    int[] dots = [0x01, 0x08, 0x02, 0x10, 0x04, 0x20, 0x40, 0x80];
-                    int bits = 0;
-                    for (int k = 0; k < 8; k++) if (Part(k % 2, k / 2, 2, 4) > 0.5) bits |= dots[k];
-                    c = bits == 0 ? ' ' : (char)(0x2800 + bits);
-                }
-                else if (style == "block")
-                {
-                    int bits = 0;
-                    for (int k = 0; k < 4; k++) if (Part(k % 2, k / 2, 2, 2) > 0.5) bits |= 1 << k;
-                    c = " ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█"[bits];
-                }
-                else
-                {
-                    var part = new double[6];
-                    for (int k = 0; k < 6; k++) part[k] = Part(k % 2, k / 2, 2, 3);
-                    c = glyphs.MinBy(g => g.Ink.Zip(part, (a, b) => (a - b) * (a - b)).Sum()).Char;
-                }
+                var part = new double[6];
+                for (int k = 0; k < 6; k++) part[k] = Part(k % 2, k / 2, 2, 3);
+                char c = glyphs.MinBy(g => g.Ink.Zip(part, (a, b) => (a - b) * (a - b)).Sum()).Char;
                 s.Append(c == ' ' ? " " : Screen.Paint(color, c.ToString()));
             }
             lines.Add(s.ToString());

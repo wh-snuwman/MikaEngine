@@ -11,7 +11,20 @@ sealed record Picture(int Id, string Name, string File);
 /// 게임 폴더 하나. AI는 여기 있는 게임 파일만 읽고 쓴다.
 sealed class Workspace(string folder)
 {
-    public string Folder { get; } = Path.GetFullPath(folder);
+    public string Folder { get; private set; } = Path.GetFullPath(folder);
+    /// 게임 폴더를 옮긴다. 되돌리기 기록은 게임 안의 경로라 그대로 남는다
+    public void Move(string to)
+    {
+        if (to.Equals(Folder, StringComparison.OrdinalIgnoreCase))
+        {
+            // 대소문자만 바꿀 때는 다른 이름을 거친다
+            string middle = Folder + ".rename";
+            Directory.Move(Folder, middle);
+            Directory.Move(middle, to);
+        }
+        else Directory.Move(Folder, to);
+        Folder = to;
+    }
     public string Name => Path.GetFileName(Folder);
     public bool Dirty;                                  // 고친 뒤 아직 검사하지 않았다
 

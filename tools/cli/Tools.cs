@@ -187,7 +187,7 @@ sealed class Tools : IDisposable
         (byte[] p, int w, int h) = Art.Load(file, name);
         (p, w, h) = Art.Shrink(p, w, h, Math.Clamp(size, 16, 1024), trim);
         name = Work.AddPicture(name, p, w, h, replace);
-        foreach (string l in new Art(Work.PictureFile(name)!, !trim).Draw(Math.Min(Screen.Wide - 6, trim ? 32 : 56), "photo")) Screen.Line("     " + l);
+        foreach (string l in new Art(Work.PictureFile(name)!, !trim).Draw(Math.Min(Screen.Wide - 6, trim ? 32 : 56), true)) Screen.Line("     " + l);
         Screen.Under($"소스 \"{name}\"  {Screen.Dim($"{w}x{h}")}");
         return (name, w, h);
     }
