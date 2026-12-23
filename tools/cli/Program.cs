@@ -284,15 +284,16 @@ static class Program
         int at = Prompt.Pick("어떤 게임을 만들까요?", [.. all.Select(d => Path.GetFileName(d)!), "+ 새 게임"]);
         return at < 0 ? null : at < all.Count ? all[at] : await Create("");
     }
-    static async Task<string> Create(string name)
+    static async Task<string?> Create(string name)
     {
         name = Clean(name.Trim() == "" ? "새 게임" : name);
         // 나중에 바꿀 수 없으므로 먼저 묻는다
-        bool space = Prompt.Pick("어떤 공간에서 움직이나요?", ["2D  평면", "3D  공간"]) == 1;
+        int kind = Prompt.Pick("어떤 공간에서 움직이나요?", ["2D  평면", "3D  공간"]);
+        if (kind < 0 && Screen.Keys) return null;
         string folder = Path.Combine(Projects, name);
         for (int n = 2; Path.Exists(folder); n++) folder = Path.Combine(Projects, $"{name} {n}");
         Directory.CreateDirectory(folder);
-        await engine.New(folder, name, space);
+        await engine.New(folder, name, kind == 1);
         return folder;
     }
     static string Clean(string name) => string.Concat(name.Trim().Select(c => Path.GetInvalidFileNameChars().Contains(c) || c is '%' or '.' ? '_' : c));
@@ -626,7 +627,9 @@ static class Program
                 Screen.Under("대화를 새로 시작해요.");
                 break;
             case "/resume": Resume(); break;
-            case "/new": Switch(await Open(await Create(rest))); break;
+            case "/new":
+                if (await Create(rest) is { } made) Switch(await Open(made));
+                break;
             case "/open":
                 string? game = rest != "" ? rest : await Choose();
                 if (game != null) Switch(await Open(game));
