@@ -390,7 +390,7 @@ void main() {
     // 글꼴 하나가 파일 전체(약 13MB)를 들고 있어서, 오래 안 쓴 크기는 내린다
     function font(float size, bool bold) -> int { return this.fontOf(size, bold ? 1 : 0) }
     function sized(float size) -> float { return size <= 22.0 ? size + this.bump : size }
-    // kind: 0 보통, 1 굵게, 2 고정폭
+    // kind: 0 보통, 1 굵게, 2 고정폭, 3 기호
     function fontOf(float size, int kind) -> int {
         int px = minInt(maxInt(int(this.sized(size) * this.scale + 0.5), 6), 240)
         if (px > 120) {
@@ -419,7 +419,7 @@ void main() {
             this.fonts.remove(oldest)
             this.used.remove(oldest)
         }
-        int handle = graphics.loadFont(kind == 2 ? this.monoPath : (kind == 1 ? "C:/Windows/Fonts/malgunbd.ttf" : "C:/Windows/Fonts/malgun.ttf"), float(px))
+        int handle = graphics.loadFont(kind == 3 ? "C:/Windows/Fonts/seguisym.ttf" : (kind == 2 ? this.monoPath : (kind == 1 ? "C:/Windows/Fonts/malgunbd.ttf" : "C:/Windows/Fonts/malgun.ttf")), float(px))
         this.fonts[key] = handle
         this.used[key] = this.uses
         return handle
@@ -482,6 +482,46 @@ void main() {
                 this.text(r.text, x, y, size, hex)
                 x += this.textWidth(r.text, size, false)
             }
+        }
+    }
+    // 터미널의 한 토막을 폭 w, 높이 high인 칸들에 그린다. 보통 글자는 한 번에, 나머지는 칸마다 가운데에.
+    // look: 1 굵게, 2 밑줄, 4 흐리게를 더한 값
+    function cells(string s, float x, float y, float w, float high, float size, string hex, int look) -> void {
+        if (this.still || s == "") { return }
+        Color c = this.color(hex)
+        float alpha = look / 4 % 2 == 1 ? c.a * 0.62 : c.a
+        bool bold = look % 2 == 1
+        float k = this.scale
+        string a = s[0]
+        float ty = float(int((y + (high - this.sized(size)) / 2.0) * k + 0.5))
+        if (look / 2 % 2 == 1) { this.rect(x, y + high - 2.0, w, 1.0, 0.0, hex) }
+        if (a <= "~") {
+            float tx = float(int(x * k + 0.5))
+            graphics.drawText(this.fontOf(size, 2), s, tx, ty, c.r, c.g, c.b, alpha)
+            if (bold) { graphics.drawText(this.fontOf(size, 2), s, tx + 1.0, ty, c.r, c.g, c.b, alpha * 0.6) }
+            return
+        }
+        // 선과 네모는 글꼴로 그리면 칸 사이가 벌어진다
+        if (a == "─" || a == "━") { this.rect(x, y + floor(high / 2.0), w, a == "─" ? 1.0 : 2.0, 0.0, hex); return }
+        if (a == "█") { this.rect(x, y, w, high, 0.0, hex); return }
+        if (a == "▀" || a == "▄") { this.rect(x, a == "▀" ? y : y + high / 2.0, w, high / 2.0, 0.0, hex); return }
+        int n = s.len()
+        float each = w / float(n)
+        int kind = a >= "─" && a <= "◿" || a >= "⠀" && a <= "⣿" || a < "‐" || a in "…→←↑↓❯•–—“”‘’" ? 2 : (a >= "⺀" && a < "𐀀" ? (bold ? 1 : 0) : 3)
+        // 한글은 두 칸에 차도록 조금 크게 쓴다
+        bool wide = kind < 2 && each > this.cell(size) * 1.5
+        int font = this.fontOf(wide ? size + 2.0 : size, kind)
+        if (wide) { ty -= float(int(k + 0.5)) }
+        for i in (0..n - 1) {
+            float cx = x + float(i) * each
+            if (a == "▌" || a == "▐") { this.rect(a == "▌" ? cx : cx + each / 2.0, y, each / 2.0, high, 0.0, hex); continue }
+            if (a == "│" || a == "║") {
+                this.rect(cx + floor(each / 2.0) - (a == "║" ? 1.5 : 0.0), y, 1.0, high, 0.0, hex)
+                if (a == "║") { this.rect(cx + floor(each / 2.0) + 1.5, y, 1.0, high, 0.0, hex) }
+                continue
+            }
+            float off = kind == 2 ? 0.0 : (each * k - graphics.textWidth(font, a)) / 2.0
+            graphics.drawText(font, a, float(int(cx * k + off + 0.5)), ty, c.r, c.g, c.b, alpha)
         }
     }
     function monoFit(string s, float size, float maxWidth) -> string {

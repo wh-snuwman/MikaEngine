@@ -55,12 +55,8 @@ function topBar(Session app, float w) -> void {
     stageview.playBar(app, controls, 8.0, 72.0)
     if (w - controls > 320.0 && !app.big) {
         if (chrome.tool(app, 14, "계층 표시", w - 238.0, 8.0, app.treeOpen())) { hierarchy.toggleTree(app) }
-        if (chrome.tool(app, 15, "하단 표시", w - 202.0, 8.0, app.dockOpen && app.dock != "AI")) {
-            app.dockOpen = !app.dockOpen || app.dock == "AI"
-            if (app.dock == "AI") { app.dock = "콘솔" }
-        }
+        if (chrome.tool(app, 15, "하단 표시", w - 202.0, 8.0, app.dockOpen)) { app.dockOpen = !app.dockOpen }
         if (chrome.tool(app, 16, "속성 표시", w - 166.0, 8.0, !app.hideRight)) {
-            if (app.dock == "AI") { app.dockOpen = false }
             app.hideRight = !app.hideRight
         }
     }

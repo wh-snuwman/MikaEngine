@@ -14,7 +14,7 @@ import editor.transfer
 import editor.widgets
 import editor.finder
 import editor.popups
-import editor.assistant
+import editor.termview
 import editor.topbar
 import editor.stageview
 import editor.hierarchy
@@ -36,7 +36,7 @@ class Editor : Session {
             this.code.touch()
             this.parseAt = time.now()
             this.touched = true
-        } else if (u.flush != "" && u.focus != "") {
+        } else if (u.flush != "" && u.focus != "" && !u.focus.startsWith("term:")) {
             u.insert(u.flush)
         }
         // 코드를 쓰다가 다른 곳을 누르면 쓰던 코드까지를 한 단계로 끊는다
@@ -44,12 +44,12 @@ class Editor : Session {
             sync.readCode(this)
             project.record(this)
         }
-        if (graphics.droppedFileCount() > 0) { transfer.dropFiles(this) }
+        if (graphics.droppedFileCount() > 0 && !termview.dropped(this)) { transfer.dropFiles(this) }
         this.ui.capture = this.keyWait != "" && this.popup == "settings"
         actions.shortcuts(this)
         finder.codeAsks(this)
         transfer.pollChoose(this)
-        assistant.pollAsk(this)
+        termview.poll(this)
         player.pollBuild(this)
         player.pollRun(this)
         float now = time.now()
@@ -90,8 +90,7 @@ class Editor : Session {
             float treeW = tree ? floor(maxFloat(202.0, minFloat(w * 0.165, 286.0)) * tk) : 0.0
             float left = rail + treeW
             float height = bottom - top
-            bool chat = this.dockOpen && this.dock == "AI"
-            bool showRight = !this.hideRight || chat
+            bool showRight = !this.hideRight
             float rightW = showRight ? maxFloat(268.0, minFloat(w * 0.235, 410.0)) : 0.0
             if (u.pressed && showRight && u.over(this.midX + this.midW - 3.0, top, 6.0, height)) {
                 this.grip = "center"
@@ -99,11 +98,11 @@ class Editor : Session {
             }
             if (this.grip == "center") { this.center = w - u.mx }
             if (showRight) { rightW = minFloat(maxFloat(this.center > 0.0 ? this.center : rightW, 268.0), maxFloat(w - left - 425.0, 260.0)) }
-            if (w - left - rightW < 420.0 && tree && chat) {
+            if (w - left - rightW < 420.0 && tree && showRight && w - rail - rightW >= 420.0) {
                 tree = false
                 left = rail
             }
-            if (w - left - rightW < 355.0 && !chat) {
+            if (w - left - rightW < 355.0) {
                 showRight = false
                 rightW = 0.0
             }
@@ -119,9 +118,8 @@ class Editor : Session {
                 this.dockOpen = !this.dockOpen || this.dock != "콘솔"
                 this.dock = "콘솔"
             }
-            if (chrome.tool(this, 4, "AI 도우미", 6.0, top + 164.0, chat)) {
-                this.dockOpen = !chat
-                this.dock = "AI"
+            if (chrome.tool(this, 4, "AI 도우미", 6.0, top + 164.0, this.dockOpen && this.dock == "AI")) {
+                if (this.dockOpen && this.dock == "AI") { this.dockOpen = false } else { termview.show(this, "AI") }
             }
             if (chrome.tool(this, 5, "환경 설정", 6.0, bottom - 38.0, false)) { this.openPopup("settings", 42.0, top) }
             if (tree) {
@@ -134,7 +132,8 @@ class Editor : Session {
                 u.leave()
             }
             float dk = minFloat(this.zoneOf("콘솔"), mid / 330.0)
-            float dock = this.dockOpen && !chat ? minFloat(this.dockHigh, height * 0.36) : floor(32.0 * dk)
+            bool tall = termview.isTerm(this.dock)
+            float dock = this.dockOpen ? minFloat(tall ? this.termHigh : this.dockHigh, height * (tall ? 0.62 : 0.36)) : floor(32.0 * dk)
             float free = height - dock - 32.0
             float share = this.stageShare > 0.0 ? this.stageShare : (this.view == 2 ? 0.54 : 0.25)
             float sh = maxFloat(32.0, floor(free * share))
@@ -159,22 +158,12 @@ class Editor : Session {
             stageview.stage(this, left, top + 32.0, mid, sh)
             if (showRight) {
                 this.g.rect(rx, top, rightW, height, 0.0, this.t.panel)
-                if (chrome.tab(this, 7, "속성", rx, top, 82.0, !chat) && chat) { this.dockOpen = false }
-                u.spot("dock:AI", rx + 82.0, top, 70.0, 32.0)
-                if (chrome.tab(this, 4, "AI", rx + 82.0, top, 70.0, chat)) {
-                    this.dock = "AI"
-                    this.dockOpen = true
-                }
-                if (!chat) {
-                    float ik = minFloat(this.zoneOf("속성"), rightW / 260.0)
-                    this.area("속성", rx, top + 32.0, rightW, height - 78.0)
-                    u.enter(ik)
-                    inspector.inspector(this, rx / ik, (top + 32.0) / ik, rightW / ik, (height - 78.0) / ik)
-                    u.leave()
-                }
-                float ah = chat ? height - 32.0 : 46.0
-                this.g.rect(rx, bottom - ah, rightW, 1.0, 0.0, this.t.line)
-                assistant.aiPanel(this, rx, bottom - ah, rightW, ah)
+                chrome.tab(this, 7, "속성", rx, top, 82.0, true)
+                float ik = minFloat(this.zoneOf("속성"), rightW / 260.0)
+                this.area("속성", rx, top + 32.0, rightW, height - 32.0)
+                u.enter(ik)
+                inspector.inspector(this, rx / ik, (top + 32.0) / ik, rightW / ik, (height - 32.0) / ik)
+                u.leave()
             }
             if (this.picked != wasPicked && wasPicked != "" && this.scene().find(wasPicked) != null) { this.lastScript = wasPicked }
             // 이름 칸을 다 썼으면 이름을 바꾼다
@@ -205,7 +194,7 @@ class Editor : Session {
             popups.popups(this)
         }
         u.drawTip()
-        if (u.submitted && u.focus != "" && u.focus != "ai" && u.focus != "code" && this.popup == "") { u.stopEdit() }
+        if (u.submitted && u.focus != "" && u.focus != "code" && this.popup == "") { u.stopEdit() }
         if (!u.down) { player.recheck(this) }
         project.commit(this)
         if (this.saveAt > 0.0 && now > this.saveAt) { saving.save(this) }

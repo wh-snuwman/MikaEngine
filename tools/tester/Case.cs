@@ -35,6 +35,7 @@ sealed record Case(string Id, string Name, string? Script, string Sample, string
         if (File.Exists(bash)) all.Add(new("parity", "즉시 실행 = exe", null, "", bash, "tests/parity.sh bin/engine_test.exe \"{temp}\"", false));
         string? python = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';').Where(d => d != "" && !d.Contains("WindowsApps")).Select(d => Path.Combine(d, "python.exe")).FirstOrDefault(File.Exists);
         if (python != null && File.Exists(Path.Combine(root, @"bin\cli\mikaengine.exe"))) all.Add(new("cli", "대화형 AI", null, "", python, "tests/cli_test.py \"{temp}\" --play", false));
+        if (python != null && File.Exists(Path.Combine(root, @"bin\cli\mikaengine.exe"))) all.Add(new("pane", "엔진 안 터미널", null, "", python, "tests/pane_test.py \"{temp}\"", false));
         return all;
     }
 

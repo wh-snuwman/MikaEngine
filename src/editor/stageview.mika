@@ -121,9 +121,10 @@ function stage(Session app, float x, float y, float w, float h) -> void {
         app.g.textCenter("그림을 끌어다 놓거나 상단의 오브젝트에서 추가하세요", app.sx, app.sy + app.sh / 2.0, app.sw, 22.0, 12.0, false, app.t.dim)
     }
     float bw = 0.0
-    for n in app.chosen() {
-        Obj each = app.scene().find(n)
-        if (n != app.picked) { app.g.outline(app.sx + app.sw / 2.0 + (each.x - each.w / 2.0) * s - 2.0, app.sy + app.sh / 2.0 - (each.y + each.h / 2.0) * s - 2.0, each.w * s + 4.0, each.h * s + 4.0, app.t.also, 1.0) }
+    dict<string:bool> marked = {}
+    for n in app.chosen() { marked[n] = true }
+    for each in app.scene().objects {
+        if (each.name in marked && each.name != app.picked) { app.g.outline(app.sx + app.sw / 2.0 + (each.x - each.w / 2.0) * s - 2.0, app.sy + app.sh / 2.0 - (each.y + each.h / 2.0) * s - 2.0, each.w * s + 4.0, each.h * s + 4.0, app.t.also, 1.0) }
     }
     if (o != null) {
         bw = o.w

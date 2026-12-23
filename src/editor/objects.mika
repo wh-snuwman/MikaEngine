@@ -116,8 +116,10 @@ function choose(Session app, string name) -> void {
     }
 }
 function seatOf(Session app, list<string> names, string what) -> bool {
-    for n in names {
-        Obj o = app.scene().find(n)
+    dict<string:bool> marked = {}
+    for n in names { marked[n] = true }
+    for o in app.scene().objects {
+        if (!(o.name in marked)) { continue }
         if (what == "active" && !o.active || what == "hidden" && !o.hidden || what == "locked" && !o.locked) { return false }
     }
     return true

@@ -1,0 +1,190 @@
+// 엔진 안 터미널의 연결. 프로그램을 돌리고 화면을 기억하는 일은 mikaengine.exe가 하고(tools/cli/Pane.cs),
+// 여기서는 바뀐 줄을 받아 두고 키를 보낸다. 주고받는 말의 뜻은 Pane.cs의 머리말에 있다.
+import net
+import editor.files
+from net import Socket
+
+function pack(string s) -> string { return s.replace("\\", "\\\\").replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\\n") }
+function unpack(string s) -> string {
+    list<string> out = []
+    for part in s.split("\\\\") { out.push(part.replace("\\n", "\n")) }
+    return "\\".join(out)
+}
+// 엔진 CLI. 개발 중에는 bin/cli의 것이 더 새것이다
+function program() -> string {
+    if (file.exists("bin/cli/mikaengine.exe")) { return "bin/cli/mikaengine.exe" }
+    return file.exists("mikaengine.exe") ? "./mikaengine.exe" : ""
+}
+
+class Pane {
+    function init(string kind) {
+        string this.kind = kind         // ai shell
+        string this.state = "off"       // off, start, on, over
+        string this.problem = ""        // 끝난 까닭
+        string this.folder = ""
+        int this.turn = 0               // 켤 때마다 는다. 예전 연결이 늦게 보낸 것을 거른다
+        Socket this.sock = null
+        list<string> this.later = []    // 아직 켜지는 중이라 못 보낸 말
+        dict<int:list<string>> this.rows = {}  // 줄마다 칸, 칸 수, 글자색, 바탕색, 모양, 글이 되풀이된다
+        int this.wide = 0
+        int this.high = 0
+        int this.cx = 0
+        int this.cy = 0
+        bool this.shown = false
+        int this.top = 0                // 맨 윗줄의 번호와 기억하는 줄 수, 위로 올려 본 줄 수
+        int this.total = 0
+        int this.up = 0
+        int this.news = 0               // 받은 묶음의 수. 늘었으면 다시 그린다
+        bool this.grab = false          // 다음에 그릴 때 입력을 가져온다
+        string this.copied = ""
+        string this.wants = ""          // CLI가 연 다른 게임
+        // 마우스로 고른 자리. 줄은 번호로 적어서 화면이 올라가도 따라간다
+        int this.ax = 0
+        int this.ay = 0
+        int this.bx = 0
+        int this.by = 0
+        bool this.picking = false
+    }
+    function picked() -> bool { return this.ax != this.bx || this.ay != this.by }
+    function unpick() -> void {
+        this.bx = this.ax
+        this.by = this.ay
+    }
+    function open(string folder, int wide, int high) -> void {
+        this.close()
+        this.folder = folder
+        this.wide = wide
+        this.high = high
+        this.rows = {}
+        this.shown = false
+        this.up = 0
+        this.total = 0
+        this.unpick()
+        string exe = program()
+        if (exe == "") {
+            this.fail("mikaengine.exe가 없어요. build.ps1로 만들어 주세요")
+            return
+        }
+        this.state = "start"
+        string note = "${files.work()}/pane-${this.kind}-${this.turn}-${int(time.unix())}.txt"
+        string done = files.start("pane-" + this.kind, "${files.quoted(exe)} --pane ${files.quoted(note)} ${this.kind} ${files.quoted(folder)} ${wide} ${high}")
+        async listen(this, this.turn, note, done)
+    }
+    function close() -> void {
+        this.turn += 1
+        this.state = "off"
+        this.later = []
+        if (this.sock != null) { this.sock.close() }
+        this.sock = null
+    }
+    function fail(string why) -> void {
+        this.close()
+        this.state = "over"
+        this.news += 1
+        this.problem = why
+    }
+    function send(string line) -> void {
+        if (this.state != "on") {
+            if (this.state == "start") { this.later.push(line) }
+            return
+        }
+        bool sent = this.sock.send(line + "\n") else false
+        if (!sent) { this.fail("연결이 끊겼어요") }
+    }
+    function resize(int wide, int high) -> void {
+        this.wide = wide
+        this.high = high
+        this.rows = {}
+        this.send("Z ${wide} ${high}")
+    }
+    // 화면의 글. 시험이 읽는다
+    function text() -> string {
+        list<string> out = []
+        for y in (0..maxInt(this.high - 1, 0)) {
+            string line = ""
+            list<string> r = this.rows.get(y, [])
+            int i = 0
+            while (i + 5 < r.len()) {
+                line += r[i + 5]
+                i += 6
+            }
+            out.push(line)
+        }
+        return "\n".join(out)
+    }
+    function take(string line) -> void {
+        string kind = line[0]
+        string rest = line.len() > 2 ? line[2:] : ""
+        if (kind == "L") {
+            int at = rest.indexOf(" ")
+            this.rows[int(rest[0:at]) else 0] = rest[at + 1:].split("\t")
+        } else if (kind == "C" || kind == "H") {
+            list<string> n = rest.split(" ")
+            int a = int(n[0]) else 0
+            int b = int(n[1]) else 0
+            int c = int(n[2]) else 0
+            if (kind == "C") {
+                this.cx = a
+                this.cy = b
+                this.shown = c == 1
+            } else {
+                this.top = a
+                this.total = b
+                this.up = c
+            }
+        } else if (kind == "V") {
+            this.copied = unpack(rest)
+        } else if (kind == "O") {
+            this.wants = unpack(rest)
+        } else if (kind == "X") {
+            this.fail(rest == "0" ? "끝났어요" : "끝났어요 (코드 ${rest})")
+        }
+    }
+}
+// 켜질 때까지 기다렸다가 연결하고, 끊길 때까지 받는다. async로 부른다
+function listen(Pane p, int turn, string note, string done) -> void {
+    float end = time.now() + 25.0
+    string said = ""
+    while (said == "") {
+        time.sleep(0.03)
+        if (p.turn != turn) { return }
+        if (time.now() > end || !(files.finished(done) in ["", "0"])) {
+            p.fail("터미널을 켜지 못했어요")
+            return
+        }
+        if (file.exists(note)) { said = file.read(note) else "" }
+    }
+    list<string> parts = said.trim().split(" ")
+    var s = net.connect("127.0.0.1", int(parts[0]) else 0)
+    if (s is error) {
+        if (p.turn == turn) { p.fail("터미널에 연결하지 못했어요") }
+        return
+    }
+    bool sent = s.send(parts[-1] + "\n") else false
+    if (p.turn != turn || !sent) {
+        s.close()
+        return
+    }
+    p.sock = s
+    p.state = "on"
+    list<string> late = p.later
+    p.later = []
+    for line in late { p.send(line) }
+    // 한 번에 온 것은 다 받은 다음 한꺼번에 바꾼다. 그리는 도중의 화면이 보이지 않는다
+    list<string> got = []
+    while (true) {
+        var line = s.receiveLine()
+        if (p.turn != turn) { return }
+        if (line is error) {
+            p.fail("연결이 끊겼어요")
+            return
+        }
+        if (line == "E") {
+            for one in got { p.take(one) }
+            p.news += 1
+            got = []
+        } else if (line != "") {
+            got.push(line)
+        }
+    }
+}

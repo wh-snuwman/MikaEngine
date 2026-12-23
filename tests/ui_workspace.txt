@@ -10,11 +10,9 @@ wait 4
 expect picked 플레이어
 shot ide_code
 tap dock:AI
-wait 4
-tap field:ai
-wait 3
+until sees:/help yes
 shot ide_ai
-tap 속성
+tap dock:AI
 wait 4
 tap 계층_닫기
 wait 3

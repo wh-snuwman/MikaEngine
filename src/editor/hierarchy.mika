@@ -37,10 +37,11 @@ function seatIcon(Session app, string what, string name, float x, float y, bool 
     if (what == "lock") { u.hint(x, y + 4.0, 20.0, 20.0, on ? "잠그기: 무대에서 눌리지 않는다" : "잠금 풀기") }
     return hot && u.pressed
 }
-function seatIcons(Session app, string id, list<string> names, float right, float y, bool hot) -> bool {
-    bool active = objects.seatOf(app, names, "active")
-    bool hidden = objects.seatOf(app, names, "hidden")
-    bool locked = objects.seatOf(app, names, "locked")
+// seat: names가 모두 활성, 숨김, 잠금인가
+function seatIcons(Session app, string id, list<string> names, list<bool> seat, float right, float y, bool hot) -> bool {
+    bool active = seat[0]
+    bool hidden = seat[1]
+    bool locked = seat[2]
     app.ui.spot("active:" + id, right - 62.0, y + 4.0, 20.0, 20.0)
     app.ui.spot("eye:" + id, right - 42.0, y + 4.0, 20.0, 20.0)
     app.ui.spot("lock:" + id, right - 22.0, y + 4.0, 20.0, 20.0)
@@ -59,38 +60,42 @@ function seatIcons(Session app, string id, list<string> names, float right, floa
     }
     return hit
 }
-function listHeight(Session app) -> float { return float(outline.rows(app.scene(), app.folded).len()) * 28.0 + 24.0 }
-function objectList(Session app, float x, float y, float w, float h) -> void {
+function seats(Session app, list<string> names) -> list<bool> { return [objects.seatOf(app, names, "active"), objects.seatOf(app, names, "hidden"), objects.seatOf(app, names, "locked")] }
+function objectList(Session app, list<outline.Row> rows, float x, float y, float w, float h) -> void {
     UI u = app.ui
     Scene s = app.scene()
-    list<outline.Row> rows = outline.rows(s, app.folded)
     list<string> chosen = app.chosen()
+    dict<string:bool> marked = {}
+    for n in chosen { marked[n] = true }
+    list<bool> together = seats(app, chosen)
     // 끌고 가장자리에 가면 그쪽으로 흘러간다
     if (app.rowDrag && u.over(x, y, w, h)) {
         if (u.my < y + 20.0) { u.scrolls["objects"] = u.scrolls.get("objects", 0.0) - 7.0 }
         if (u.my > y + h - 20.0) { u.scrolls["objects"] = u.scrolls.get("objects", 0.0) + 7.0 }
     }
-    float content = listHeight(app)
+    float content = float(rows.len()) * 28.0 + 24.0
     float at = u.scroll("objects", x, y, w, h, content)
     app.g.clip(x, y, w, h)
     bool whole = app.rowHeld.startsWith("group:")
     outline.Drop drop = null
-    float oy = y - at
-    for i in (0..rows.len() - 1) {
+    // 보이는 줄만 살피고 그린다. 오브젝트가 많아도 느려지지 않는다
+    int first = maxInt(int(at / 28.0), 0)
+    float oy = y - at + float(first) * 28.0
+    for i in (first..minInt(first + int(h / 28.0) + 1, rows.len() - 1)) {
         outline.Row r = rows[i]
         bool head = r.o == null
         string name = head ? r.group : r.o.name
-        list<string> names = head ? outline.members(s, r.group) : (name in chosen ? chosen : [name])
-        bool on = head ? false : name in chosen
+        list<string> names = head ? outline.members(s, r.group) : (name in marked ? chosen : [name])
+        bool on = head ? false : name in marked
         bool hot = u.over(x, oy, w - 1.0, 28.0)
         float inset = !head && r.group != "" ? 16.0 : 0.0
         if (on || hot && !app.rowDrag) { app.g.rect(x, oy, w - 1.0, 28.0, 0.0, on ? app.t.pick : app.t.soft) }
         if (inset > 0.0) { app.g.rect(x + 17.0, oy, 1.0, 28.0, 0.0, app.t.line) }
         bool icons = hot && !app.rowDrag
-        list<string> own = head ? names : [name]
-        bool active = objects.seatOf(app, own, "active")
-        bool quiet = !active || objects.seatOf(app, own, "hidden")
-        float textW = w - 46.0 - inset - (icons || quiet || objects.seatOf(app, own, "locked") ? 64.0 : 8.0)
+        list<bool> own = head ? seats(app, names) : [r.o.active, r.o.hidden, r.o.locked]
+        bool active = own[0]
+        bool quiet = !active || own[1]
+        float textW = w - 46.0 - inset - (icons || quiet || own[2] ? 64.0 : 8.0)
         u.spot((head ? "group:" : "object:") + name, x + 40.0 + inset, oy, 40.0, 28.0)
         bool arrow = false
         if (head) {
@@ -113,7 +118,7 @@ function objectList(Session app, float x, float y, float w, float h) -> void {
             app.g.text(shown, x + 40.0 + inset, oy + 6.0, 13.0, ink)
             if (!active) { app.g.rect(x + 40.0 + inset, oy + 14.5, app.g.textWidth(shown, 13.0, false), 1.0, 0.0, app.t.faint) }
         }
-        bool hit = seatIcons(app, name, names, x + w - 8.0, oy, icons)
+        bool hit = seatIcons(app, name, names, on ? together : own, x + w - 8.0, oy, icons)
         if (hot && !hit && !arrow && u.rightPressed) {
             if (head) {
                 app.groupName = r.group
@@ -156,6 +161,7 @@ function objectList(Session app, float x, float y, float w, float h) -> void {
         }
         oy += 28.0
     }
+    oy = y - at + float(rows.len()) * 28.0
     if (app.rowDrag && drop == null && !whole && u.my >= oy && u.my < y + h) { drop = outline.Drop("", "", oy, false) }
     if (app.rowDrag && drop != null) {
         float inset = drop.group != "" ? 24.0 : 8.0
@@ -254,9 +260,11 @@ function explorer(Session app, float x, float y, float w, float h) -> void {
     int below = last - app.sceneAt
     float vars = minFloat(34.0 + float(app.p.varNames.len()) * 30.0, h * 0.34)
     float room = maxFloat(y + h - vars - 8.0 - cy - float(below) * 28.0, 56.0)
-    float vh = below > 0 ? minFloat(room, listHeight(app)) : room
-    app.g.rect(x + 13.0, cy, 1.0, minFloat(vh, listHeight(app) - 24.0), 0.0, app.t.line)
-    objectList(app, x + 14.0, cy, w - 14.0, vh)
+    list<outline.Row> rows = outline.rows(s, app.folded)
+    float all = float(rows.len()) * 28.0 + 24.0
+    float vh = below > 0 ? minFloat(room, all) : room
+    app.g.rect(x + 13.0, cy, 1.0, minFloat(vh, all - 24.0), 0.0, app.t.line)
+    objectList(app, rows, x + 14.0, cy, w - 14.0, vh)
     cy += vh
     for i in (1..below) {
         if (i > below) { break }

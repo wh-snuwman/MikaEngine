@@ -1,20 +1,22 @@
-// 아래의 콘솔, 문제, AI 탭
+// 아래의 콘솔, 문제, 터미널, AI 탭
 from editor.ui import UI
 import editor.player
-import editor.assistant
+import editor.termview
 from editor.session import Session, Note
 
-// 아래: 콘솔, 문제, AI
 function bottom(Session app, float x, float y, float w, float h) -> void {
     UI u = app.ui
-    if (app.dockOpen && app.dock != "AI" && u.pressed && u.over(x, y - 3.0, w, 5.0)) {
+    if (app.dockOpen && u.pressed && u.over(x, y - 3.0, w, 5.0)) {
         app.grip = "dock"
         u.pressed = false
     }
-    if (app.grip == "dock") { app.dockHigh = maxFloat(minFloat((app.g.height() - 24.0 - u.my) * u.k, app.g.height() * u.k - 260.0), 90.0) }
+    if (app.grip == "dock") {
+        float to = maxFloat(minFloat((app.g.height() - 24.0 - u.my) * u.k, app.g.height() * u.k - 260.0), 90.0)
+        if (termview.isTerm(app.dock)) { app.termHigh = to } else { app.dockHigh = to }
+    }
     app.g.rect(x, y, w, h, 0.0, app.t.bg)
     app.g.rect(x, y, w, 1.0, 0.0, app.grip == "dock" ? app.t.main : app.t.line)
-    list<string> names = ["콘솔", "문제"]
+    list<string> names = ["콘솔", "문제", "터미널", "AI"]
     float tx = x + 6.0
     for name in names {
         string label = name == "문제" && app.problems.len() > 0 ? "문제 ${app.problems.len()}" : name
@@ -27,13 +29,19 @@ function bottom(Session app, float x, float y, float w, float h) -> void {
         if (hot && u.pressed) {
             app.dockOpen = !(on)
             app.dock = name
+            if (app.dockOpen) { termview.show(app, name) }
             u.scrolls["dock"] = 1000000.0
         }
         tx += tw
     }
     if (app.dockOpen && app.dock == "콘솔" && app.console.len() > 0 && u.button(x + w - 70.0, y + 3.0, 62.0, 25.0, "지우기", "ghost")) { app.console = [] }
-    if (app.dockOpen && app.dock == "문제" && app.problems.len() > 0 && app.job == null && u.button(x + w - 100.0, y + 3.0, 92.0, 25.0, "AI로 고치기", "ghost")) { assistant.sendAsk(app, "지금 있는 문제를 고쳐 줘") }
-    if (!app.dockOpen || app.dock == "AI") { return }
+    if (app.dockOpen && app.dock == "문제" && app.problems.len() > 0 && u.button(x + w - 100.0, y + 3.0, 92.0, 25.0, "AI로 고치기", "ghost")) { termview.command(app, "/fix") }
+    if (!app.dockOpen) { return }
+    if (termview.isTerm(app.dock)) {
+        if (u.button(x + w - 86.0, y + 3.0, 78.0, 25.0, "다시 켜기", "ghost")) { termview.restart(app) }
+        termview.draw(app, x, y + 32.0, w, h - 32.0)
+        return
+    }
     float top = y + 32.0
     float vh = h - 34.0
     list<Note> lines = app.dock == "문제" ? app.problems : app.console

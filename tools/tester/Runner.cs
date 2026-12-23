@@ -76,6 +76,7 @@ sealed class Runner(string root)
                 await Task.Run(() => Prepare(run.Test, folder), stop);
                 (exe, args, home) = (Path.Combine(folder, @"bin\editor.exe"), $"projects/t --test \"{run.Test.Script}\"", folder);
                 env["MIKA_VIEW"] = "1";
+                env["CLAUDE_CONFIG_DIR"] = Path.Combine(folder, "claude");
             }
             using var child = desktop.Start(exe, args, home, env);
             var reading = Task.Run(() => { while (child.Output.ReadLine() is { } line) if (line != "") run.Add(line); }, CancellationToken.None);
@@ -132,6 +133,9 @@ sealed class Runner(string root)
         Copy(Path.Combine(root, test.Sample), Path.Combine(folder, @"projects\t"));
         Directory.CreateDirectory(Path.Combine(folder, "bin"));
         File.Copy(Path.Combine(root, @"bin\editor.exe"), Path.Combine(folder, @"bin\editor.exe"));
+        // 엔진 안의 터미널이 쓴다
+        string cli = Path.Combine(root, @"bin\cli\mikaengine.exe");
+        if (File.Exists(cli)) File.Copy(cli, Path.Combine(folder, "mikaengine.exe"));
     }
     static void Copy(string from, string to)
     {

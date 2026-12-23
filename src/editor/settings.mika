@@ -74,10 +74,6 @@ class Settings {
         this.toggle("실행", "clear", "실행할 때 콘솔 비우기", "on", "")
         this.toggle("실행", "warm", "미리 컴파일", "on", "코드 블록이 있는 게임을 쉬는 동안 컴파일해 둔다. 끄면 실행할 때만 한다")
 
-        this.pick("AI", "aiBy", "pick", "연결", "auto", "자동: API 키가 있으면 API, 없으면 Claude Code", "auto claude api off", "자동|Claude Code|API|끔")
-        this.pick("AI", "aiModel", "step", "모델", "", "", " claude-fable-5-2 claude-opus-5-6 claude-sonnet-5-6 claude-haiku-5-5", "기본|Fable 5.2|Opus 5.6|Sonnet 5.6|Haiku 5.5")
-        this.pick("AI", "aiEffort", "pick", "생각하는 정도", "medium", "높을수록 느리고 꼼꼼하다", "low medium high", "가볍게|보통|깊게")
-        this.pick("AI", "aiTries", "pick", "스스로 고치는 횟수", "3", "문제가 있으면 다시 시키는 최대 횟수", "1 2 3 5", "1|2|3|5")
         // 설정 화면에는 없지만 함께 저장하는 값: 영역마다의 배율과 계층 창
         list<string> this.quiet = ["zone.계층", "zone.무대", "zone.속성", "zone.블록 목록", "zone.블록", "zone.코드", "zone.콘솔", "tree"]
         this.load()

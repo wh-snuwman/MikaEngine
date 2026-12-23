@@ -203,6 +203,18 @@ class Canvas {
         bool this.chain = true          // 끌 때 아래 블록도 함께
         float this.near = 26.0          // 이만큼 가까우면 붙는다
         float this.grid = 0.0
+        // 잰 블록. 한 프레임에 같은 블록을 여러 번 재고, 목록의 견본은 바뀌지도 않는다
+        dict<int:Line_> this.lines = {}
+        dict<int:Line_> this.kept = {}
+        bool this.steady = false        // 목록을 그리는 중
+        float this.linesAt = 0.0        // 잰 때의 배율
+    }
+    // 새로 재기 시작한다
+    function forget(bool steady) -> void {
+        this.steady = steady
+        this.lines = {}
+        if (this.linesAt != this.g.scale || this.kept.len() > 2000) { this.kept = {} }
+        this.linesAt = this.g.scale
     }
 
     // ---- 크기 ----
@@ -372,6 +384,13 @@ class Canvas {
         return out
     }
     function measure(Block b, Spec s) -> Line_ {
+        if (this.steady && b.id in this.kept) { return this.kept[b.id] }
+        if (!this.steady && b.id in this.lines) { return this.lines[b.id] }
+        Line_ made = this.measured(b, s)
+        if (this.steady) { this.kept[b.id] = made } else { this.lines[b.id] = made }
+        return made
+    }
+    function measured(Block b, Spec s) -> Line_ {
         Line_ out = null
         if (b.op == "def" && b.args.len() > 1) { out = this.defLine(b) }
         if (b.op == "call" && b.args.len() > 1) { out = this.callLine(b) }
@@ -442,6 +461,19 @@ class Canvas {
     function widthOf(Block b) -> float {
         Spec s = this.cat.find(b.op)
         return s == null || this.isCode(b) ? 200.0 : this.measure(b, s).w
+    }
+
+    // 안쪽까지 넣은 폭
+    function spanOf(Block b) -> float {
+        Spec s = this.cat.find(b.op)
+        float w = b.op == "loose" ? 0.0 : (s != null && this.isCode(b) ? this.codeWidth(b) : this.widthOf(b))
+        if (b.op == "m_class") { return w }
+        float step = b.op == "loose" ? 0.0 : (s != null && s.cap ? skin.HATINSET() : skin.INSET())
+        for c in b.body { w = maxFloat(w, step + this.spanOf(c)) }
+        for a in b.other {
+            for c in a.body { w = maxFloat(w, step + this.spanOf(c)) }
+        }
+        return w
     }
 
     // ---- 블록 그리기 ----
@@ -857,6 +889,14 @@ class Canvas {
     }
     // 블록과 안쪽을 모두 그리고 높이를 돌려준다
     function block(Block b, float x, float y, bool live) -> float {
+        // 화면 밖의 블록은 폭만 챙긴다. 끄는 동안에는 놓을 자리를 모두 알아야 한다
+        if (live && this.seen != null && this.drag.len() == 0 && !this.ghost) {
+            float far = this.heightOf(b)
+            if (y > this.seen.y + this.seen.h || y + far + 20.0 < this.seen.y) {
+                this.widest = maxFloat(this.widest, x + this.spanOf(b) - this.origin)
+                return far
+            }
+        }
         if (b.op == "loose") { return this.stack(b.body, x, y, live, b.id, 0) }
         Spec s = this.cat.find(b.op)
         if (s == null) {
@@ -1408,6 +1448,7 @@ class Canvas {
         return reporter.read(text, "expr", this.names)
     }
     function palette(float x, float y, float w, float h) -> void {
+        this.forget(true)
         var t = this.ui.t
         this.g.rect(x, y, w, h, 0.0, t.panel)
         this.find = this.ui.field("find", x + 8.0, y + 8.0, w - 16.0, 26.0, this.find, "블록 찾기")
@@ -1575,6 +1616,7 @@ class Canvas {
         }
     }
     function scripts(float x, float y, float w, float h) -> void {
+        this.forget(false)
         var t = this.ui.t
         this.g.rect(x, y, w, h, 0.0, t.edit)
         this.slots = []

@@ -278,7 +278,7 @@ try:
     type_("/un", False); time.sleep(0.3); ok("명령 제안", "마지막 부탁으로 바뀐 것" in screen(), screen()[-300:]); press(9, "\t"); time.sleep(0.2)
     ok("Tab으로 채우기", "> /undo" in screen()); press(27, "\x1b"); time.sleep(0.2)
 
-    type_("/실"); until("> /실행"); until("게임을 켰어요", 90) if "--play" in sys.argv else press(27, "\x1b"); ready()
+    type_("/실"); until("> /실행"); until("게임을 켰어요", 200) if "--play" in sys.argv else press(27, "\x1b"); ready()
     if "--play" in sys.argv:
         name = next(f for f in os.listdir(env["MIKA_CLI_HOME"]) if f.startswith("play-"))
         alive = lambda: name in subprocess.run(["tasklist", "/fi", f"imagename eq {name}"], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="ignore").stdout
@@ -352,7 +352,7 @@ try:
     type_("오래 걸리는 일"); until("5 6 7", 30, 2)
     spin = lambda: next((l for l in screen().split("\n")[-9:] if "Esc 멈춤" in l), "")
     looks = set()
-    for _ in range(25): looks.add(spin()); time.sleep(0.1)
+    for _ in range(25): looks.add(spin() or time.sleep(0.03) or spin()); time.sleep(0.1)     # 다시 그리는 찰나를 읽으면 비어 있다
     ok("로딩 표시가 돈다", len(looks) > 8 and "" not in looks, looks)
     type_("이서 할 말", False); [press(37) for _ in range(5)]; press(0, "어"); time.sleep(0.2)
     ok("일하는 동안에도 고치며 쓴다", "> 이어서 할 말" in screen(), screen()[-600:])

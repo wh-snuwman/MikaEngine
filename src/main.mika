@@ -13,10 +13,11 @@ import editor.editor
 import editor.outside
 import editor.autotest
 import editor.view
+import editor.idle
 
 list<string> args = os.args()
 if (args.len() > 0 && args[0] == "--guide") {
-    print("# 프로젝트\n" + ai.guide(blocks.Catalog()).split("\n# 프로젝트\n")[1])
+    print(ai.guide(blocks.Catalog()))
     os.exit(0)
 }
 if (args.len() > 1 && args[0] == "--check") {
@@ -79,7 +80,9 @@ if (script == "") { graphics.maximizeWindow() }
 app.start(folder)
 var test = autotest.Script(script)
 var shown = view.View()
+var pace = idle.Pace()
 while (!graphics.shouldClose() && !app.quit) {
+    pace.listen()
     graphics.pollEvents()
     if (script != "") {
         test.step(app)
@@ -88,9 +91,13 @@ while (!graphics.shouldClose() && !app.quit) {
             continue
         }
     }
+    if (!pace.due(app)) {
+        time.sleep(0.008)
+        continue
+    }
     app.frame()
     graphics.swapBuffers()
-    // AI 작업 같은 async 일이 돌 틈을 준다
+    // 터미널 연결 같은 async 일이 돌 틈을 준다
     time.sleep(0.0005)
 }
 app.finish()

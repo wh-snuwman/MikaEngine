@@ -1,0 +1,48 @@
+// 쉬는 동안 그리기를 줄인다. 키나 마우스를 쓰거나 무언가 움직이고 있으면 늘 그리던 대로 그리고,
+// 아무 일도 없으면 1초에 몇 번만 그린다(깜박이는 커서, 바깥에서 바뀐 파일 때문에 아주 멈추지는 않는다).
+import graphics
+from editor.session import Session
+
+extern function GetQueueStatus(int) -> int
+// winmm. build.ps1이 링크 옵션을 더한다
+extern function timeBeginPeriod(int) -> int
+extern function timeEndPeriod(int) -> int
+
+class Pace {
+    function init() {
+        bool this.news = true
+        float this.awake = 0.0          // 이때까지는 쉬지 않는다
+        float this.next = 0.0
+        float this.x = 0.0
+        float this.y = 0.0
+        int this.panes = 0
+        bool this.sharp = false         // 짧게 쉬기를 켰나
+    }
+    // 창에 온 소식(키, 마우스, 입력기, 다시 그리기)이 있나. pollEvents가 가져가기 전에 묻는다
+    function listen() -> void { this.news = GetQueueStatus(1279) != 0 }
+    // 묻고 나서 가져가기까지의 짧은 사이에 온 것
+    function touched(Session app) -> bool {
+        if (graphics.textInput() != "" || graphics.scrollY() != 0.0 || graphics.mouseDown(0) || graphics.mouseDown(1) || graphics.droppedFileCount() > 0) { return true }
+        if (graphics.mouseX() != this.x || graphics.mouseY() != this.y) { return true }
+        for k in app.ui.codes {
+            if (graphics.keyJustPressed(k)) { return true }
+        }
+        return false
+    }
+    function due(Session app) -> bool {
+        float now = time.now()
+        int panes = app.aiPane.news + app.shellPane.news
+        if (this.news || app.moving() || panes != this.panes || this.touched(app)) { this.awake = now + 0.4 }
+        this.x = graphics.mouseX()
+        this.y = graphics.mouseY()
+        this.panes = panes
+        // 윈도우의 잠깐 쉬기는 보통 15.6ms라서, 그대로 두면 프레임마다 그만큼 늦어진다. 움직이는 동안에만 1ms로 바꾼다
+        if (this.sharp != now < this.awake) {
+            this.sharp = !this.sharp
+            if (this.sharp) { timeBeginPeriod(1) } else { timeEndPeriod(1) }
+        }
+        if (now >= this.awake && now < this.next) { return false }
+        this.next = now + (graphics.isFocused() && app.ui.focus != "" ? 0.1 : 0.25)
+        return true
+    }
+}

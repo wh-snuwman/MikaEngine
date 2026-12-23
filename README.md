@@ -57,7 +57,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 - 파일: 새 프로젝트, 열기, 예제, 저장, 사본, 불러오기, 내보내기, exe 빌드. 내보낸 `.mikaproj`는 프로젝트를 통째로 묶은 파일(zip)이고, 불러오면 `projects`에 새 폴더로 풀린다.
 - 편집: 되돌리기, 다시 하기, 복제, 삭제, 그룹, 블록 정리
 - 오브젝트: 오브젝트 추가 창
-- 설정: 저장, 화면, 블록, 코드, 무대, 실행, AI, 프로젝트, 단축키. 바로 적용되고 `settings.json`에 남는다. 항목은 `src/editor/settings.mika`의 표에 있다.
+- 설정: 저장, 화면, 블록, 코드, 무대, 실행, 프로젝트, 단축키. 바로 적용되고 `settings.json`에 남는다. 항목은 `src/editor/settings.mika`의 표에 있다.
 - DOCS: 주소는 `src/editor/topbar.mika`의 `docsUrl()`에 적는다. 비어 있으면 준비 중이라고 나온다.
 
 ## 오브젝트 추가
@@ -105,14 +105,15 @@ projects/<게임>/
 
 ## AI
 
-아래 AI 탭에 부탁을 쓰면 오브젝트의 Mika 파일을 고친다. 넣기 전에 코드를 검사하고 창 없이 3초 분량을 돌려 보며(코드 블록이 있으면 컴파일해 보며), 문제가 있으면 AI에게 다시 고치게 한다. 결과는 되돌리기로 취소할 수 있다.
+화면 아래의 **AI** 탭은 Mika Engine CLI가 지금 연 게임으로 열린 것이다. 위의 CLI에 있는 것(명령, 모델 고르기, 그림 만들기와 첨부, 웹 검색, 되돌리기)을 똑같이 쓴다. AI가 고친 것은 편집기에 바로 나타나고 Ctrl+Z로도 취소할 수 있다. 부탁과 게임 내용은 고른 AI의 회사로 전송된다.
 
-연결은 둘 중 하나면 된다.
+**터미널** 탭은 게임 폴더에서 열린 PowerShell이다.
 
-- `ANTHROPIC_API_KEY` 환경 변수: Claude API를 직접 부른다(사용량만큼 요금). 모델은 설정의 AI나 `MIKA_AI_MODEL`로 바꾼다.
-- 키가 없으면 설치된 Claude Code를 쓴다. `claude auth login`으로 로그인되어 있어야 한다.
-
-부탁과 현재 프로젝트 내용이 Anthropic으로 전송된다.
+- 열기: 탭 누르기, Ctrl+Shift+A(AI), Ctrl+Shift+`(터미널). 쓰고 있을 때 다시 누르면 닫힌다.
+- 끌어서 고르면 복사되고, 오른쪽 단추나 Ctrl+V로 붙여 넣는다. 파일을 끌어다 놓으면 경로가 적힌다. 휠로 지난 글을 본다.
+- 쓰는 동안 F5(실행)와 패널, 확대 단축키만 엔진이 받고 나머지 키는 모두 터미널로 간다.
+- AI에게 보내기 전에 편집기의 내용을 저장한다. 문제 탭의 `AI로 고치기`는 `/fix`를 보낸다.
+- 다른 게임을 열면 AI 탭은 그 게임으로 다시 켜진다. CLI에서 `/open`으로 연 게임은 편집기에도 열린다.
 
 다른 AI 도구로 게임의 `.mika` 파일을 직접 고쳐도 된다. 쓰는 법은 `docs/PROJECT_FORMAT.md`(빌드할 때 자동 생성), 검사는 다음 명령.
 
@@ -124,7 +125,7 @@ bin\editor.exe --check "projects/게임 이름"
 
 - `src/MikaEngine.mika` 게임이 `import MikaEngine`으로 쓰는 모듈
 - `src/core` 그리기, 식, 블록 목록, 프로젝트, 블록과 코드 변환(`code.mika`), 저장(`store.mika`), 실행기, 소리
-- `src/editor` 편집기, 블록 화면, 코드 편집기, AI 도우미 (파일마다의 역할은 `docs/PROJECT_OVERVIEW.md`)
+- `src/editor` 편집기, 블록 화면, 코드 편집기, 터미널 (파일마다의 역할은 `docs/PROJECT_OVERVIEW.md`)
 - `samples` 예제 3개, `projects` 만든 게임
 
 블록 추가: `src/core/blocks.mika`의 목록에 한 줄, `src/MikaEngine.mika`와 `src/core/runtime.mika`에 동작을 쓴다. 팔레트, 검사기, AI 설명서에는 저절로 들어간다.

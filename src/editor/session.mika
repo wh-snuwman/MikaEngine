@@ -2,7 +2,6 @@
 import graphics
 import core.gfx
 import core.sources
-import editor.ai
 from core.gfx import Gfx
 from core.blocks import Catalog
 from core.model import Project, Scene, Obj, Block
@@ -14,7 +13,7 @@ import editor.theme
 from editor.theme import Theme
 from editor.canvas import Canvas
 from editor.codeedit import CodeEdit
-from editor.ai import Job, Turn
+from editor.pane import Pane
 import editor.titlebar
 import editor.settings
 
@@ -64,7 +63,6 @@ class Session {
         Canvas this.canvas = Canvas(this.ui, this.cat)
         CodeEdit this.code = CodeEdit(this.ui)
         Names this.names = Names()
-        string this.backend = ""
 
         string this.folder = ""
         Project this.p = Project("새 게임")
@@ -85,6 +83,8 @@ class Session {
         bool this.touched = false
         float this.saveAt = 0.0
         float this.lookAt = 0.0
+        int this.looked = 0             // 바깥에서 바뀌었는지 어디까지 살폈나
+        bool this.differs = false
         string this.status = ""
         float this.statusEnd = 0.0
 
@@ -156,16 +156,17 @@ class Session {
         bool this.wasAll = false
         int this.wasCaret = 0
 
-        Job this.job = null
-        list<Turn> this.history = []
-        string this.ask = ""
-        string this.dock = "콘솔"       // 콘솔 문제 AI
+        Pane this.aiPane = Pane("ai")
+        Pane this.shellPane = Pane("shell")
+        list<string> this.asks = []     // AI 탭이 켜지면 넣을 명령
+        string this.dock = "콘솔"       // 콘솔 문제 터미널 AI
         bool this.dockOpen = false
         bool this.hideRight = false
         float this.stageShare = 0.0
         string this.lastScript = ""
         string this.tabScene = ""
         float this.dockHigh = 176.0
+        float this.termHigh = 340.0     // 터미널과 AI는 더 높게 연다
         float this.split = 0.5
         dict<string:gfx.Rect> this.areas = {}   // 영역의 이름과 자리. Ctrl++, Ctrl+-는 마우스가 있는 영역만 키운다
         float this.panX = 0.0           // 키운 무대를 옮긴 만큼
@@ -228,6 +229,10 @@ class Session {
         this.codeStale = true
         this.checkStale = true
     }
+    // 손대지 않아도 화면이 계속 바뀌는 중인가
+    function moving() -> bool {
+        return this.running() || this.ui.down || this.parseAt > 0.0 || this.saveAt > 0.0 || this.touched || this.chooseDone != "" || this.asks.len() > 0
+    }
     function running() -> bool { return this.world != null || this.runDone != "" || this.buildFor == "play" }
     function pickFirst() -> void {
         this.picked = ""
@@ -256,7 +261,6 @@ class Session {
         this.code.helps = s.on("suggest")
         if (this.code.size != s.num("size")) { this.code.resize(s.num("size")) }
         this.sound.mute = !s.on("sound")
-        this.backend = ai.backend(s.text("aiBy"))
         this.ui.watchKeys = []
         for k in s.keys { this.ui.watchKeys.push(int(s.text("key." + k.id).split("+")[-1]) else 0) }
     }
@@ -285,8 +289,12 @@ class Session {
     function chosen() -> list<string> {
         list<string> out = []
         if (!(this.picked in this.also)) { this.also = [] }
-        for n in this.also {
-            if (this.scene().find(n) != null) { out.push(n) }
+        if (this.also.len() > 0) {
+            dict<string:bool> there = {}
+            for o in this.scene().objects { there[o.name] = true }
+            for n in this.also {
+                if (n in there) { out.push(n) }
+            }
         }
         if (out.len() == 0 && this.picked != "") { out.push(this.picked) }
         return out

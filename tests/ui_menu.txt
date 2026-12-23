@@ -55,10 +55,6 @@ shot m7_stage
 tap tab:실행
 tap set:sound
 expect set:sound off
-tap tab:AI
-shot m8_ai
-tap set:aiModel:next
-expect set:aiModel claude-fable-5-2
 # 프로젝트 이름과 화면 크기
 tap tab:프로젝트
 shot m9_project

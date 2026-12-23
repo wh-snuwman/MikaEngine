@@ -6,7 +6,7 @@ function anyKeys() -> string {
     return `F1=docs C+N=newProject C+O=openProject C+S+O=import C+I=import C+E=export C+S+S=saveCopy C+S+E=showFolder C+COMMA=settings
 C+Q=quit C+W=closeTop C+R=run C+F5=run C+S+F5=restart F7=build F11=bigView A+ENTER=bigView F6=cycleView
 F8=nextProblem S+F8=prevProblem F9=toggleDock C+J=toggleDock C+GRAVE=consoleDock C+S+Y=consoleDock C+S+M=problemsDock
-C+S+A=aiDock C+A+I=aiDock C+S+C=clearConsole C+1=viewBlocks C+2=viewSplit C+3=viewCode
+C+S+GRAVE=termDock C+S+A=aiDock C+A+I=aiDock C+S+C=clearConsole C+1=viewBlocks C+2=viewSplit C+3=viewCode
 A+1=scene1 A+2=scene2 A+3=scene3 A+4=scene4 A+5=scene5 A+6=scene6 A+7=scene7 A+8=scene8 A+9=scene9
 C+PAGEDOWN=nextScene C+PAGEUP=prevScene C+S+N=newScene C+TAB=nextObject C+S+TAB=prevObject
 A+F=fileMenu F10=fileMenu A+E=editMenu A+O=objects C+P=objects A+S=sourceStore C+S+R=sourceStore A+T=settings

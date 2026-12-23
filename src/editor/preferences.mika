@@ -13,7 +13,7 @@ function settingsPopup(Session app) -> void {
     float x = app.popX
     float y = app.popY + 46.0
     float h = app.boxH - 46.0
-    list<string> tabs = ["일반", "화면", "블록", "코드", "무대", "실행", "AI", "프로젝트", "단축키"]
+    list<string> tabs = ["일반", "화면", "블록", "코드", "무대", "실행", "프로젝트", "단축키"]
     app.g.rect(x + 150.0, y, 1.0, h, 0.0, app.t.line)
     for i in (0..tabs.len() - 1) {
         float ty = y + 8.0 + float(i) * 32.0
@@ -49,7 +49,6 @@ function settingsPopup(Session app) -> void {
         settingRow(app, o, rx, ry, rw)
         ry += 54.0
     }
-    if (app.setTab == "AI") { app.g.text(app.g.fit(app.backend == "" ? "지금은 연결되어 있지 않습니다" : "지금 연결: " + (app.backend == "api" ? "API" : "Claude Code") + ". API 키는 이 화면에 적지 않고 환경 변수에서 읽습니다", 12.0, false, rw), rx, ry + 8.0, 12.0, app.t.dim) }
     if (app.setTab == "화면") {
         if (u.button(rx, ry + 8.0, 150.0, 28.0, "패널 크기 처음대로", "plain")) {
             app.center = 0.0

@@ -4,7 +4,7 @@
 //   code 줄 글 (그 줄을 바꿔 쓴다) | click x y | right x y | drag x1 y1 x2 y2 | type 글 | key 코드 | ctrl 코드 | hold 키이름 | release
 //   bring 파일 (불러오기) | exportto 파일 (내보내기)
 //   space on/off (스페이스를 누르고 있기) | aim 이름 (마우스만 올리기)
-//   wait 프레임 | wheel x y 양 | shot 이름 | pick 오브젝트 | play | big (크게 보기) | stop | expect 항목 값
+//   time 횟수 이름 (한 프레임의 평균 시간) | wait 프레임 | wheel x y 양 | shot 이름 | pick 오브젝트 | play | big (크게 보기) | stop | expect 항목 값
 import core.model
 from core.model import Block
 from editor.editor import Editor
@@ -15,7 +15,7 @@ import core.gfx
 import editor.settings
 import editor.player
 import editor.transfer
-import editor.assistant
+import editor.termview
 import editor.actions
 import editor.keymap
 
@@ -172,8 +172,9 @@ class Script {
         if (what == "log") { return string(e.problems.len()) }
         if (what == "name") { return e.p.name }
         if (what == "exported") { return file.exists("export/${e.p.name}/${e.p.name}.exe") ? "yes" : "no" }
-        if (what == "job") { return e.job == null ? "none" : "busy" }
-        if (what == "last") { return e.history.len() == 0 ? "" : e.history[-1].who }
+        if (what == "term") { return termview.paneOf(e).state }
+        if (what.startsWith("sees:")) { return what[5:].replace("_", " ") in termview.paneOf(e).text() ? "yes" : "no" }
+        if (what == "focus") { return e.ui.focus }
         if (what == "saved") {
             var p = store.loadFolder(e.folder, e.cat)
             if (p is error) { return p.message }
@@ -400,8 +401,15 @@ store.Files want = store.filesOf(e.p, e.cat)
             e.embed = true
         } else if (op == "stop") {
             player.stop(e)
+        } else if (op == "time") {
+            // 그리기까지 넣은 한 프레임의 평균 시간: time 횟수 이름
+            int n = int(w[1]) else 100
+            e.g.still = false
+            float t0 = time.now()
+            for i in (1..n) { e.frame() }
+            print("걸린 시간:", w[2], "${int((time.now() - t0) * 1000000.0 / float(n))}us")
         } else if (op == "ask") {
-            assistant.sendAsk(e, line[4:])
+            termview.command(e, line[4:])
         } else if (op == "edit") {
             // 다른 프로그램이 파일을 고친 것처럼: edit 찾을글 바꿀글
             string path = "${e.folder}/scenes/${e.scene().name}/${e.obj().name}.mika"
@@ -415,7 +423,7 @@ store.Files want = store.filesOf(e.p, e.cat)
         } else if (op == "export") {
             player.export(e)
         } else if (op == "say") {
-            for t in e.history { print("[${t.who}]", t.text) }
+            print("[터미널]", termview.paneOf(e).text())
             for l in e.problems { print("[문제]", l.text) }
             for l in e.console { print("[콘솔]", l.text) }
         } else if (op == "shot") {

@@ -5,8 +5,8 @@ Set-Location $PSScriptRoot
 $mika = (Get-Command mika -ErrorAction SilentlyContinue).Source
 if (-not $mika) { $mika = Join-Path $PSScriptRoot "..\mika\build\mika.exe" }
 if (-not (Test-Path $mika)) { throw "mika 컴파일러를 찾을 수 없어요. PATH에 mika를 넣어 주세요." }
-# 편집기의 한글 입력(src\editor\ime.mika)과 제목 표시줄(titlebar.mika)이 쓰는 윈도우 라이브러리. clang에 링크 옵션을 더한다
-$env:CCC_OVERRIDE_OPTIONS = "#+-limm32 +-ldwmapi +src/assets/icon.o"
+# 편집기의 한글 입력(src\editor\ime.mika)과 제목 표시줄(titlebar.mika), 쉬는 시간(idle.mika)이 쓰는 윈도우 라이브러리. clang에 링크 옵션을 더한다
+$env:CCC_OVERRIDE_OPTIONS = "#+-limm32 +-ldwmapi +-lwinmm +src/assets/icon.o"
 New-Item -ItemType Directory bin -Force | Out-Null
 $jobs = @(,  @("src\main.mika", "bin\editor.exe"))
 if ($Test) { $jobs += , @("src\engine_test.mika", "bin\engine_test.exe"); $jobs += , @("src\physics_test.mika", "bin\physics_test.exe") }

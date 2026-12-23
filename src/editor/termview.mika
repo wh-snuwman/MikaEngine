@@ -1,0 +1,222 @@
+// 아래의 터미널과 AI 탭: 화면 그리기, 키와 마우스 보내기
+import editor.ui
+import editor.project
+import editor.saving
+import editor.sync
+import editor.files
+import editor.pane
+import graphics
+from editor.ui import UI
+from editor.pane import Pane
+from editor.session import Session
+
+function isTerm(string dock) -> bool { return dock == "터미널" || dock == "AI" }
+function paneOf(Session app) -> Pane { return app.dock == "AI" ? app.aiPane : app.shellPane }
+// 탭을 열고 바로 쓸 수 있게 한다
+function show(Session app, string dock) -> void {
+    app.dock = dock
+    app.dockOpen = true
+    if (isTerm(dock)) { paneOf(app).grab = true }
+}
+// AI 탭에 명령을 넣는다
+function command(Session app, string text) -> void {
+    show(app, "AI")
+    keep(app)
+    if (app.aiPane.state == "over") { app.aiPane.state = "off" }
+    app.asks.push(text)
+}
+function restart(Session app) -> void {
+    paneOf(app).close()
+    paneOf(app).grab = true
+}
+// AI가 지금 화면의 게임을 보도록 저장한다
+function keep(Session app) -> void {
+    sync.readCode(app)
+    project.record(app)
+    if (app.unsaved || app.saveAt > 0.0) { saving.save(app) }
+}
+// 프레임마다: 고른 글 복사, CLI가 연 게임 따라 열기
+function poll(Session app) -> void {
+    if (app.ui.focus.startsWith("term:") && (app.big || !app.dockOpen || app.ui.focus != "term:" + app.dock)) { app.ui.stopEdit() }
+    for p in [app.aiPane, app.shellPane] {
+        if (p.copied != "") {
+            if (!app.ui.fake) { ui.copyText(p.copied) }
+            app.say("고른 글을 복사했어요")
+            p.copied = ""
+        }
+        if (p.wants != "") {
+            string to = p.wants
+            p.wants = ""
+            if (to != app.folder) {
+                p.folder = to
+                keep(app)
+                project.open(app, to)
+            }
+        }
+    }
+}
+// 터미널 위에 놓은 파일은 경로를 적어 준다
+function dropped(Session app) -> bool {
+    if (app.popup != "" || app.big || !app.dockOpen || !isTerm(app.dock) || !("콘솔" in app.areas) || !app.areas["콘솔"].has(app.ui.mx, app.ui.my)) { return false }
+    list<string> paths = []
+    for i in (0..graphics.droppedFileCount() - 1) { paths.push(files.quoted(graphics.droppedFilePath(i))) }
+    paneOf(app).send("T " + pane.pack(" ".join(paths) + " "))
+    paneOf(app).grab = true
+    return true
+}
+function paste(Session app, Pane p) -> bool {
+    string text = app.ui.fake ? "" : ui.pasteText()
+    if (text != "") { p.send("P " + pane.pack(text)) }
+    return text != ""
+}
+function keys(Session app, Pane p) -> void {
+    UI u = app.ui
+    string text = u.flush + (u.ctrl && !u.alt ? "" : u.typed)
+    if (text != "") {
+        p.unpick()
+        p.send("T " + pane.pack(text))
+    }
+    for k in u.keys {
+        // 글자는 위에서 보냈다
+        if ((k < 256 || k >= 320 && k != 335) && !(u.ctrl != u.alt)) { continue }
+        if (p.state == "over") {
+            if (k == 257 || k == 335) { p.state = "off" }
+            return
+        }
+        if ((u.ctrl && k == 86 || u.shift && k == 260) && paste(app, p)) { continue }
+        if (u.ctrl && k == 67 && p.picked()) {
+            p.send("Y ${p.ax} ${p.ay} ${p.bx} ${p.by}")
+            p.unpick()
+            continue
+        }
+        if (app.dock == "AI" && k == 257) { keep(app) }
+        p.unpick()
+        p.send("K ${k} ${(u.shift ? 1 : 0) + (u.ctrl ? 2 : 0) + (u.alt ? 4 : 0)}")
+    }
+}
+function draw(Session app, float x, float y, float w, float h) -> void {
+    UI u = app.ui
+    Pane p = paneOf(app)
+    string id = "term:" + app.dock
+    float size = 13.0
+    float cw = app.g.cell(size)
+    float lh = 18.0
+    int wide = maxInt(int((w - 28.0) / cw), 20)
+    int high = maxInt(int((h - 4.0) / lh), 3)
+    if (app.folder != "" && (p.state == "off" || app.dock == "AI" && p.folder != app.folder)) { p.open(app.folder, wide, high) }
+    if (p.state == "on" && (wide != p.wide || high != p.high) && !u.down) { p.resize(wide, high) }
+    if (app.dock == "AI" && p.state == "on" && p.total > 0 && app.asks.len() > 0) {
+        for text in app.asks {
+            p.send("T " + pane.pack(text))
+            p.send("K 257 0")
+        }
+        app.asks = []
+    }
+    app.g.rect(x, y, w, h, 0.0, app.t.edit)
+    float left = x + 12.0
+    float top = y + 2.0
+    bool hot = u.over(x, y, w, h)
+    u.spot("term", x + 20.0, y + 10.0, 40.0, 20.0)
+    // 마우스
+    int mc = minInt(maxInt(int((u.mx - left) / cw + 0.5), 0), wide)
+    int mr = p.top + minInt(maxInt(int((u.my - top) / lh), 0), high - 1)
+    if (u.pressed) {
+        if (hot && u.mx < x + w - 12.0) {
+            p.grab = true
+            p.picking = true
+            p.ax = mc
+            p.ay = mr
+            p.unpick()
+        } else if (u.focus == id) {
+            u.stopEdit()
+        }
+    }
+    if (p.picking) {
+        p.bx = mc
+        p.by = mr
+        if (!u.down) {
+            p.picking = false
+            if (p.picked()) { p.send("Y ${p.ax} ${p.ay} ${p.bx} ${p.by}") }
+        }
+    }
+    if (hot && u.rightPressed) {
+        p.grab = true
+        paste(app, p)
+    }
+    if (hot && u.wheel != 0.0) {
+        int by = int(u.wheel * 3.0)
+        p.send("W ${by != 0 ? by : (u.wheel > 0.0 ? 1 : -1)}")
+    }
+    if (p.grab) {
+        p.grab = false
+        u.stopEdit()
+        u.focus = id
+        u.buffer = ""
+    }
+    bool on = u.focus == id
+    if (on && u.live) { keys(app, p) }
+    // 화면
+    app.g.clip(x, y, w, h)
+    if (p.state == "start" && p.rows.len() == 0) { app.g.text("켜는 중", left, top + 4.0, size, app.t.faint) }
+    int y1 = p.ay
+    int x1 = p.ax
+    int y2 = p.by
+    int x2 = p.bx
+    if (y2 < y1 || y2 == y1 && x2 < x1) {
+        y1 = p.by
+        x1 = p.bx
+        y2 = p.ay
+        x2 = p.ax
+    }
+    for r in (0..high - 1) {
+        float ly = top + float(r) * lh
+        list<string> run = p.rows.get(r, [])
+        int i = 0
+        while (i + 5 < run.len()) {
+            float rx = left + float(int(run[i]) else 0) * cw
+            float rw = float(int(run[i + 1]) else 1) * cw
+            if (run[i + 3] != "") { app.g.rect(rx, ly, rw, lh, 0.0, run[i + 3]) }
+            app.g.cells(run[i + 5], rx, ly, rw, lh, size, run[i + 2] == "" ? app.t.ink : run[i + 2], int(run[i + 4]) else 0)
+            i += 6
+        }
+        int line = p.top + r
+        if (p.picked() && line >= y1 && line <= y2) {
+            float from_ = line == y1 ? float(x1) * cw : 0.0
+            float to = line == y2 ? float(x2) * cw : float(wide) * cw
+            if (to > from_) { app.g.rectAlpha(left + from_, ly, to - from_, lh, 0.0, app.t.main, 0.35) }
+        }
+    }
+    float px = left + float(p.cx) * cw
+    float py = top + float(p.cy) * lh
+    if (p.state == "on" && (p.shown || on && u.compose != "")) {
+        if (on && u.compose != "") {
+            float mark = float(u.compose.len()) * cw * 2.0
+            app.g.rect(px, py, mark, lh, 0.0, app.t.edit)
+            for i in (0..u.compose.len() - 1) { app.g.cells(u.compose[i], px + float(i) * cw * 2.0, py, cw * 2.0, lh, size, app.t.bright, 0) }
+            app.g.rect(px, py + lh - 2.0, mark, 1.5, 0.0, app.t.main)
+        } else if (!on) {
+            app.g.rectAlpha(px, py + 1.0, cw, lh - 2.0, 0.0, app.t.faint, 0.35)
+        } else if (int(time.now() * 2.0) % 2 == 0) {
+            app.g.rect(px, py + 1.0, 1.5, lh - 2.0, 0.0, app.t.bright)
+        }
+        if (on) { u.ime.place(int(px * app.g.scale), int((py + lh) * app.g.scale)) }
+    }
+    if (p.state == "over") {
+        string why = p.problem + ". Enter를 누르면 다시 켜요"
+        app.g.rect(x, y + h - 26.0, w, 26.0, 0.0, app.t.soft)
+        app.g.text(app.g.fit(why, size, false, w - 24.0), left, y + h - 22.0, size, app.t.dim)
+    }
+    app.g.unclip()
+    // 스크롤 막대. 자리는 저쪽이 알고 있으므로, 끌었을 때만 바뀐 만큼 보낸다
+    string bar = "bar:" + id
+    float content = float(maxInt(p.total, high)) * lh
+    float view = float(high) * lh
+    float at = content - view - float(p.up) * lh
+    if (u.grabbed != null && u.grabbed.id == bar) {
+        int by = int((at - u.scrolls.get(bar, at)) / lh)
+        if (by != 0) { p.send("W ${by}") }
+    } else {
+        u.scrolls[bar] = at
+    }
+    u.scrollBar(bar, x + w - 8.0, y, view, at, content)
+}

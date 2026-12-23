@@ -17,9 +17,11 @@
   1. `session.mika`의 `Session`: 상태와 어디서나 쓰는 작은 동작
   2. 화면과 기능 파일: `Session app`을 받는 함수들. `stageview.stage(app, ...)`처럼 파일 이름을 붙여 부른다
   3. `editor.mika`의 `Editor : Session`: 화면 배치와 한 프레임
-- 화면: `chrome`(아이콘 단추, 탭, 파일 목록, 상태 줄), `topbar`, `hierarchy`, `stageview`, `inspector`, `workspace`(블록과 코드), `dockview`(콘솔, 문제, AI 탭)
+- 화면: `chrome`(아이콘 단추, 탭, 파일 목록, 상태 줄), `topbar`, `hierarchy`, `stageview`, `inspector`, `workspace`(블록과 코드), `dockview`(콘솔, 문제 탭), `termview`(터미널, AI 탭)
 - 창과 메뉴: `popups`, `preferences`, `objectbox`, `sourcebox`, `funcbox`, `finder`, `widgets`(틀)
-- 동작: `project`, `saving`, `sync`(코드와 블록 잇기), `player`(실행과 빌드), `objects`, `assets`, `transfer`, `args`, `zones`, `assistant`, `actions`(단축키)
+- 동작: `project`, `saving`, `sync`(코드와 블록 잇기), `player`(실행과 빌드), `objects`, `assets`, `transfer`, `args`, `zones`, `actions`(단축키), `idle`(쉬는 동안 덜 그리기)
+- 터미널과 AI 탭: `tools/cli/Pane.cs`가 보이지 않는 콘솔에서 프로그램을 돌리고 화면(`Grid.cs`)을 줄 단위로 보낸다. `src/editor/pane.mika`가 이 컴퓨터 안의 소켓(암호 확인)으로 받아 `termview`가 그린다
+- 바깥 AI용 설명서와 검사: `ai.mika`
 - 블록 필드와 끌기: `src/editor/canvas.mika`, 블록 겉모양: `src/editor/skin.mika`
 - 색: `src/editor/theme.mika`. 화면 파일에는 색을 직접 적지 않는다. 블록 종류마다의 색만 `src/core/blocks.mika`의 `colors`에 있다
 - 단추, 글 칸, 스크롤: `src/editor/ui.mika`. 단축키: `keymap.mika`, `settings.mika`

@@ -20,6 +20,7 @@ import editor.sourcebox
 import editor.funcbox
 import editor.topbar
 import editor.hierarchy
+import editor.termview
 from editor.session import Session
 
 // 누른 키를 단축키 표에서 찾아 실행한다
@@ -31,6 +32,20 @@ function shortcuts(Session app) -> void {
     }
     if (app.popup == "" && (app.hit("run") || app.hit("runHere"))) {
         if (app.running()) { player.stop(app) } else { player.play(app, app.hit("runHere")) }
+    }
+    // 터미널을 쓰는 중에는 패널과 크기, 실행만 엔진이 받고 나머지 키는 모두 터미널의 것이다
+    if (u.focus.startsWith("term:") && app.popup == "") {
+        if (app.hit("run") || app.hit("runHere")) { u.keys = [] }
+        for k in u.keys {
+            string keys = keymap.combo(u.ctrl, u.shift, u.alt, k)
+            string what = app.code.map.find("any", keys)
+            if (keys != "C+74" && what in ["toggleDock", "consoleDock", "problemsDock", "termDock", "aiDock", "bigView", "zoomIn", "zoomOut", "zoomReset"]) {
+                u.keys = []
+                act(app, "any", what)
+                return
+            }
+        }
+        return
     }
     if (u.key(256)) {
         if (app.popup != "") {
@@ -136,10 +151,13 @@ function appAct(Session app, string what) -> bool {
         }
     } else if (what == "toggleDock") {
         app.dockOpen = !app.dockOpen
-    } else if (what == "consoleDock" || what == "problemsDock" || what == "aiDock") {
-        app.dock = what == "consoleDock" ? "콘솔" : (what == "problemsDock" ? "문제" : "AI")
+    } else if (what == "consoleDock" || what == "problemsDock") {
+        app.dock = what == "consoleDock" ? "콘솔" : "문제"
         app.dockOpen = true
-        if (what == "aiDock") { u.startEdit("ai", app.ask) }
+    } else if (what == "aiDock" || what == "termDock") {
+        string dock = what == "aiDock" ? "AI" : "터미널"
+        // 쓰고 있던 탭이면 닫는다
+        if (u.focus == "term:" + dock) { app.dockOpen = false } else { termview.show(app, dock) }
     } else if (what == "clearConsole") {
         app.console = []
     } else if (what.startsWith("scene")) {

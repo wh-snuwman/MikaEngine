@@ -62,8 +62,12 @@ static class Program
     static bool handover;
     static SortedDictionary<string, string>? seen;      // AI가 마지막으로 본 파일들
 
+    /// 엔진 창 안에서 돌고 있으면, 다른 게임을 열었을 때 그 폴더를 적어 줄 파일
+    static readonly string pane = Environment.GetEnvironmentVariable("MIKA_PANE") ?? "";
+
     static async Task<int> Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == "--pane") return await Pane.Run(args);
         Screen.Start();
         try { return await Go(args); }
         catch (Exception e) when (e is InvalidOperationException or ToolError or IOException or JsonException or UnauthorizedAccessException)
@@ -311,6 +315,7 @@ static class Program
     {
         Remember();
         work = tools.Work = to;
+        if (pane != "") { File.WriteAllText(pane + ".new", to.Folder); File.Move(pane + ".new", pane, true); }
         Fresh();
         Head();
     }

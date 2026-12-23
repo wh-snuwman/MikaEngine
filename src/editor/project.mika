@@ -37,10 +37,6 @@ function open(Session app, string folder) -> bool {
     Project p = got
     player.stop(app)
     saving.save(app)
-    if (app.job != null) {
-        app.job.cancel = true
-        app.job = null
-    }
     app.folder = folder
     app.console = []
     setProject(app, p)
@@ -52,7 +48,6 @@ function open(Session app, string folder) -> bool {
     app.snap = model.dump(app.p)
     app.undos = []
     app.redos = []
-    app.history = []
     app.readyKey = ""
     app.warmAt = time.now() + 1.0
     app.code.top()
@@ -102,7 +97,7 @@ function create(Session app, string sample) -> void {
 // 바뀐 것이 있으면 되돌리기 목록에 올리고 곧 저장한다
 function commit(Session app) -> void {
     if (!app.touched) { return }
-    if (app.ui.down || app.ui.focus != "" && app.ui.focus != "ai" && app.ui.focus != "code" && app.ui.focus != "find") {
+    if (app.ui.down || app.ui.focus != "" && !app.ui.focus.startsWith("term:") && app.ui.focus != "code" && app.ui.focus != "find") {
         return
     }
     // 코드는 잠깐 멈췄을 때마다 한 단계로 묶는다
@@ -162,13 +157,25 @@ function watch(Session app) -> void {
     if (app.folder == "" || time.now() < app.lookAt || !app.set.on("watch") || app.unsaved || app.saveAt > 0.0 || app.touched || app.parseAt > 0.0) {
         return
     }
-    app.lookAt = time.now() + 1.0
-    bool same = true
-    for path in app.disk {
+    // 파일이 많아도 화면이 멈칫하지 않게 조금씩 나눠 읽는다. 하나라도 다르면 모두 다시 읽는다
+    list<string> paths = app.disk.keys()
+    int upto = minInt(app.looked + 6, paths.len())
+    while (app.looked < upto && !app.differs) {
+        string path = paths[app.looked]
         string text = file.read(app.folder + "/" + path) else app.disk[path]
-        if (text != app.disk[path] && text != "") { same = false }
+        if (text != app.disk[path] && text != "") { app.differs = true }
+        app.looked += 1
     }
-    if (same) { return }
+    if (!app.differs) {
+        if (app.looked >= paths.len()) {
+            app.looked = 0
+            app.lookAt = time.now() + 1.0
+        }
+        return
+    }
+    app.differs = false
+    app.looked = 0
+    app.lookAt = time.now() + 1.0
     var got = store.loadFolder(app.folder, app.cat)
     if (got is error) {
         for path in app.disk { app.disk[path] = file.read(app.folder + "/" + path) else app.disk[path] }
