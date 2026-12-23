@@ -22,7 +22,7 @@ function topBar(Session app, float w) -> void {
     UI u = app.ui
     app.g.rect(0.0, 0.0, w, 48.0, 0.0, app.t.bg)
     app.g.rect(0.0, 47.0, w, 1.0, 0.0, app.t.line)
-    app.g.imageAt(app.g.image("src/assets/logo.png"), 23.0, 24.0, 22.0, 22.0, 0.0, 1.0, false)
+    app.g.imageAt(app.g.image("src/assets/workspace-logo.png"), 23.0, 24.0, 22.0, 22.0, 0.0, 1.0, false)
     float x = 42.0
     list<string> names = ["파일", "편집", "오브젝트", "소스", "설정", "DOCS"]
     list<string> kinds = ["file", "edit", "objects", "sources", "settings", "docs"]
@@ -56,7 +56,8 @@ function topBar(Session app, float w) -> void {
     if (w - controls > 320.0 && !app.big) {
         if (chrome.tool(app, 14, "계층 표시", w - 238.0, 8.0, app.treeOpen())) { hierarchy.toggleTree(app) }
         if (chrome.tool(app, 15, "하단 표시", w - 202.0, 8.0, app.dockOpen && app.dock != "AI")) {
-            if (app.dock == "AI") { app.dock = "콘솔" } else { app.dockOpen = !app.dockOpen }
+            app.dockOpen = !app.dockOpen || app.dock == "AI"
+            if (app.dock == "AI") { app.dock = "콘솔" }
         }
         if (chrome.tool(app, 16, "속성 표시", w - 166.0, 8.0, !app.hideRight)) {
             if (app.dock == "AI") { app.dockOpen = false }

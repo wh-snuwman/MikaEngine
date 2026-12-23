@@ -79,7 +79,10 @@ function inspector(Session app, float x, float y, float w, float h) -> void {
     list<string> labels = []
     int on = 0
     for i in (0..kinds.len() - 1) {
-        labels.push(blocks.physicsLabel(kinds[i]))
+        string label = blocks.physicsLabel(kinds[i])
+        if (iw < 368.0 && kinds[i] == "oneway") { label = "발판" }
+        if (iw < 300.0 && kinds[i] == "mover") { label = "충돌" }
+        labels.push(label)
         if (kinds[i] == o.physics) { on = i }
     }
     app.g.text("유형", cx, cy + 5.0, 12.0, app.t.dim)

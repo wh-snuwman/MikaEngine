@@ -173,6 +173,7 @@ class Session {
         float this.panFromX = 0.0
         float this.panFromY = 0.0
         float this.center = 0.0         // 속성의 폭. 0이면 창 크기에 맞춘다
+        float this.scriptY = 300.0
         float this.midX = 236.0
         float this.midW = 438.0
         string this.grip = ""           // 끌고 있는 경계: split dock center

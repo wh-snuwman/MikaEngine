@@ -126,7 +126,7 @@ class Editor : Session {
             if (chrome.tool(this, 5, "환경 설정", 6.0, bottom - 38.0, false)) { this.openPopup("settings", 42.0, top) }
             if (tree) {
                 this.area("계층", rail, top, treeW, height)
-                float fh = minFloat(height * 0.31, maxFloat(height - 400.0 * tk, 0.0))
+                float fh = minFloat(height * 0.31, maxFloat(height - 292.0 * tk, 0.0))
                 if (fh < 104.0 * tk) { fh = 0.0 }
                 u.enter(tk)
                 hierarchy.explorer(this, rail / tk, top / tk, treeW / tk, (height - fh) / tk)
@@ -142,7 +142,9 @@ class Editor : Session {
                 this.stageShare = maxFloat(0.18, minFloat(0.76, (u.my - top - 32.0) / maxFloat(free, 1.0)))
                 sh = floor(free * this.stageShare)
             }
+            sh = minFloat(sh, maxFloat(free - 144.0, 32.0))
             float splitY = top + 32.0 + sh
+            this.scriptY = splitY
             if (u.pressed && u.over(left, splitY - 3.0, mid, 6.0)) {
                 this.grip = "stageHeight"
                 u.pressed = false
@@ -152,7 +154,7 @@ class Editor : Session {
             if (chrome.tab(this, 21, "게임", left + 78.0, top, 78.0, this.running()) && !this.running()) { player.play(this, true) }
             u.hint(left + 78.0, top, 78.0, 32.0, "현재 장면 실행")
             u.hint(left, top, 78.0, 32.0, "편집으로 돌아가기")
-            this.g.textCenter("${int(this.zoneOf("무대") * 100.0)}%", rx - 76.0, top, 66.0, 32.0, 12.0, false, this.t.dim)
+            this.g.textCenter(this.running() ? "100%" : "${int(this.zoneOf("무대") * 100.0)}%", rx - 76.0, top, 66.0, 32.0, 12.0, false, this.t.dim)
             this.area("무대", left, top + 32.0, mid, sh)
             stageview.stage(this, left, top + 32.0, mid, sh)
             if (showRight) {
