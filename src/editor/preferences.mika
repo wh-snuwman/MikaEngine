@@ -21,7 +21,7 @@ function settingsPopup(Session app) -> void {
         bool hot = u.over(x + 8.0, ty, 134.0, 30.0)
         u.spot("tab:" + tabs[i], x + 8.0, ty, 134.0, 30.0)
         if (on || hot) { app.g.rect(x + 8.0, ty, 134.0, 30.0, 8.0, on ? app.t.pick : app.t.soft) }
-        app.g.text(tabs[i], x + 20.0, ty + 7.0, 13.0, on ? "#ffffff" : app.t.ink)
+        app.g.text(tabs[i], x + 20.0, ty + 7.0, 13.0, on ? app.t.bright : app.t.ink)
         if (hot && u.pressed) {
             u.stopEdit()
             app.setTab = tabs[i]
@@ -80,7 +80,7 @@ function settingRow(Session app, settings.Option o, float x, float y, float w) -
         float bx = right - 38.0
         u.spot("set:" + o.id, bx, y + 10.0, 38.0, 20.0)
         app.g.rect(bx, y + 11.0, 38.0, 20.0, 10.0, on ? app.t.main : app.t.soft)
-        app.g.rect(on ? bx + 21.0 : bx + 3.0, y + 14.0, 14.0, 14.0, 7.0, on ? "#ffffff" : app.t.dim)
+        app.g.rect(on ? bx + 21.0 : bx + 3.0, y + 14.0, 14.0, 14.0, 7.0, on ? app.t.bright : app.t.dim)
         if (u.clicked(x, y, w, 48.0)) { next = on ? "off" : "on" }
     } else {
         int at = 0
@@ -105,7 +105,7 @@ function settingRow(Session app, settings.Option o, float x, float y, float w) -
         } else {
             for i in (0..o.values.len() - 1) {
                 float bx = right - 30.0 * float(o.values.len() - i)
-                app.g.frame(bx + 3.0, y + 9.0, 24.0, 24.0, 12.0, o.values[i], i == at ? "#ffffff" : o.values[i], 2.0)
+                app.g.frame(bx + 3.0, y + 9.0, 24.0, 24.0, 12.0, o.values[i], i == at ? app.t.bright : o.values[i], 2.0)
                 u.spot("set:${o.id}:${o.values[i]}", bx + 3.0, y + 9.0, 24.0, 24.0)
                 if (u.clicked(bx, y + 6.0, 30.0, 30.0)) { next = o.values[i] }
             }

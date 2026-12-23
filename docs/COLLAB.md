@@ -6,12 +6,13 @@
 | 브랜치 | `codex/design` | `claude/tech` |
 | 폴더 | 따로 둔 작업 폴더 | `.claude/worktrees/tech` |
 
-두 브랜치 모두 `fe624a9`(`feature/full-mika-blocks`)에서 시작한다.
+두 브랜치 모두 `fe624a9`(`feature/full-mika-blocks`)에서 시작했다. 편집기 파일을 나눈 뒤이므로, Codex는 코드를 고치기 전에 `claude/tech`를 `codex/design`에 합친다.
 
 ## 파일 나누기
-- Codex: `src/editor/skin.mika`, `src/assets`, `ui.mika`의 `Theme`와 부품 모양, `docs/design`
+- Codex: `src/editor/theme.mika`(색), `skin.mika`(블록 모양), `src/assets`, `ui.mika`의 부품 모양, `docs/design`
 - Claude: `src/core`, `src/MikaEngine.mika`, `tools`, `tests`, `build.ps1`, 편집기의 동작
-- 함께 쓰는 파일: `editor.mika`, `canvas.mika`, `ui.mika`. Codex는 그리는 부분(색, 간격, 크기, 배치)만, Claude는 동작만 고친다. 함수를 옮기거나 이름을 바꾸는 일은 Claude만 한다.
+- 함께 쓰는 파일: 화면 파일(`topbar`, `hierarchy`, `stageview`, `inspector`, `workspace`, `dockview`, 창과 메뉴), `editor.mika`의 배치, `canvas.mika`, `ui.mika`. Codex는 그리는 부분(색, 간격, 크기, 배치)만, Claude는 동작만 고친다. 함수를 옮기거나 이름을 바꾸는 일은 Claude만 한다.
+- 새 색이 필요하면 `theme.mika`에 이름을 더해서 쓴다.
 
 ## 주고받기
 - 새 동작이 필요한 디자인은 `docs/design`에 화면, 상태, 크기, 색을 적어 커밋한다. Claude가 읽고 구현한다.

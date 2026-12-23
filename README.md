@@ -55,7 +55,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 - 편집: 되돌리기, 다시 하기, 복제, 삭제, 그룹, 블록 정리
 - 오브젝트: 오브젝트 추가 창
 - 설정: 저장, 화면, 블록, 코드, 무대, 실행, AI, 프로젝트, 단축키. 바로 적용되고 `settings.json`에 남는다. 항목은 `src/editor/settings.mika`의 표에 있다.
-- DOCS: 주소는 `src/editor/editor.mika`의 `docsUrl()`에 적는다. 비어 있으면 준비 중이라고 나온다.
+- DOCS: 주소는 `src/editor/topbar.mika`의 `docsUrl()`에 적는다. 비어 있으면 준비 중이라고 나온다.
 
 ## 오브젝트 추가
 
@@ -121,7 +121,7 @@ bin\editor.exe --check "projects/게임 이름"
 
 - `src/MikaEngine.mika` 게임이 `import MikaEngine`으로 쓰는 모듈
 - `src/core` 그리기, 식, 블록 목록, 프로젝트, 블록과 코드 변환(`code.mika`), 저장(`store.mika`), 실행기, 소리
-- `src/editor` 편집기, 블록 화면, 코드 편집기, AI 도우미
+- `src/editor` 편집기, 블록 화면, 코드 편집기, AI 도우미 (파일마다의 역할은 `docs/PROJECT_OVERVIEW.md`)
 - `samples` 예제 3개, `projects` 만든 게임
 
 블록 추가: `src/core/blocks.mika`의 목록에 한 줄, `src/MikaEngine.mika`와 `src/core/runtime.mika`에 동작을 쓴다. 팔레트, 검사기, AI 설명서에는 저절로 들어간다.

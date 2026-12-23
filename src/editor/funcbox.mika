@@ -280,7 +280,7 @@ function chips(Session app, list<string> items, float y, string kind, string id)
         }
         bool hot = app.ui.over(cx, cy, w, 24.0)
         app.g.rect(cx, cy, w, 24.0, 3.0, app.t.soft)
-        if (hot) { app.g.rectAlpha(cx, cy, w, 24.0, 3.0, "#ffffff", 0.08) }
+        if (hot) { app.g.rectAlpha(cx, cy, w, 24.0, 3.0, app.t.bright, 0.08) }
         app.g.mono(item, cx + 7.0, cy + 5.0, 12.0, app.t.ink)
         app.ui.spot("chip:" + item.trim(), cx, cy, w, 24.0)
         if (hot && app.ui.pressed) { got = item }

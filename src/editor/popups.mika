@@ -93,7 +93,7 @@ function colorPopup(Session app, string current) -> string {
     for i in (0..colors.len() - 1) {
         float x = app.popX + 12.0 + float(i % 6) * 34.0
         float y = app.popY + 12.0 + float(i / 6) * 34.0
-        app.g.frame(x, y, 29.0, 29.0, 3.0, colors[i], colors[i] == current ? "#ffffff" : app.t.line, colors[i] == current ? 2.0 : 1.0)
+        app.g.frame(x, y, 29.0, 29.0, 3.0, colors[i], colors[i] == current ? app.t.bright : app.t.line, colors[i] == current ? 2.0 : 1.0)
         app.ui.spot("pick:" + colors[i], x, y, 29.0, 29.0)
         if (app.ui.clicked(x, y, 29.0, 29.0)) { got = colors[i] }
     }
