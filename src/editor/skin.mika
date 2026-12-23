@@ -1,5 +1,5 @@
 // 블록의 겉모양. 이음매, 안쪽 자리, 머리까지 한 도형으로 그려서 테두리가 끊기지 않는다.
-// 비율은 엔트리 블록을 따랐다: 왼쪽 위의 V자 홈과 아래의 V자 돌기, 둥근 오른쪽 끝, ㄷ자로 감싸는 반복 블록.
+// 연결 홈과 돌기 위치를 유지하고 머리와 명령 행은 작은 반경으로 정렬한다.
 import graphics
 import core.gfx
 from core.gfx import Gfx, Color
@@ -59,7 +59,7 @@ float box(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(
 float arm(vec2 p, float x, float y, float w, float h) {
     vec2 c = vec2(w, h) * 0.5;
     vec2 q = p - vec2(x, y) - c;
-    return box(q, c, q.x > 0.0 ? min(h * 0.5, 15.0 * k) : 4.0 * k);
+    return box(q, c, min(h * 0.5, 4.0 * k));
 }
 // 아래로 뾰족한 V. y는 이음매의 높이이고 위로도 조금 뻗어서 몸통과 겹친다
 float vee(vec2 p, float x, float y) {
@@ -75,7 +75,7 @@ void main() {
     float bottom = u_a.y;
     float nx = 14.0 * k;
     if (u_a.z > 0.5) {
-        d = min(length(p - 18.0 * k) - 17.5 * k, arm(p, 14.0 * k, 3.0 * k, u_a.x - 14.0 * k, 29.0 * k));
+        d = min(box(p - 18.0 * k, vec2(17.5 * k), 5.0 * k), arm(p, 14.0 * k, 3.0 * k, u_a.x - 14.0 * k, 29.0 * k));
         bottom = 32.0 * k;
         nx = 25.0 * k;
     } else {
