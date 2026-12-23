@@ -38,6 +38,7 @@ class Speaker {
         dict<string:int> this.turn = {}
         int this.made = 0
         string this.music = ""
+        string this.song = ""
         int this.loud = 100
         int this.musicLoud = 100
         bool this.quiet = false
@@ -82,9 +83,12 @@ class Speaker {
         if (this.music != "") { mci("close ${this.music}") }
         this.music = ""
     }
+    // 이미 틀고 있는 곡이면 끊지 않고 이어 간다
     function startMusic(string path) -> void {
+        if (this.music != "" && this.song == path) { return }
         this.endMusic()
         this.music = this.open(path)
+        this.song = path
         if (this.music == "") { return }
         this.level(this.music, this.musicLoud)
         mci("play ${this.music} from 0 repeat")
