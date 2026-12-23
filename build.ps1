@@ -8,7 +8,7 @@ if (-not (Test-Path $mika)) { throw "mika 컴파일러를 찾을 수 없어요. 
 # 편집기의 한글 입력(src\editor\ime.mika)과 제목 표시줄(titlebar.mika), 쉬는 시간(idle.mika)이 쓰는 윈도우 라이브러리. clang에 링크 옵션을 더한다
 $env:CCC_OVERRIDE_OPTIONS = "#+-limm32 +-ldwmapi +-lwinmm +src/assets/icon.o"
 New-Item -ItemType Directory bin -Force | Out-Null
-$jobs = @(,  @("src\main.mika", "bin\editor.exe"))
+$jobs = @(@("src\main.mika", "bin\editor.exe"), @("src\mikasound.mika", "bin\mikasound-new.exe"))
 if ($Test) { $jobs += , @("src\engine_test.mika", "bin\engine_test.exe"); $jobs += , @("src\physics_test.mika", "bin\physics_test.exe") }
 $running = foreach ($j in $jobs) {
     $p = Start-Process $mika "build $($j[0]) -o $($j[1])" -NoNewWindow -PassThru
@@ -35,6 +35,9 @@ if (Test-Path $old) { Move-Item $old "$PSScriptRoot\bin\old-$([guid]::NewGuid().
 if (Test-Path $app) { Move-Item $app "$PSScriptRoot\bin\old-$([guid]::NewGuid().ToString('N').Substring(0, 8)).exe" }
 Copy-AsWindowApp "$PSScriptRoot\bin\editor.exe" $app
 Remove-Item "$PSScriptRoot\bin\old-*.exe" -ErrorAction SilentlyContinue
+# 소리 파일을 트는 프로그램. 콘솔 창이 없어야 하고, 쓰는 중이면 다음에 바꾼다
+try { Copy-AsWindowApp "$PSScriptRoot\bin\mikasound-new.exe" "$PSScriptRoot\bin\mikasound.exe" } catch { Write-Host "mikasound.exe가 켜져 있어 바꾸지 못했어요" }
+Remove-Item "$PSScriptRoot\bin\mikasound-new.exe" -ErrorAction SilentlyContinue
 # C#으로 만든 도구를 소스가 바뀌었을 때만 다시 만든다. tools\<이름> -> bin\<이름>\<파일>.exe
 function Publish-Tool($name, $file) {
     $exe = "$PSScriptRoot\bin\$name\$file.exe"

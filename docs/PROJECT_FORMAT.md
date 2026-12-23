@@ -130,7 +130,12 @@ class Star : MikaEngine.GameObject {
 - this.setFlip(string): left 또는 right
 - this.particles(string, float): 조각이 터진다
 - this.emitParticles(string, float, float, float, float, float, float, float): 방향과 수명을 정한다. 불꽃, 연기, 먼지
-- this.playSound(string): jump coin hit win lose click laser powerup
+- this.playSound(string): jump coin hit win lose click laser powerup 또는 로드한 소리 소스(wav, mp3). 여러 번 부르면 겹쳐 난다
+- this.playMusic(string): 로드한 소리 소스를 끝없이 되풀이한다. 한 번에 하나, 장면이 바뀌어도 이어진다
+- this.stopMusic(): 배경음악만 끈다
+- this.stopSounds(): 소리 파일의 효과음과 배경음악을 끄고 크기를 100%로 되돌린다
+- this.setVolume(float): 소리 파일의 효과음 크기. 0~100
+- this.setMusicVolume(float): 0~100
 - this.playNote(float, float): 60은 가운데 도, 1마다 반음
 - this.cameraFollow(이름): self는 자기 자신
 - this.cameraGoTo(float, float): 따라가기를 끄고 옮긴다
@@ -152,7 +157,7 @@ class Star : MikaEngine.GameObject {
 속성(읽고 쓰기): this.x y w h angle dir vx vy. 읽기만: this.onGround, this.visible, this.scale(), this.mouseX(), this.mouseY(), this.mouseDown(), this.time(), this.stateName(), this.stateTime(), this.animFrame(), this.received()(sendValue로 받은 값), this.rightDown(), this.onScreen(), this.onWall()
 값을 주는 함수: this.touching(이름) key("left") pressed("space") distance(이름) angleTo(이름) count(이름) ray(각도, 길이) other(이름).x random(a, b) loadData("best", 0) abs round floor ceil sqrt pow sign min max clamp(v, a, b) lerp(a, b, t) sin(도) cos(도) text(숫자) number(글자) pad(숫자, 자릿수) sees(이름) rayHit(각도, 길이) cooldown("이름", 초) chance(퍼센트) approach(값, 목표, 양) angleDiff(a, b) loadText("이름", "기본")
 이름 자리에는 "오브젝트 이름", "#태그", "edge"(화면 끝), "mouse", "self"를 씁니다.
-키: left right up down space enter a~z 0~9. 소리: jump coin hit win lose click laser powerup
+키: left right up down space enter a~z 0~9. 기본 소리: jump coin hit win lose click laser powerup. 소스로 넣은 소리(wav, mp3)는 this.loadSource("이름")으로 로드한 뒤 this.playSound("이름")이나 this.playMusic("이름")으로 틉니다.
 
 # 규칙
 - 계속 도는 반복은 while (true) { ...; this.tick() } 처럼 한 바퀴마다 this.tick()을 부릅니다. this.tick(), this.wait(), this.glide()는 이벤트 코드와 거기서 부른 함수 안에서만 씁니다.

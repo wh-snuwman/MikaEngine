@@ -71,12 +71,12 @@ function exportTo(Session app, string path) -> void {
 }
 // 바깥 파일 하나를 들여온다: 프로젝트(.mikaproj, project.mika), 그림, 오브젝트(.mika)
 function addSource(Session app, string path) -> void {
-    if (!files.isImage(path.lower())) {
-        app.say("소스로 넣을 수 있는 것은 그림이에요")
+    if (!files.isSource(path.lower())) {
+        app.say("소스로 넣을 수 있는 것은 그림(PNG, JPG, BMP)과 소리(WAV, MP3)예요")
         return
     }
     sources.Source s = assets.keepSource(app, path)
-    app.say(s == null ? "그림을 복사하지 못했어요" : "소스 저장소에 넣었어요: #${s.id} ${s.name}")
+    app.say(s == null ? "파일을 복사하지 못했어요" : "소스 저장소에 넣었어요: #${s.id} ${s.name}")
 }
 function bring(Session app, string path) -> void {
     string name = path.split("/")[-1]
@@ -85,6 +85,8 @@ function bring(Session app, string path) -> void {
         importProject(app, path)
     } else if (files.isImage(low)) {
         importImage(app, path)
+    } else if (files.isSource(low)) {
+        addSource(app, path)
     } else if (low.endsWith(".mika") && !(low in ["main.mika", "_scene.mika"])) {
         importObject(app, path)
     } else {

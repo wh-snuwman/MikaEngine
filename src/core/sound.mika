@@ -1,5 +1,40 @@
-// 소리: 파일 없이 짧은 음을 이어 내는 레트로 효과음. 별도 코어에서 울리므로 게임이 멈추지 않는다.
+// 소리. 파일 없이 짧은 음을 이어 내는 레트로 효과음과, 소리 파일(wav, mp3).
+// 둘 다 별도 코어에서 시키므로 게임이 멈추지 않는다. 파일은 mikasound.exe(src/mikasound.mika)가 튼다.
+import net
+from net import Listener, Socket
+
 extern function Beep(int, int) -> int
+extern function WinExec(string, int) -> int
+
+// 창을 띄우지 않고 프로그램을 시작한다
+function launch(string command) -> bool { return WinExec(command, 0) >= 32 }
+// 게임 옆, 엔진 폴더, 게임 폴더에서 직접 만든 exe의 차례로 찾는다
+function helper() -> string {
+    for at in ["mikasound.exe", "bin/mikasound.exe", "../../mikasound.exe", "../../bin/mikasound.exe"] {
+        if (file.exists(at)) { return at }
+    }
+    return ""
+}
+// 재생기를 켜고, 받은 일을 그대로 넘긴다. 이 컴퓨터 안에서만 되고, 암호를 아는 쪽하고만 말한다
+function speaker(channel<string> ch, string exe) {
+    Listener door = net.listen("127.0.0.1", 0) else null
+    if (door == null) { return }
+    string pass = "${random.int(1, 1000000000000)}${random.int(1, 1000000000000)}"
+    if (!launch(".\\${exe.replace("/", "\\")} ${door.port()} ${pass}")) { return }
+    Socket s = null
+    while (s == null) {
+        s = door.accept() else null
+        if (s == null) { return }
+        s.setTimeout(3.0)
+        string said = s.receiveLine() else ""
+        if (said != pass) {
+            s.close()
+            s = null
+        }
+    }
+    door.close()
+    for line in ch { s.send(line + "\n") else return }
+}
 
 // "주파수 길이ms 주파수 길이ms ..." 를 받아 차례로 낸다. "quit"이면 끝
 function player(channel<string> ch) {
@@ -22,11 +57,35 @@ class Sound {
     function init(bool enabled) {
         channel<string> this.ch = channel()
         bool this.enabled = enabled
+        channel<string> this.files = channel()
+        bool this.open = false          // 재생기를 켰다
         bool this.mute = false
+        string this.heard = ""          // 마지막으로 시킨 일. 시험이 읽는다
         float this.last = 0.0
         if (enabled) {
             parallel player(this.ch)
         }
+    }
+    // 소리 파일에 관한 일을 재생기에 시킨다. 재생기가 없으면 false
+    function tell(string what, string value) -> bool {
+        this.heard = what + " " + value
+        if (!this.enabled) { return true }
+        if (!this.open) {
+            // 틀 것이 없으면 켜지 않는다
+            if (!(what in ["load", "play", "music"])) { return true }
+            string exe = helper()
+            if (exe == "") { return false }
+            this.open = true
+            parallel speaker(this.files, exe)
+            this.files.send("mute\t" + (this.mute ? "1" : "0"))
+        }
+        this.files.send(what + "\t" + value)
+        return true
+    }
+    function setMute(bool on) -> void {
+        if (on == this.mute) { return }
+        this.mute = on
+        this.tell("mute", on ? "1" : "0")
     }
     function send(string line) -> void {
         // 한꺼번에 많이 울려 밀리지 않게 간격을 둔다

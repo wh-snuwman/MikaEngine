@@ -2,6 +2,7 @@
 import core.model
 import core.code
 import core.store
+import core.sound
 import editor.ai
 import editor.files
 from core.runtime import Runner
@@ -89,7 +90,10 @@ function pullLog(Session app) -> void {
 }
 function stop(Session app) -> void {
     pullLog(app)
-    if (app.world != null) { app.world.stopAll() }
+    if (app.world != null) {
+        app.world.stopAll()
+        app.sound.tell("hush", "")
+    }
     app.world = null
     app.big = false
     app.stale = true
@@ -274,6 +278,8 @@ function pack(Session app) -> void {
     string exe = "${dir}/${name}.exe"
     bool ok = files.shell("if not exist export mkdir export\r\nif not exist ${files.quoted(dir)} mkdir ${files.quoted(dir)}\r\ncopy /y ${files.quoted(app.readyExe)} ${files.quoted(exe)} >nul") && files.runTool("window", exe) == "0"
     if (ok && file.isDir(app.folder + "/sources")) { files.copyFolder(app.folder + "/sources", dir + "/sources") }
+    // 소리 파일을 트는 프로그램. 소리를 쓰는 게임에만 넣는다
+    if (ok && app.srcs.sounds().len() > 0 && sound.helper() != "") { files.copy(sound.helper(), dir + "/mikasound.exe") }
     app.say(ok ? "${exe} 를 만들었어요" : "exe를 만들지 못했어요. 만든 게임이 켜져 있으면 닫아 주세요")
     app.print_(ok ? "info" : "problem", ok ? "빌드 완료: ${exe}" : "빌드 실패: ${exe}")
     if (ok && !app.ui.fake) { files.shell("explorer ${files.quoted(dir)}") }

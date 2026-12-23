@@ -38,6 +38,6 @@
 빠른 검사는 `mika --check src/main.mika`, 화면 시험은 `bin/tester/mikatest.exe --cli <이름>`, 전체는 `build.ps1 -Test`.
 
 ## 한계와 위험
-- 소리는 정해진 효과음뿐이고 wav/mp3를 재생하지 못한다.
+- 소리 파일(wav, mp3)은 `src/mikasound.mika`로 만든 `mikasound.exe`가 튼다. 게임이 처음 소리 파일을 쓸 때 켜고 내부 포트로 시킨다. AI가 만드는 소리는 `tools/cli/Synth.cs`가 설계도를 wav로 바꾼다.
 - 간격과 크기는 아직 화면 파일마다 숫자로 적혀 있다.
 - 화면 파일은 그리면서 입력도 처리하므로, 배치를 바꾸면 누르는 자리도 함께 옮겨야 한다.

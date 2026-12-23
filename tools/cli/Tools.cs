@@ -119,6 +119,12 @@ sealed class Tools : IDisposable
         Tool("make_image", "AI로 새 그림을 만들어 게임의 소스로 넣는다. ChatGPT의 사용량을 쓰고 1분쯤 걸린다. 사용자가 그림이나 그래픽을 바라는 때에만 쓴다.",
             ("name", "string", "새 소스 이름. 짧은 한국어", true), ("prompt", "string", "무엇을 어떤 화풍, 색, 방향으로 그릴지 자세히. 한 게임의 그림은 화풍을 같게 쓴다", true), ("background", "boolean", "화면을 채우는 배경이면 true. 아니면 배경이 투명한 그림이 된다", false),
             ("from", "string", "고치거나 참고할 그림. 첨부1 또는 소스 이름", false), ("size", "integer", "긴 쪽의 점 수. 16~1024. 기본은 256, 배경은 960", false), ("replace", "boolean", "같은 이름의 소스가 있으면 바꾼다", false)),
+        Tool("make_sound", "효과음을 설계해서 만들어 게임의 소스로 넣는다. 적은 설계도를 엔진이 바로 소리로 바꾼다. 기본 소리로 모자라거나 사용자가 소리를 바라는 때에 쓴다.\n" + Synth.SoundHelp,
+            ("name", "string", "새 소스 이름. 짧은 한국어", true), ("recipe", "string", "설계도. 한 줄이 한 겹. 6초까지", true), ("replace", "boolean", "같은 이름의 소리가 있으면 바꾼다", false)),
+        Tool("make_music", "배경음악을 작곡해서 게임의 소스로 넣는다. 처음과 끝이 이어져 되풀이된다. 가락, 화음, 베이스, 드럼을 나누어 8마디 이상 쓰면 좋다.\n" + Synth.MusicHelp,
+            ("name", "string", "새 소스 이름. 짧은 한국어", true), ("bpm", "number", "빠르기. 30~300", true), ("score", "string", "악보. 한 줄이 한 악기. 120초까지", true), ("replace", "boolean", "같은 이름의 소리가 있으면 바꾼다", false)),
+        Tool("add_sound", "사용자가 붙인 소리 파일(wav, mp3)을 게임의 소스로 넣는다.",
+            ("from", "string", "소리1 같은 첨부 이름", true), ("name", "string", "새 소스 이름. 짧은 한국어", true), ("replace", "boolean", "같은 이름의 소리가 있으면 바꾼다", false)),
     ];
     static JsonObject Tool(string name, string about, params (string Name, string Type, string About, bool Need)[] args)
     {
@@ -192,6 +198,14 @@ sealed class Tools : IDisposable
         return (name, w, h);
     }
     static string Added((string Name, int Width, int Height) p) => $"소스 \"{p.Name}\"({p.Width}x{p.Height})로 넣었습니다. 쓰려면 오브젝트의 모양을 image로, this.image = \"{p.Name}\"로 하고 onStart에서 this.loadSource(\"{p.Name}\")를 부르세요. 오브젝트 크기는 그림의 비율에 맞추세요.";
+    string Heard(string name, short[] samples, bool replace, bool music)
+    {
+        name = Work.Add(name, ".wav", replace, at => Synth.Save(at, samples));
+        string shape = Synth.Shape(samples, 40), length = $"{Synth.Seconds(samples):0.##}초";
+        Screen.Under($"소스 \"{name}\"  {Screen.Dim(length)}  {Screen.Accent(shape)}");
+        return Use(name, music) + $" 길이 {length}{(music ? "(짧은 곡은 45초가 넘도록 이어 붙임)" : "")}, 시간에 따른 크기 [{shape}]";
+    }
+    static string Use(string name, bool music) => $"소스 \"{name}\"(으)로 넣었습니다. 쓰려면 onStart에서 this.loadSource(\"{name}\")를 부른 뒤 this.{(music ? "playMusic" : "playSound")}(\"{name}\")를 부르세요.";
     internal static void Note(string what, string about = "")
     {
         Screen.Line($"{Screen.Accent("●")} {what}  {Screen.Dim(about)}");
@@ -207,7 +221,7 @@ sealed class Tools : IDisposable
     async Task<string> Do(string name, JsonObject args)
     {
         string path = name is "read_file" or "write_file" or "edit_file" or "delete_file" ? Text(args, "path") : "";
-        if (ReadOnly && name is ("write_file" or "edit_file" or "delete_file" or "add_image" or "make_image")) throw new ToolError("계획 모드라 파일을 고칠 수 없어요. 무엇을 어떻게 고칠지 말로만 정리하세요");
+        if (ReadOnly && name is ("write_file" or "edit_file" or "delete_file" or "add_image" or "make_image" or "make_sound" or "make_music" or "add_sound")) throw new ToolError("계획 모드라 파일을 고칠 수 없어요. 무엇을 어떻게 고칠지 말로만 정리하세요");
         switch (name)
         {
             case "list_files":
@@ -249,6 +263,21 @@ sealed class Tools : IDisposable
             case "make_image":
                 Note("그림 만들기", Text(args, "prompt"));
                 return Added(await Make(Text(args, "name"), Text(args, "prompt"), Yes(args, "background"), Text(args, "from", false), args["size"] == null ? 0 : (int)Number(args, "size"), Yes(args, "replace"), Stop));
+            case "make_sound":
+                Note("소리 만들기", Text(args, "name"));
+                return Heard(Text(args, "name"), Synth.Sound(Text(args, "recipe")), Yes(args, "replace"), false);
+            case "make_music":
+                Note("음악 만들기", Text(args, "name"));
+                double bpm = Number(args, "bpm");
+                string score = Text(args, "score");
+                return Heard(Text(args, "name"), await Task.Run(() => Synth.Music(score, bpm)), Yes(args, "replace"), true);
+            case "add_sound":
+                string sound = Text(args, "from");
+                if (Shown.Sounds.Find(s => s.Name == sound.Replace(" ", "")) is not { } file) throw new ToolError($"'{sound}' 첨부가 없어요");
+                Note("소리 넣기", $"{sound}  {file.From}");
+                string put = Work.Add(Text(args, "name"), Path.GetExtension(file.File).ToLowerInvariant(), Yes(args, "replace"), at => File.Copy(file.File, at));
+                Screen.Under($"소스 \"{put}\"");
+                return Use(put, false) + $" 배경음악이면 this.playMusic(\"{put}\")를 씁니다.";
             default:
                 throw new ToolError("없는 도구예요: " + name);
         }

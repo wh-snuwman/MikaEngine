@@ -5,8 +5,11 @@ namespace MikaEngine.Cli;
 /// 부탁을 잘못 들어준 것이 아니라 AI가 고쳐서 다시 부르면 되는 문제
 sealed class ToolError(string message) : Exception(message);
 
-/// 소스 저장소에 있는 그림 하나. 형식은 src\core\sources.mika 와 같다
-sealed record Picture(int Id, string Name, string File);
+/// 소스 저장소에 있는 그림이나 소리 하나. 형식은 src\core\sources.mika 와 같다
+sealed record Picture(int Id, string Name, string File)
+{
+    public bool Sound => File.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) || File.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase);
+}
 
 /// 게임 폴더 하나. AI는 여기 있는 게임 파일만 읽고 쓴다.
 sealed class Workspace(string folder)
@@ -49,7 +52,7 @@ sealed class Workspace(string folder)
     {
         var s = new StringBuilder();
         foreach (var (path, text) in Files()) if (path is not ("main.mika" or Index)) s.Append(path).Append($"  ({text.Count(c => c == '\n')}줄)\n");
-        foreach (var p in Pictures()) s.Append($"소스 \"{p.Name}\"  (그림. see_image로 볼 수 있음)\n");
+        foreach (var p in Pictures()) s.Append($"소스 \"{p.Name}\"  ({(p.Sound ? "소리. playSound나 playMusic에 쓴다" : "그림. see_image로 볼 수 있음")})\n");
         return s.ToString();
     }
 
@@ -70,8 +73,9 @@ sealed class Workspace(string folder)
         string folder = Path.Combine(Folder, "sources"), at = Path.Combine(folder, hit.File);
         return File.Exists(at) && !Linked(folder) && !Linked(at) ? at : null;
     }
-    /// 그림을 소스로 넣고 정해진 이름을 돌려준다. replace면 같은 이름의 소스가 새 그림을 가리키게 한다. 예전 파일은 되돌릴 때 쓰도록 남긴다
-    public string AddPicture(string name, byte[] all, int w, int h, bool replace)
+    public string AddPicture(string name, byte[] all, int w, int h, bool replace) => Add(name == "" ? "그림" : name, ".png", replace, at => Art.Save(at, all, w, h));
+    /// 파일을 소스로 넣고 정해진 이름을 돌려준다. replace면 같은 이름의 소스가 새 파일을 가리키게 한다. 예전 파일은 되돌릴 때 쓰도록 남긴다
+    public string Add(string name, string kind, bool replace, Action<string> save)
     {
         string folder = Path.Combine(Folder, "sources"), at = Path.Combine(Folder, Index);
         if (Linked(folder) || Linked(at)) throw new ToolError("바로 가기로 이어진 소스 폴더에는 쓸 수 없어요");
@@ -79,12 +83,12 @@ sealed class Workspace(string folder)
         var lines = (File.Exists(at) ? File.ReadAllText(at) : "next\t1\n").Replace("\r", "").Split('\n', StringSplitOptions.RemoveEmptyEntries).ToList();
         var there = Pictures();
         int n = 1;
-        while (File.Exists(Path.Combine(folder, $"ai-{n}.png"))) n++;
-        string file = $"ai-{n}.png";
-        Art.Save(Path.Combine(folder, file), all, w, h);
+        while (Directory.EnumerateFiles(folder, $"ai-{n}.*").Any()) n++;
+        string file = $"ai-{n}{kind}";
+        save(Path.Combine(folder, file));
         name = string.Concat(name.Where(c => !char.IsControl(c) && c is not ('"' or '\\'))).Trim();
-        if (name == "") name = "그림";
-        if (replace && there.Find(p => p.Name == name) is { } old) lines[lines.FindIndex(l => l.StartsWith(old.Id + "\t") && l.EndsWith("\t" + old.File))] = $"{old.Id}\t{name}\t{file}";
+        if (name == "") name = "소스";
+        if (replace && there.Find(p => p.Name == name && p.Sound == (kind != ".png")) is { } old) lines[lines.FindIndex(l => l.StartsWith(old.Id + "\t") && l.EndsWith("\t" + old.File))] = $"{old.Id}\t{name}\t{file}";
         else
         {
             string free = name;

@@ -94,13 +94,22 @@ function renameSource(Session app, sources.Source src, string raw) -> void {
     for s in app.p.scenes {
         for o in s.objects {
             if (o.image == old) { o.image = name }
-            model.eachArg(o.scripts, app.cat, function(string kind, string v) -> string { return kind == "source" && v == old ? name : v })
+            model.eachArg(o.scripts, app.cat, function(string kind, string v) -> string { return kind in ["source", "image", "sound", "music"] && v == old ? name : v })
         }
     }
     src.name = name
     app.srcs.write()
     reshelf(app)
     app.changed()
+}
+// 소스 창에서 들어 보기. null이면 멈춘다
+function listen(Session app, sources.Source src) -> void {
+    app.listening = src == null ? "" : src.file
+    app.sound.tell("hush", "")
+    if (src != null && !app.sound.tell("play", app.srcs.path(src))) {
+        app.listening = ""
+        app.say("mikasound.exe가 없어요. build.ps1로 만들어 주세요")
+    }
 }
 // 프로젝트에서 뺀다. 파일은 .mika/trash 에 남는다
 function removeSource(Session app, sources.Source src) -> void {

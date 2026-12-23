@@ -3,7 +3,7 @@
 
 class Param {
     function init(string kind, string def) {
-        // num cond any text near self target key var list prop ease name args color sound scene msg shape image source physics flip word code comment
+        // num cond any text near self target key var list prop ease name args color sound music scene msg shape image source physics flip word code comment
         // dict test(참이 될 때를 보는 조건) mulop setop onoff mika(Mika 코드 그대로) type(형) ret(결과의 형) sig(매개변수나 넣을 값)
         string this.kind = kind
         string this.def = def
@@ -194,7 +194,12 @@ class Catalog {
         this.add("flip", c, "setFlip", "{0} 보기", [p("flip", "left")], 0, "left 또는 right")
         this.add("particles", c, "particles", "파티클 {0} {1}개", [p("color", "#ffd43b"), p("num", "14")], 0, "조각이 터진다")
         this.add("emit", c, "emitParticles", "파티클 {0} {1}개  각도 {2} 퍼짐 {3} 속도 {4} 크기 {5} {6}초 중력 {7}", [p("color", "#ff922b"), p("num", "12"), p("num", "90"), p("num", "40"), p("num", "6"), p("num", "8"), p("num", "0.6"), p("num", "0.2")], 0, "방향과 수명을 정한다. 불꽃, 연기, 먼지")
-        this.add("sound", c, "playSound", "효과음 {0}", [p("sound", "coin")], 0, "jump coin hit win lose click laser powerup")
+        this.add("sound", c, "playSound", "효과음 {0}", [p("sound", "coin")], 0, "jump coin hit win lose click laser powerup 또는 로드한 소리 소스(wav, mp3). 여러 번 부르면 겹쳐 난다")
+        this.add("music", c, "playMusic", "배경음악 {0} 틀기", [p("music", "")], 0, "로드한 소리 소스를 끝없이 되풀이한다. 한 번에 하나, 장면이 바뀌어도 이어진다")
+        this.add("stop_music", c, "stopMusic", "배경음악 끄기", [], 0, "배경음악만 끈다")
+        this.add("stop_sounds", c, "stopSounds", "모든 소리 끄기", [], 0, "소리 파일의 효과음과 배경음악을 끄고 크기를 100%로 되돌린다")
+        this.add("volume", c, "setVolume", "효과음 크기 {0}%", [p("num", "50")], 0, "소리 파일의 효과음 크기. 0~100")
+        this.add("music_volume", c, "setMusicVolume", "배경음악 크기 {0}%", [p("num", "50")], 0, "0~100")
         this.add("note", c, "playNote", "음 {0} {1}초", [p("num", "60"), p("num", "0.2")], 0, "60은 가운데 도, 1마다 반음")
 
         c = "카메라"

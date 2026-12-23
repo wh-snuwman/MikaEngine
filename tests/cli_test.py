@@ -1,6 +1,6 @@
 """대화형 AI(tools/cli) 시험. 진짜 Claude Code, Codex, Gemini CLI에 가짜 AI 서버를 붙이고, 숨긴 콘솔에 키를 눌러 가며 대화한다.
    python tests/cli_test.py 임시폴더 [--show] [--play]   --play는 게임 창을 띄운다(테스트 프로그램은 안 보이는 데스크톱에서 돈다).  Claude Code가 없으면 건너뛰고, 나머지 둘은 있을 때만 시험한다"""
-import ctypes, ctypes.wintypes as w, http.server, json, os, re, shutil, subprocess, sys, threading, time
+import ctypes, ctypes.wintypes as w, http.server, json, os, re, shutil, subprocess, sys, threading, time, wave
 sys.stdout.reconfigure(encoding="utf-8")
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 temp, show = os.path.abspath(sys.argv[1]), "--show" in sys.argv
@@ -61,6 +61,12 @@ SCRIPT = {
     "그림을 넣어 줘": [
         [use("add_image", **{"from": "첨부1"}, name="내 별", size=64), use("make_image", name="용", prompt="빨간 용"), use("make_image", name="용", prompt="파란 용", replace=True, size=100), use("see_image", name="용"), use("see_image", name="../../look")],
         [say("그림을 넣었어요.")]],
+    "소리를 넣어 줘": [
+        [use("make_sound", name="폭발", recipe="noise from=6000 to=200 len=0.5 vol=100 decay=5 low=4000 lowto=200\nsine from=140 to=35 len=0.4 vol=90"),
+         use("make_music", name="노래", bpm=120, score="square vol=35 | C5:0.5 E5:0.5 G5+C6:1 |\ndrums vol=45 | k:0.5 h:0.5"),
+         use("make_sound", name="폭발", recipe="square from=300 to=900", replace=True), use("add_sound", **{"from": "소리1"}, name="삐"),
+         use("make_sound", name="x", recipe="kazoo len=1"), use("make_music", name="x", bpm=120, score="sine | H4:1"), use("make_music", name="x", bpm=30, score="sine | C4:64")],
+        [say("소리를 넣었어요.")]],
     "링크 그림은 뭐야": [[say("링크를 봤어요.")]],
     "영상에 뭐가 있어": [[say("영상을 봤어요.")]],
     "페이지를 읽어 줘": [[say("페이지를 읽었어요.")]],
@@ -358,6 +364,14 @@ try:
         type_("/그림 파란 별, 픽셀아트"); until("게임 소스로 넣었어요", 40); ready(); ok("명령으로 그림을 만든다", "\t파란 별\t" in files()["sources/index.txt"], files().get("sources/index.txt"))
         type_("/undo"); until("되돌림  sources/index.txt", times=2); ready(); ok("명령으로 만든 것도 되돌린다", files() == start)
         type_(f"http://127.0.0.1:{server.server_port}/pic.png 링크 그림은 뭐야"); until("링크를 봤어요.", 40); ready(); ok("링크의 그림을 연다", "첨부2  http" in screen(), screen()[-600:])
+        type_(os.path.join(root, "tests", "files", "beep.wav") + " 소리를 넣어 줘"); until("소리를 넣었어요.", 40); ready()
+        lines = files()["sources/index.txt"].split("\n")
+        ok("소리를 소스로 넣는다", [l.split("\t")[1] for l in lines[1:4]] == ["폭발", "노래", "삐"] and all(l.endswith(".wav") for l in lines[1:4]), lines)
+        with wave.open(os.path.join(game, "sources", lines[2].split("\t")[2])) as tune:
+            got = tune.readframes(tune.getnframes())
+            ok("음악의 길이와 소리", tune.getnframes() == 44100 * 45 and max(got[1::2]) > 0, (tune.getnframes(), len(got)))
+        ok("잘못된 설계도는 까닭을 알린다", [bool(e) for e, _ in results[-7:]] == [False] * 4 + [True] * 3 and "kazoo" in str(results[-3]) and "H4" in str(results[-2]), [str(r)[:200] for r in results[-7:]])
+        type_("/undo"); until("되돌림  sources/index.txt", times=3); ready(); ok("넣은 소리를 되돌린다", files() == start)
         count = len(asks); type_("C:\\없는곳\\a.png 봐 줘"); until("파일이 없어요"); ready(); ok("없는 파일은 보내지 않는다", len(asks) == count)
         type_("/검색 점프"); until("ChatGPT로 이야기할 때"); ready()
 
@@ -452,7 +466,7 @@ try:
         ok("codex: 셸이 없다", "exec_command" not in flat.split("Object.keys(tools)")[-1], flat[-800:])
     if gemini:
         got = [f["name"] for t in json.loads(others["gemini"][0])["tools"] for f in t["functionDeclarations"]]
-        ok("gemini: 게임 도구만 준다", len(got) == 11 and all(n.startswith("mcp_mikaengine_game_") for n in got), got)
+        ok("gemini: 게임 도구만 준다", len(got) == 14 and all(n.startswith("mcp_mikaengine_game_") for n in got), got)
     type_("/exit"); p.wait(10); ok("끝내기", p.returncode == 0, p.returncode)
     ok("임시 파일을 치운다", not [f for f in os.listdir(env["MIKA_CLI_HOME"]) if f.startswith("mcp-")])
 finally:

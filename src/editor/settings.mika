@@ -69,7 +69,7 @@ class Settings {
         this.pick("무대", "nudge", "pick", "방향키로 옮기는 거리", "1", "Shift를 누르면 열 배", "1 2 5 10", "1|2|5|10")
         this.toggle("무대", "coords", "마우스 좌표 보이기", "on", "")
 
-        this.toggle("실행", "sound", "효과음", "on", "편집기에서 바로 실행할 때의 소리")
+        this.toggle("실행", "sound", "소리", "on", "편집기에서 바로 실행할 때의 소리")
         this.toggle("실행", "bigPlay", "실행하면 크게 보기", "off", "")
         this.toggle("실행", "clear", "실행할 때 콘솔 비우기", "on", "")
         this.toggle("실행", "warm", "미리 컴파일", "on", "코드 블록이 있는 게임을 쉬는 동안 컴파일해 둔다. 끄면 실행할 때만 한다")

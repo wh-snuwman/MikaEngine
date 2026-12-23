@@ -1023,7 +1023,10 @@ class Checker {
         } else if (kind == "key") {
             if (blocks.keyCode(blocks.keyId(v)) < 0) { this.bad("모르는 키예요: ${v}") }
         } else if (kind == "sound") {
-            if (!(v in blocks.soundNames())) { this.bad("모르는 소리예요: ${v}") }
+            // 소스에 있는지는 게임 폴더를 아는 실행기가 본다
+            if (v == "") { this.bad("소리를 골라 주세요") } else if (!(v in blocks.soundNames())) { this.checkLoaded(v) }
+        } else if (kind == "music") {
+            if (v == "") { this.bad("배경음악을 골라 주세요. 소스에 넣은 소리(wav, mp3)만 됩니다") } else { this.checkLoaded(v) }
         } else if (kind == "shape") {
             if (!(v in gfx.shapeNames())) { this.bad("모르는 모양이에요: ${v}") }
         } else if (kind == "physics") {

@@ -7,11 +7,14 @@ namespace MikaEngine.Cli;
 /// 사용자가 말에 함께 쓴 그림. Name은 AI가 부르는 이름(첨부1), File은 PNG로 바꿔 둔 사본
 sealed record Shown(string Name, string File, string From, int Width, int Height);
 
+/// 사용자가 말에 함께 쓴 소리 파일. AI는 듣지 못하고 게임에 넣기만 한다
+sealed record Heard(string Name, string File, string From);
+
 /// 말 속에 적힌 경로와 링크를 찾아 연다. 사람이 입력 줄에 직접 쓴 말에만 쓴다
 sealed class Attach(string work) : IDisposable
 {
     const int most = 40_000_000;
-    const string kinds = "png|jpe?g|gif|bmp|webp", videos = "mp4|mov|webm|mkv|avi|m4v", words = "txt|md|csv";
+    const string kinds = "png|jpe?g|gif|bmp|webp", videos = "mp4|mov|webm|mkv|avi|m4v", words = "txt|md|csv|wav|mp3";
     const long mostVideo = 2_000_000_000, mostDownload = 300_000_000;
     const int frames = 8;
     // 따옴표로 싼 것, 드라이브로 시작하는 것, 링크, 그리고 폴더 안의 파일 이름
@@ -19,6 +22,7 @@ sealed class Attach(string work) : IDisposable
     static readonly HttpClient web = new(new SocketsHttpHandler { UseCookies = false, MaxAutomaticRedirections = 5, ConnectTimeout = TimeSpan.FromSeconds(10) }) { Timeout = TimeSpan.FromSeconds(40) };
     readonly string folder = Path.Combine(work, $"attach-{Environment.ProcessId}");
     public readonly List<Shown> All = [];
+    public readonly List<Heard> Sounds = [];
     int made;
     readonly List<string> notes = [];
 
@@ -60,7 +64,14 @@ sealed class Attach(string work) : IDisposable
                 continue;
             }
             if (new FileInfo(at).Length > most) throw new InvalidOperationException("파일이 너무 커요 (40MB까지): " + path);
-            if (Regex.IsMatch(at, $@"\.(?:{words})$", RegexOptions.IgnoreCase))
+            if (Path.GetExtension(at).ToLowerInvariant() is ".wav" or ".mp3")
+            {
+                var one = Sounds.Find(s => s.File == at) ?? new Heard($"소리{Sounds.Count + 1}", at, Path.GetFileName(at));
+                if (!Sounds.Contains(one)) Sounds.Add(one);
+                said.Append($"<첨부 소리 이름=\"{one.Name}\" 파일=\"{one.From}\">add_sound로 게임에 넣을 수 있습니다. 들을 수는 없습니다.</첨부 소리>\n");
+                notes.Add($"{one.Name}  {one.From}");
+            }
+            else if (Regex.IsMatch(at, $@"\.(?:{words})$", RegexOptions.IgnoreCase))
             {
                 string all = await File.ReadAllTextAsync(at, stop);
                 said.Append($"<첨부 파일 이름=\"{Path.GetFileName(at)}\">\n{(all.Length > 60_000 ? all[..60_000] + "\n... (뒤는 잘렸습니다)" : all)}\n</첨부 파일>\n");

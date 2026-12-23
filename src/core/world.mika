@@ -450,7 +450,12 @@ class Actor {
 
     // ---- 소리, 신호, 데이터 ----
 
-    function playSound(string name) -> void { this.world.sound.play(name) }
+    function playSound(string name) -> void { this.world.playSound(name) }
+    function playMusic(string name) -> void { this.world.playFile("music", name) }
+    function stopMusic() -> void { this.world.sound.tell("endmusic", "") }
+    function stopSounds() -> void { this.world.sound.tell("hush", "") }
+    function setVolume(float percent) -> void { this.world.sound.tell("volume", "${int(minFloat(maxFloat(percent, 0.0), 100.0))}") }
+    function setMusicVolume(float percent) -> void { this.world.sound.tell("musicvolume", "${int(minFloat(maxFloat(percent, 0.0), 100.0))}") }
     function playNote(float n, float seconds) -> void { this.world.sound.note(n, seconds) }
     function send(string message) -> void { this.world.post("", message) }
     function sendTo(string name, string message) -> void { this.world.post(name, message) }
@@ -689,11 +694,34 @@ class World {
             this.note("소스 '${ref}'이(가) 없어요")
         } else if (!(s.file in this.loaded)) {
             this.loaded[s.file] = true
-            this.coming.push(this.shelf().path(s))     // 그릴 때 파일을 읽어 둔다
+            if (sources.isSound(s.file)) {
+                this.sound.tell("load", this.shelf().path(s))
+            } else {
+                this.coming.push(this.shelf().path(s))     // 그릴 때 파일을 읽어 둔다
+            }
         }
     }
     function loadAll() -> void {
         for s in this.shelf().all { this.loadSource("${s.id}") }
+    }
+    // 기본 효과음이거나 로드한 소리 파일. 이름이 같으면 로드한 것이 먼저다
+    function playSound(string name) -> void {
+        sources.Source s = this.shelf().find(name)
+        if (name in blocks.soundNames() && (s == null || !(s.file in this.loaded) || !sources.isSound(s.file))) {
+            this.sound.play(name)
+        } else {
+            this.playFile("play", name)
+        }
+    }
+    function playFile(string what, string name) -> void {
+        sources.Source s = this.shelf().find(name)
+        if (s == null || !sources.isSound(s.file)) {
+            this.note("소리 '${name}'이(가) 없어요")
+        } else if (!(s.file in this.loaded)) {
+            this.note("'${s.name}' 소스를 로드하지 않고 틀었어요")
+        } else if (!this.sound.tell(what, this.shelf().path(s))) {
+            this.note("mikasound.exe가 없어서 소리 파일을 틀 수 없어요")
+        }
     }
     function build(string scene) -> void {}                     // 장면의 오브젝트를 만든다
     function make(string name) -> Actor { return null }          // 처음 상태의 오브젝트 하나
@@ -844,6 +872,7 @@ class World {
         this.flashAt = -9.0
         this.resetVars()
         this.loaded = {}
+        this.sound.tell("hush", "")
         this.load(scene == "" ? this.firstScene() : scene, true)
     }
     function stopAll() -> void {

@@ -130,6 +130,7 @@ sealed class Runner(string root)
     {
         Copy(Path.Combine(root, "samples"), Path.Combine(folder, "samples"));
         Copy(Path.Combine(root, "src"), Path.Combine(folder, "src"));
+        Copy(Path.Combine(root, @"tests\files"), Path.Combine(folder, @"tests\files"));
         Copy(Path.Combine(root, test.Sample), Path.Combine(folder, @"projects\t"));
         Directory.CreateDirectory(Path.Combine(folder, "bin"));
         File.Copy(Path.Combine(root, @"bin\editor.exe"), Path.Combine(folder, @"bin\editor.exe"));

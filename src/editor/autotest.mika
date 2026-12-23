@@ -165,6 +165,7 @@ class Script {
         if (what == "status") { return e.status }
         if (what == "image") { return e.obj().image }
         if (what == "pictures" || what == "sources") { return string(e.srcs.all.len()) }
+        if (what == "heard") { return e.sound.heard.replace(e.folder + "/", "").trim() }
         if (what == "folder") { return e.folder }
         if (what == "scene") { return e.scene().name }
         if (what == "vars") { return ",".join(e.p.varNames) }

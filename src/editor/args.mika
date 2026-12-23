@@ -32,7 +32,13 @@ function localNames(Session app) -> list<string> {
 function choices(Session app, string kind) -> list<string> {
     list<string> out = []
     if (kind == "key") { return blocks.keyNames() }
-    if (kind == "sound") { return blocks.soundNames() }
+    if (kind == "sound") {
+        for n in blocks.soundNames() { out.push(n) }
+        for n in app.srcs.sounds() { out.push(n) }
+        return out
+    }
+    if (kind == "music") { return app.srcs.sounds() }
+    if (kind == "image") { return app.srcs.pictures() }
     if (kind == "shape") { return widgets.plainShapes()[0:3] }
     if (kind == "physics") { return blocks.physicsNames() }
     if (kind == "prop") { return blocks.propNames() }
@@ -42,7 +48,7 @@ function choices(Session app, string kind) -> list<string> {
     if (kind == "mulop") { return ["*=", "/="] }
     if (kind == "setop") { return ["=", "+=", "-=", "*=", "/="] }
     if (kind == "onoff") { return ["true", "false"] }
-    if (kind == "image" || kind == "source") { return app.srcs.names() }
+    if (kind == "source") { return app.srcs.names() }
     if (kind == "func") {
         for b in app.obj().scripts {
             if (b.op == "def") { out.push(b.args[0]) }

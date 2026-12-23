@@ -1,0 +1,172 @@
+// 소리 파일을 틀어 주는 작은 프로그램. 게임과 편집기가 처음 소리 파일을 쓸 때 켜고, 연결이 끊기면 스스로 끝난다.
+//   mikasound 포트 암호
+// 게임이 연 포트로 가서 암호를 보낸 다음, 한 줄에 하나씩 받은 일을 한다. 칸은 탭으로 나눈다.
+//   load 파일 | play 파일 | music 파일 | endmusic | volume 0~100 | musicvolume 0~100 | mute 0|1 | hush | state
+// 윈도우의 MCI를 쓴다. 게임은 winmm 없이 만들어지고 MCI가 창 메시지도 받아야 해서 따로 돈다.
+import net
+from net import Socket
+
+extern function mciSendStringW(string, string, int, int) -> int
+extern function MultiByteToWideChar(int, int, string, int, string, int) -> int
+extern function WideCharToMultiByte(int, int, string, int, string, int, float, float) -> int
+extern function lstrcatA(string, string) -> string
+extern function PeekMessageW(string, int, int, int, int) -> int
+extern function DispatchMessageW(string) -> int
+extern function timeBeginPeriod(int) -> int
+
+// C 함수가 채워 넣을 256바이트
+function buffer() -> string { return "................................".replace(".", "        ") }
+// MCI에 시키고 답을 준다. 안 되면 "!"
+function mci(string order) -> string {
+    if (order.len() > 480) { return "!" }
+    string wide = buffer() + buffer() + buffer() + buffer()
+    MultiByteToWideChar(65001, 0, order, -1, wide, 511)
+    string out = buffer()
+    if (mciSendStringW(wide, out, 100, 0) != 0) { return "!" }
+    string text = buffer()
+    WideCharToMultiByte(65001, 0, out, -1, text, 250, 0.0, 0.0)
+    return lstrcatA(text, "")
+}
+function pump() -> void {
+    string box = buffer()
+    while (PeekMessageW(box, 0, 0, 0, 1) != 0) { DispatchMessageW(box) }
+}
+
+class Speaker {
+    function init() {
+        dict<string:list<string>> this.voices = {}     // 파일마다 열어 둔 것. 겹쳐 나면 하나씩 는다
+        dict<string:int> this.turn = {}
+        int this.made = 0
+        string this.music = ""
+        int this.loud = 100
+        int this.musicLoud = 100
+        bool this.quiet = false
+    }
+    function open(string path) -> string {
+        if ("\"" in path) { return "" }
+        this.made += 1
+        string name = "s${this.made}"
+        if (mci("open \"${path.replace("/", "\\")}\" type mpegvideo alias ${name}") == "!") { return "" }
+        return name
+    }
+    function load(string path) -> void {
+        if (path in this.voices) { return }
+        string name = this.open(path)
+        list<string> all = []
+        if (name != "") { all.push(name) }
+        this.voices[path] = all
+        this.turn[path] = 0
+    }
+    function level(string name, int loud) -> void { mci("setaudio ${name} volume to ${this.quiet ? 0 : loud * 10}") }
+    function play(string path) -> void {
+        this.load(path)
+        list<string> all = this.voices[path]
+        if (all.len() == 0) { return }
+        string free = ""
+        for v in all {
+            if (free == "" && mci("status ${v} mode") != "playing") { free = v }
+        }
+        if (free == "" && all.len() < 6) {
+            free = this.open(path)
+            if (free != "") { all.push(free) }
+        }
+        if (free == "") {
+            // 모두 울리고 있으면 먼저 난 것부터 다시 쓴다
+            this.turn[path] = (this.turn[path] + 1) % all.len()
+            free = all[this.turn[path]]
+        }
+        this.level(free, this.loud)
+        mci("play ${free} from 0")
+    }
+    function endMusic() -> void {
+        if (this.music != "") { mci("close ${this.music}") }
+        this.music = ""
+    }
+    function startMusic(string path) -> void {
+        this.endMusic()
+        this.music = this.open(path)
+        if (this.music == "") { return }
+        this.level(this.music, this.musicLoud)
+        mci("play ${this.music} from 0 repeat")
+    }
+    function relevel() -> void {
+        for path in this.voices {
+            for v in this.voices[path] { this.level(v, this.loud) }
+        }
+        if (this.music != "") { this.level(this.music, this.musicLoud) }
+    }
+    function hush() -> void {
+        this.endMusic()
+        for path in this.voices {
+            for v in this.voices[path] { mci("stop ${v}") }
+        }
+        this.loud = 100
+        this.musicLoud = 100
+    }
+    // 지금 나는 소리의 수, 배경음악의 자리(없으면 -1), 두 크기, 끔. 시험이 읽는다
+    function state() -> string {
+        int n = 0
+        for path in this.voices {
+            for v in this.voices[path] {
+                if (mci("status ${v} mode") == "playing") { n += 1 }
+            }
+        }
+        string at = this.music == "" ? "-1" : mci("status ${this.music} position")
+        return "${n} ${at} ${this.loud} ${this.musicLoud} ${this.quiet ? 1 : 0}"
+    }
+    function take(Socket s, string line) -> void {
+        list<string> w = line.split("\t")
+        string what = w[0]
+        string rest = w.len() > 1 ? w[1] : ""
+        int n = minInt(maxInt(int(rest) else 0, 0), 100)
+        if (what == "load") { this.load(rest) }
+        if (what == "play") { this.play(rest) }
+        if (what == "music") { this.startMusic(rest) }
+        if (what == "endmusic") { this.endMusic() }
+        if (what == "hush") { this.hush() }
+        if (what == "state") { s.send(this.state() + "\n") else false }
+        if (what == "volume") { this.loud = n }
+        if (what == "musicvolume") { this.musicLoud = n }
+        if (what == "mute") { this.quiet = n == 1 }
+        if (what in ["volume", "musicvolume", "mute"]) { this.relevel() }
+    }
+}
+
+class Desk {
+    function init() {
+        list<string> this.lines = []
+        bool this.gone = false
+    }
+}
+// 받는 일은 옆에서 하고 소리는 한 곳에서만 낸다. MCI는 연 곳에서만 다룰 수 있다
+function hearAll(Desk d, Socket s) -> void {
+    while (true) {
+        var line = s.receiveLine()
+        if (line is error) {
+            d.gone = true
+            return
+        }
+        d.lines.push(line)
+    }
+}
+
+list<string> args = os.args()
+if (args.len() < 2) { os.exit(2) }
+Socket s = net.connect("127.0.0.1", int(args[0]) else 0) else null
+if (s == null) { os.exit(1) }
+s.send(args[1] + "\n") else false
+timeBeginPeriod(1)
+Desk d = Desk()
+Speaker all = Speaker()
+async hearAll(d, s)
+while (!d.gone) {
+    list<string> now = d.lines
+    d.lines = []
+    for line in now {
+        if (line != "") { all.take(s, line) }
+    }
+    pump()
+    time.sleep(0.002)
+}
+mci("close all")
+os.exit(0)

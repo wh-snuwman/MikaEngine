@@ -50,7 +50,7 @@ if ($Mode -eq "unpack") {
         foreach ($e in $zip.Entries) {
             $name = $e.FullName.Replace("\", "/")
             if (-not $name.StartsWith($prefix) -or $name.EndsWith("/")) { continue }
-            if ([IO.Path]::GetExtension($name) -notin ".mika", ".png", ".jpg", ".jpeg", ".bmp", ".json", ".txt", ".md") { continue }
+            if ([IO.Path]::GetExtension($name) -notin ".mika", ".png", ".jpg", ".jpeg", ".bmp", ".wav", ".mp3", ".json", ".txt", ".md") { continue }
             $to = [IO.Path]::GetFullPath((Join-Path $base $name.Substring($skip)))
             if (-not $to.StartsWith($base)) { exit 3 }
             New-Item -ItemType Directory ([IO.Path]::GetDirectoryName($to)) -Force | Out-Null

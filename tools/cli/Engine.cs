@@ -208,6 +208,8 @@ sealed class Engine
         string sources = Path.Combine(w.Folder, "sources");
         if (Directory.Exists(sources))
             foreach (string f in Directory.GetFiles(sources)) { Directory.CreateDirectory(Path.Combine(dir, "sources")); File.Copy(f, Path.Combine(dir, "sources", Path.GetFileName(f)), true); }
+        // 소리 파일을 트는 프로그램. 소리를 쓰는 게임에만 넣는다
+        if (w.Pictures().Any(p => p.Sound) && File.Exists(Path.Combine(Root, @"bin\mikasound.exe"))) File.Copy(Path.Combine(Root, @"bin\mikasound.exe"), Path.Combine(dir, "mikasound.exe"), true);
         return to;
     }
     public void OpenEditor(Workspace w)

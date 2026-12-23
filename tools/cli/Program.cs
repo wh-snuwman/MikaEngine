@@ -19,6 +19,8 @@ static class Program
         new("/check", "/검사", "문제가 있는지 검사"),
         new("/fix", "/고치기", "검사에서 나온 문제를 AI에게 맡기기"),
         new("/image", "/그림", "그림을 만들어 게임 소스로 넣기. /그림 불 뿜는 빨간 용", "/이미지"),
+        new("/sound", "/소리", "효과음이나 배경음악을 만들어 게임 소스로 넣기. /소리 동전 줍는 소리", "/음악"),
+        new("/listen", "/듣기", "게임 소스의 소리 들어 보기. /듣기 동전. 이름 없이 쓰면 멈춤"),
         new("/search", "/검색", "웹에서 찾아 보고 답하기 (ChatGPT)", "/웹"),
         new("/undo", "/되돌리기", "마지막 부탁으로 바뀐 것 되돌리기", "/취소"),
         new("/redo", "/다시하기", "되돌린 것을 다시 하기"),
@@ -543,6 +545,13 @@ static class Program
                 work.Remember(was, work.Files());
                 _ = Measure(all.OfType<Codex>().First());
                 break;
+            case "/sound":
+                if (rest == "") { Screen.Under("어떤 소리인지 써 주세요. 예: /소리 묵직한 폭발. 배경음악은 /소리 신나는 8비트 배경음악"); break; }
+                await Turn("make_sound나 make_music으로 소리를 만들어 소스에 넣기만 해 줘. 오브젝트 파일은 고치지 마. 만들 소리: " + rest);
+                break;
+            case "/listen":
+                Listen(rest);
+                break;
             case "/search":
                 if (rest == "") { Screen.Under("무엇을 찾을지 써 주세요. 예: /검색 플랫폼 게임에서 점프를 기분 좋게 만드는 법"); break; }
                 if (ai is not Codex) { Screen.Under("웹 검색은 ChatGPT로 이야기할 때 돼요. /ai chatgpt 로 바꿔 보세요."); break; }
@@ -707,6 +716,19 @@ static class Program
         talk.Add((false, note));
         handover = true;
         Screen.Under("요약한 것으로 가볍게 이어 가요.");
+    }
+    [System.Runtime.InteropServices.DllImport("winmm", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern bool PlaySoundW(string? file, IntPtr module, uint how);
+    static void Listen(string name)
+    {
+        var sounds = work.Pictures().Where(p => p.Sound).ToList();
+        if (name == "")
+        {
+            PlaySoundW(null, 0, 0);
+            Screen.Under(sounds.Count == 0 ? "게임에 넣은 소리가 없어요. /소리 로 만들어 보세요" : "들을 이름을 써 주세요: " + string.Join(", ", sounds.Select(p => p.Name)));
+        }
+        else if (sounds.Find(p => p.Name == name || $"#{p.Id}" == name) is not { } hit || work.PictureFile($"#{hit.Id}") is not { } file) Screen.Under("그런 소리가 없어요: " + name);
+        else if (!file.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)) Screen.Under("mp3는 편집기의 소스 창에서 들어 볼 수 있어요");
+        else Screen.Under(PlaySoundW(file, 0, 0x20003) ? $"'{hit.Name}' 틀었어요. 멈추려면 /듣기" : "소리를 틀지 못했어요");
     }
     static void Copy(string text)
     {

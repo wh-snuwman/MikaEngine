@@ -276,7 +276,8 @@ class Canvas {
             if (v == "edge") { return "화면 끝" }
             return v == "mouse" ? "마우스" : v
         }
-        if (k == "sound") { return blocks.soundLabel(v) }
+        if (k == "sound" && v != "") { return blocks.soundLabel(v) }
+        if ((k == "sound" || k == "music") && v == "") { return "소리 고르기" }
         if ((k == "image" || k == "source") && v == "") { return "소스 고르기" }
         if (k == "shape") { return gfx.shapeLabel(v) }
         if (k == "physics") { return blocks.physicsLabel(v) }

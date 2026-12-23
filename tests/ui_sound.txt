@@ -1,0 +1,31 @@
+# 소리 파일: 소스 창, 들어 보기, 블록, 실행
+wait 10
+tap top:파일
+tap menu:새 프로젝트
+wait 10
+bring src/assets/logo.png
+wait 5
+bring tests/files/beep.wav
+wait 5
+expect sources 2
+expect objects 1
+expect status 소스 저장소에 넣었어요: #2 beep
+press A+S
+wait 5
+shot sd1_sources
+tap use:beep
+wait 3
+expect heard play sources/beep.wav
+shot sd2_listen
+key 256
+wait 3
+expect popup
+expect heard hush
+# 코드에 쓰면 블록이 된다
+code 15 this.playMusic("beep")
+wait 25
+expect blocks on_start(music[beep])
+expect synced yes
+tap 블록
+wait 5
+shot sd4_blocks

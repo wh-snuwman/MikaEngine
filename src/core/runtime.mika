@@ -910,6 +910,11 @@ class Runner : World {
         else if (op == "camera_zoom") { a.cameraZoom(this.num(c, 0, a)) }
         else if (op == "camera_shake") { a.cameraShake(this.num(c, 0, a)) }
         else if (op == "sound") { a.playSound(raw) }
+        else if (op == "music") { a.playMusic(raw) }
+        else if (op == "stop_music") { a.stopMusic() }
+        else if (op == "stop_sounds") { a.stopSounds() }
+        else if (op == "volume") { a.setVolume(this.num(c, 0, a)) }
+        else if (op == "music_volume") { a.setMusicVolume(this.num(c, 0, a)) }
         else if (op == "load_all") { a.loadAllSources() }
         else if (op == "load_source") { a.loadSource(raw) }
         else if (op == "note") { a.playNote(this.num(c, 0, a), this.num(c, 1, a)) }

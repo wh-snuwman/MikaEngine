@@ -1,10 +1,8 @@
 // 파일과 프로젝트 폴더 다루기
 import core.store
+import core.sound
 
-extern function WinExec(string, int) -> int
-
-// 창을 띄우지 않고 프로그램을 시작한다
-function launch(string command) -> bool { return WinExec(command, 0) >= 32 }
+function launch(string command) -> bool { return sound.launch(command) }
 
 function work() -> string {
     if (!file.isDir(".mika")) {
@@ -70,6 +68,7 @@ function folders(string base) -> list<string> {
 }
 
 function isImage(string low) -> bool { return low.endsWith(".png") || low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".bmp") }
+function isSource(string low) -> bool { return isImage(low) || low.endsWith(".wav") || low.endsWith(".mp3") }
 // 확장자를 뺀 이름
 function stem(string name) -> string {
     list<string> parts = name.split(".")

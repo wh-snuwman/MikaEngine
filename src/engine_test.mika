@@ -443,11 +443,28 @@ sh2.add("c.png", "밖에서")
 t.ok("바깥에서 바뀐 소스 목록을 안다", (file.read(".mika/shelf/sources/index.txt") else "") != late.text && sh2.text == (file.read(".mika/shelf/sources/index.txt") else ""))
 sh2.remove(sh2.find("밖에서"))
 
+// 소리 파일: 로드해야 나고, 시킨 일이 재생기에 그대로 간다
+sh2.add("sources-b.mp3", "노래")
+t.same("그림과 소리를 가른다", "${sh2.pictures()} ${sh2.sounds()}", "[몬스터 2] [노래]")
+Runner sw = runner(open(`[{"name":"o","scripts":[{"op":"on_start","body":[{"op":"music","args":["노래"]},{"op":"load_source","args":["노래"]},{"op":"music","args":["노래"]},{"op":"music","args":["몬스터 2"]},{"op":"sound","args":["없음"]},{"op":"wait","args":["0.1"]},{"op":"sound","args":["노래"]},{"op":"wait","args":["0.1"]},{"op":"volume","args":["130"]},{"op":"wait","args":["0.1"]},{"op":"music_volume","args":["20"]},{"op":"wait","args":["0.1"]},{"op":"stop_music"},{"op":"wait","args":["0.1"]},{"op":"stop_sounds"}]}]}]`).p)
+sw.folder = ".mika/shelf"
+sw.start("")
+list<string> told = []
+for i in (1..60) {
+    sw.tick()
+    if (told.len() == 0 || told[-1] != sw.sound.heard) { told.push(sw.sound.heard) }
+}
+t.same("소리 블록", " | ".join(told), "music .mika/shelf/sources/sources-b.mp3 | play .mika/shelf/sources/sources-b.mp3 | volume 100 | musicvolume 20 | endmusic  | hush ")
+t.same("틀 수 없는 소리는 알린다", string(sw.log.len()), "3")
+sh2.remove(sh2.find("노래"))
+
 function imageFlaws(string body) -> string {
     Project q = model.parseProject("{\"scenes\":[{\"name\":\"s\",\"objects\":[{\"name\":\"o\",\"shape\":\"image\",\"image\":\"몬스터\",\"scripts\":[{\"op\":\"on_start\",\"body\":[${body}]}]}]}]}") else null
     return "\n".join(model.check(q, blocks.Catalog()))
 }
 t.ok("로드 안 한 소스는 오류", "로드하지 않았어요" in imageFlaws("") && "로드하지 않았어요" in imageFlaws("{\"op\":\"load_source\",\"args\":[\"다른 것\"]}"))
+t.ok("로드 안 한 소리는 오류", "로드하지 않았어요" in imageFlaws("{\"op\":\"load_source\",\"args\":[\"몬스터\"]},{\"op\":\"sound\",\"args\":[\"쾅\"]}") && "배경음악을 골라" in imageFlaws("{\"op\":\"load_all\",\"args\":[]},{\"op\":\"music\",\"args\":[\"\"]}"))
+t.same("로드한 소리와 기본 소리", imageFlaws("{\"op\":\"load_source\",\"args\":[\"몬스터\"]},{\"op\":\"load_source\",\"args\":[\"쾅\"]},{\"op\":\"sound\",\"args\":[\"쾅\"]},{\"op\":\"sound\",\"args\":[\"coin\"]},{\"op\":\"music\",\"args\":[\"쾅\"]}"), "")
 t.same("로드한 소스", imageFlaws("{\"op\":\"load_source\",\"args\":[\"몬스터\"]}") + imageFlaws("{\"op\":\"load_all\",\"args\":[]}"), "")
 
 // 마우스 포인터 옮기기: 카메라와 확대를 따르고, 화면 밖으로 나가지 않는다

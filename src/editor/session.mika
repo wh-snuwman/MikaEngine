@@ -60,6 +60,7 @@ class Session {
         titlebar.paint(this.window, this.t.bg, this.t.dim, this.t.line)
         Catalog this.cat = Catalog()
         Sound this.sound = Sound(!quiet)
+        string this.listening = ""      // 소스 창에서 들어 보는 파일
         Canvas this.canvas = Canvas(this.ui, this.cat)
         CodeEdit this.code = CodeEdit(this.ui)
         Names this.names = Names()
@@ -260,7 +261,7 @@ class Session {
         this.canvas.grid = s.num("grid")
         this.code.helps = s.on("suggest")
         if (this.code.size != s.num("size")) { this.code.resize(s.num("size")) }
-        this.sound.mute = !s.on("sound")
+        this.sound.setMute(!s.on("sound"))
         this.ui.watchKeys = []
         for k in s.keys { this.ui.watchKeys.push(int(s.text("key." + k.id).split("+")[-1]) else 0) }
     }
@@ -283,6 +284,10 @@ class Session {
     function closePopup() -> void {
         this.popup = ""
         this.ui.stopEdit()
+        if (this.listening != "") {
+            this.listening = ""
+            this.sound.tell("hush", "")
+        }
         this.changed()
     }
     // 고른 오브젝트들. 하나만 골랐으면 그것뿐이다

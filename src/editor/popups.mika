@@ -71,7 +71,7 @@ function shapePopup(Session app, Obj o) -> void {
     list<string> labels = []
     for n in names { labels.push(gfx.shapeLabel(n)) }
     labels.push("-")
-    list<string> pictures = app.srcs.names()
+    list<string> pictures = app.srcs.pictures()
     for n in pictures { labels.push("소스: " + n) }
     if (pictures.len() == 0) { labels.push("!소스 저장소에 그림이 없음") }
     int got = widgets.menu(app, labels, o.shape == "image" ? "소스: " + o.image : gfx.shapeLabel(o.shape), 250.0)
@@ -129,7 +129,7 @@ function argPopup(Session app) -> void {
     }
     if (labels.len() == 0) {
         widgets.panel(app, app.popX, app.popY, 270.0, 40.0)
-        app.g.text(par.kind == "image" || par.kind == "source" ? "소스 저장소에 그림을 넣으세요" : "먼저 함수 블록을 만드세요", app.popX + 14.0, app.popY + 11.0, 13.0, app.t.dim)
+        app.g.text(par.kind in ["image", "source", "music"] ? (par.kind == "music" ? "소스 저장소에 소리를 넣으세요" : "소스 저장소에 파일을 넣으세요") : "먼저 함수 블록을 만드세요", app.popX + 14.0, app.popY + 11.0, 13.0, app.t.dim)
         return
     }
     bool nested = app.editPath.len() > 0 || app.editMode == "args"
@@ -139,6 +139,8 @@ function argPopup(Session app) -> void {
     }
     if (got < values.len()) {
         if (nested) { args.setArg(app, expr.quote(values[got], "\"")) } else { b.args[n] = values[got] }
+        // 소리 파일은 로드해야 난다
+        if (par.kind in ["sound", "music"] && values[got] in app.srcs.sounds()) { assets.needs(app, app.obj(), values[got]) }
         app.closePopup()
         return
     }

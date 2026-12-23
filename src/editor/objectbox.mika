@@ -82,7 +82,9 @@ function objectsPopup(Session app) -> void {
             return
         }
         list<string> mine = []
-        for s in app.srcs.all { mine.push(s.file) }
+        for s in app.srcs.all {
+            if (!sources.isSound(s.file)) { mine.push(s.file) }
+        }
         app.g.text(mine.len() == 0 ? "소스 저장소가 비어 있습니다" : "소스 저장소의 그림", x, y + 134.0, 12.0, app.t.dim)
         string got = pictures(app, mine, app.folder + "/sources/", x, y + 156.0, w, h - 156.0)
         sources.Source src = got == "" ? null : app.srcs.find(got)
