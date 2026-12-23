@@ -905,6 +905,7 @@ class Runner : World {
         else if (op == "particles") { a.particles(raw, this.num(c, 1, a)) }
         else if (op == "background") { a.setBackground(raw) }
         else if (op == "camera_follow") { a.cameraFollow(raw) }
+        else if (op == "move_mouse") { a.moveMouse(this.num(c, 0, a), this.num(c, 1, a)) }
         else if (op == "camera_goto") { a.cameraGoTo(this.num(c, 0, a), this.num(c, 1, a)) }
         else if (op == "camera_zoom") { a.cameraZoom(this.num(c, 0, a)) }
         else if (op == "camera_shake") { a.cameraShake(this.num(c, 0, a)) }

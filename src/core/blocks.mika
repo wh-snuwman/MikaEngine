@@ -148,6 +148,7 @@ class Catalog {
         this.add("move", c, "move", "이동 방향으로 {0} 전진", [p("num", "5")], 0, "dir 방향으로 움직인다. 0 오른쪽, 90 위")
         this.add("goto_xy", c, "goTo", "x {0} y {1} 로 순간 이동", [p("num", "0"), p("num", "0")], 0, "가운데가 (0, 0)")
         this.add("goto_obj", c, "goToObject", "{0} 위치로 순간 이동", [p("target", "")], 0, "오브젝트나 마우스 위치로")
+        this.add("move_mouse", c, "moveMouse", "마우스 포인터를 x {0} y {1} 로 이동", [p("num", "0"), p("num", "0")], 0, "진짜 마우스 포인터를 옮긴다. 게임 화면 밖으로는 나가지 않는다")
         this.add("glide", c, "glide", "{0}초 동안 x {1} y {2} 로 이동", [p("num", "1"), p("num", "0"), p("num", "0")], 0, "도착할 때까지 이 스크립트가 기다린다")
         this.add("tween", c, "tween", "{0} 을 {1} 까지 {2}초 {3}", [p("tweenprop", "scale"), p("num", "120"), p("num", "0.3"), p("ease", "out")], 0, "기다리지 않고 부드럽게 바꾼다. x y w h angle alpha scale / linear in out inout back")
         this.add("look_at", c, "lookAt", "{0} 바라보기", [p("target", "")], 0, "이동 방향 dir을 그쪽으로 돌린다")

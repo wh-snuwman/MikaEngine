@@ -88,6 +88,7 @@ class Star : MikaEngine.GameObject {
 - this.move(float): dir 방향으로 움직인다. 0 오른쪽, 90 위
 - this.goTo(float, float): 가운데가 (0, 0)
 - this.goToObject(이름): 오브젝트나 마우스 위치로
+- this.moveMouse(float, float): 진짜 마우스 포인터를 옮긴다. 게임 화면 밖으로는 나가지 않는다
 - this.glide(float, float, float): 도착할 때까지 이 스크립트가 기다린다
 - this.tween(string, float, float, string): 기다리지 않고 부드럽게 바꾼다. x y w h angle alpha scale / linear in out inout back
 - this.lookAt(이름): 이동 방향 dir을 그쪽으로 돌린다

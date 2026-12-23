@@ -462,6 +462,7 @@ class Actor {
 
     // ---- 식에서 쓰는 함수 ----
 
+    function moveMouse(float x, float y) -> void { this.world.movePoint(this, x, y) }
     function mouseX() -> float { return this.world.pointX(this) }
     function mouseY() -> float { return this.world.pointY(this) }
     function mouseDown() -> bool { return this.world.input.down }
@@ -883,6 +884,14 @@ class World {
 
     function halfW() -> float { return float(this.width) / 2.0 / this.zoom }
     function halfH() -> float { return float(this.height) / 2.0 / this.zoom }
+    // 포인터를 옮긴다. 게임 화면 밖으로는 나가지 않는다
+    function movePoint(Actor a, float x, float y) -> void {
+        float px = a.fixed ? x : (x - this.camX) * this.zoom
+        float py = a.fixed ? y : (y - this.camY) * this.zoom
+        float w = float(this.width) / 2.0 - 1.0
+        float h = float(this.height) / 2.0 - 1.0
+        this.input.moveMouse(maxFloat(minFloat(px, w), 0.0 - w), maxFloat(minFloat(py, h), 0.0 - h))
+    }
     function pointX(Actor a) -> float { return a.fixed ? this.input.mouseX : this.input.mouseX / this.zoom + this.camX }
     function pointY(Actor a) -> float { return a.fixed ? this.input.mouseY : this.input.mouseY / this.zoom + this.camY }
 

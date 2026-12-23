@@ -332,6 +332,7 @@ function run(Game game) -> void {
         if (game.input.rightHeld && !wasRight) { game.input.rightClicked = true }
         wasRight = game.input.rightHeld
         game.advance(now - last)
+        game.input.warp(w / 2.0 * g.scale, h / 2.0 * g.scale, s * g.scale)
         last = now
         g.begin("#10151c")
         game.draw(g, (w - sw) / 2.0, (h - sh) / 2.0, sw, sh)

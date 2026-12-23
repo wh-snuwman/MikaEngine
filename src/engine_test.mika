@@ -443,6 +443,14 @@ function imageFlaws(string body) -> string {
 t.ok("로드 안 한 소스는 오류", "로드하지 않았어요" in imageFlaws("") && "로드하지 않았어요" in imageFlaws("{\"op\":\"load_source\",\"args\":[\"다른 것\"]}"))
 t.same("로드한 소스", imageFlaws("{\"op\":\"load_source\",\"args\":[\"몬스터\"]}") + imageFlaws("{\"op\":\"load_all\",\"args\":[]}"), "")
 
+// 마우스 포인터 옮기기: 카메라와 확대를 따르고, 화면 밖으로 나가지 않는다
+Runner mw = runner(open(`[{"name":"o","scripts":[{"op":"on_start","body":[{"op":"camera_goto","args":["100","0"]},{"op":"camera_zoom","args":["200"]},{"op":"move_mouse","args":["130","-20"]},{"op":"set_var","args":["a","mouseX"]},{"op":"set_var","args":["b","mouseY"]},{"op":"tick"},{"op":"move_mouse","args":["99999","0"]}]}]}]`).p)
+mw.start("")
+run(mw, 1)
+t.same("포인터 옮기기", "${mw.input.mouseX} ${mw.input.mouseY} ${mw.input.moved}", "60 -40 true")
+run(mw, 3)
+t.ok("포인터는 화면 안에 있다 ${mw.input.mouseX}", mw.input.mouseX == float(mw.width) / 2.0 - 1.0)
+
 // 이름이 비슷한 장면과 대소문자만 바꾼 이름도 잃어버리지 않는다
 Project tw = Project("t")
 for n in ["1.1", "1_1", "A", "a"] {

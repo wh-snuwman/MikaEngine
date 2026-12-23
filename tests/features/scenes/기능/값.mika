@@ -44,6 +44,8 @@ class Values : MikaEngine.GameObject {
                 this.hp += n1
                 this.tick()
             }
+            this.moveMouse(this.x + 50, 9999)
+            this.out += this.text(this.mouseX()) + this.text(this.mouseY())
             this.setOther("목표", "alpha", 50)
             this.setGroup("벽2", "angle", 0)
             this.placeMap("#.#\n..#", "#", "화살", 30)

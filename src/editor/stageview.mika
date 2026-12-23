@@ -77,6 +77,17 @@ function stage(Session app, float x, float y, float w, float h) -> void {
         Runner run = app.world
         run.input.read(u.focus == "" && app.popup == "" && !u.fake)
         for k in app.held { run.input.held[k] = true }
+        if (run.input.moved) {
+            // 게임이 포인터를 옮겼다. 편집기가 아는 포인터 자리도 함께 옮긴다
+            wx = run.input.mouseX
+            wy = run.input.mouseY
+            u.mx = app.sx + app.sw / 2.0 + wx * s
+            u.my = app.sy + app.sh / 2.0 - wy * s
+            over = u.over(app.sx, app.sy, app.sw, app.sh) && u.over(x, y, w, h)
+            run.input.window = u.focus == "" && app.popup == "" && !u.fake ? app.window : 0
+            run.input.warp((app.sx + app.sw / 2.0) * app.g.scale, (app.sy + app.sh / 2.0) * app.g.scale, s * app.g.scale)
+            run.input.window = 0
+        }
         run.input.mouseX = wx
         run.input.mouseY = wy
         run.input.down = u.down && over

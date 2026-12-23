@@ -4,12 +4,25 @@ import core.blocks
 
 extern function GetFocus() -> int
 extern function GetAsyncKeyState(int) -> int
+extern function SetCursorPos(int, int) -> int
+extern function MapWindowPoints(int, int, string, int) -> int
 
 function hasFocus(int window) -> bool { return window != 0 && GetFocus() == window }
 // 지난번에 물어본 뒤로 왼쪽 단추를 누른 적이 있나. 한 프레임보다 짧은 클릭도 잡는다
 function tapped() -> bool {
     int state = GetAsyncKeyState(1)
     return state % 2 != 0
+}
+
+// 진짜 마우스 포인터를 그 창의 px, py 자리(왼쪽 위가 0, 0)로 옮긴다
+function movePointer(int window, float px, float py) -> void {
+    // 창이 화면 어디에 있는지는 돌려주는 값에 들어 있다: 아래 16비트가 가로, 위 16비트가 세로. 왼쪽이나 위의 모니터면 음수다
+    int at = MapWindowPoints(window, 0, "................", 1)
+    int x = ((at % 65536) + 65536) % 65536
+    int y = (((at - x) / 65536) % 65536 + 65536) % 65536
+    if (x >= 32768) { x -= 65536 }
+    if (y >= 32768) { y -= 65536 }
+    SetCursorPos(x + int(floor(px + 0.5)), y + int(floor(py + 0.5)))
 }
 
 class Input {
@@ -19,6 +32,7 @@ class Input {
         list<string> this.released = []     // 새로 뗀 키
         float this.mouseX = 0.0             // 게임 화면 좌표 (가운데 0,0 / 위쪽 +)
         float this.mouseY = 0.0
+        bool this.moved = false             // 게임이 포인터를 옮겼다. 창이 진짜 포인터도 옮긴다
         bool this.down = false
         int this.window = 0                 // 내 창. -1이면 창이 하나뿐인 게임, 0이면 직접 읽지 않는다
         bool this.clicked = false
@@ -53,6 +67,20 @@ class Input {
     function isHeld(string key) -> bool {
         string id = blocks.keyId(key)
         return id in this.held ? this.held[id] : false
+    }
+    function moveMouse(float x, float y) -> void {
+        this.mouseX = x
+        this.mouseY = y
+        this.moved = true
+    }
+    // 게임이 옮긴 자리로 진짜 포인터를 옮긴다. (cx, cy)는 게임 화면 가운데의 픽셀, s는 게임 1칸의 픽셀 수
+    // 다른 창을 쓰고 있으면 옮기지 않는다
+    function warp(float cx, float cy, float s) -> void {
+        if (!this.moved) { return }
+        this.moved = false
+        int focus = GetFocus()
+        if (focus == 0 || this.window == 0 || this.window != -1 && focus != this.window) { return }
+        movePointer(focus, cx + this.mouseX * s, cy - this.mouseY * s)
     }
     function endTick() -> void {
         this.pressed.clear()
