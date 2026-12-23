@@ -12,16 +12,43 @@ abstract class Ai(Engine engine, Tools tools) : IDisposable
     protected readonly Engine Engine = engine;
     protected readonly Tools Tools = tools;
     public string Model = "", ModelName = "", Effort = "medium", Session = "";
+    public bool Fast;                                       // 부스트: 더 빠른 대신 사용량을 더 쓴다
+    public List<Brain> Brains { get; private set; } = [];   // 프로그램에서 받은 모델 목록
+    public Usage Usage => usage ??= new(Path.Combine(Engine.Work, "usage.json"), Id);     // 이 AI만의 사용량
+    Usage? usage;
     public string Said { get; protected set; } = "";        // 마지막 답
 
     public abstract string Id { get; }
     public abstract string Name { get; }
     public abstract string Program { get; }
     public abstract string Page { get; }
-    public virtual bool HasEffort => true;
+    /// 설치하는 npm 꾸러미
+    public abstract string Package { get; }
+    static readonly string[] steps = ["low", "medium", "high", "xhigh", "max"];
+    public Brain? Now => Brains.Find(b => b.Id == Model);
+    /// 지금 모델이 받는 생각 정도. 아직 목록을 받지 않았으면 모두 된다고 본다
+    public virtual string[] Efforts => Now?.Efforts ?? steps;
+    public bool HasEffort => Efforts.Length > 0;
+    /// 고른 정도를 모델이 받지 않으면 그 아래에서 가장 가까운 것
+    public string Depth => Efforts.LastOrDefault(e => Array.IndexOf(steps, e) <= Array.IndexOf(steps, Effort)) ?? Efforts.FirstOrDefault() ?? "";
+    public bool Boost => Fast && Now?.Fast != false;
     /// 실행 파일과 맨 앞에 붙일 인자. 없으면 null
     public abstract (string Exe, string[] First)? Find();
-    public abstract Task<List<(string Id, string Name)>> Models();
+    protected abstract Task<List<Brain>> Fetch();
+    public async Task<List<Brain>> Models(bool again = false)
+    {
+        if (Brains.Count == 0 || again) Brains = await Fetch();
+        return Brains;
+    }
+    /// 요금제 한도를 물어본다. 토큰은 쓰지 않는다
+    public virtual Task Measure() => Task.CompletedTask;
+    /// 로그인했는지. 알 수 없으면 null
+    public async Task<bool?> LoggedIn()
+    {
+        if (StatusArgs.Length == 0 || Find() is not { } at) return null;
+        return (await Engine.Run(at.Exe, Engine.Work, 20, default, null, [.. at.First, .. StatusArgs])).Code == 0;
+    }
+    protected virtual string[] StatusArgs => [];
     /// 로그인 명령. 비어 있으면 프로그램이 로그인 명령을 주지 않는다
     public virtual string[] LoginArgs => [];
     public virtual string LoginHelp => "";
@@ -70,13 +97,46 @@ abstract class Ai(Engine engine, Tools tools) : IDisposable
             p.StandardInput.Close();
         }
         catch (IOException) { }         // 켜지자마자 꺼졌다. 까닭은 오류 글에 있다
-        while (await p.StandardOutput.ReadLineAsync(CancellationToken.None) is { } line)
+        // 멈추면 프로그램이 다 꺼지기를 기다리지 않는다. 남은 자식 프로그램이 출력을 쥐고 있으면 끝나지 않을 수 있다
+        try
         {
-            if (stop.IsCancellationRequested || !line.StartsWith('{')) continue;
-            try { if (JsonNode.Parse(line) is { } n) each(n); } catch (JsonException) { }
+            while (await p.StandardOutput.ReadLineAsync(CancellationToken.None).AsTask().WaitAsync(stop) is { } line)
+            {
+                if (!line.StartsWith('{')) continue;
+                try { if (JsonNode.Parse(line) is { } n) each(n); } catch (JsonException) { }
+            }
+            await p.WaitForExitAsync(stop);
+            return p.ExitCode == 0 ? "" : (await trouble.WaitAsync(stop)).Trim();
         }
-        await p.WaitForExitAsync(CancellationToken.None);
-        return p.ExitCode == 0 ? "" : (await trouble).Trim();
+        catch (OperationCanceledException) { return ""; }
+    }
+    /// 한 줄에 하나씩 JSON을 주고받는 프로그램을 잠깐 켜서 물어본다. next는 받은 것마다 불리고, 다 받았으면 true를 돌려준다
+    protected async Task Talk(string[] args, Dictionary<string, string>? env, JsonObject hello, Func<JsonNode, Action<JsonObject>, bool> next)
+    {
+        var (exe, first) = Need();
+        var info = new ProcessStartInfo(exe)
+        {
+            WorkingDirectory = Engine.Work, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+        };
+        foreach (string a in first.Concat(args)) info.ArgumentList.Add(a);
+        foreach (var (k, v) in env ?? []) info.Environment[k] = v;
+        using var p = Process.Start(info)!;
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        try
+        {
+            p.ErrorDataReceived += (_, _) => { };
+            p.BeginErrorReadLine();
+            void Send(JsonObject o) { p.StandardInput.WriteLine(o.ToJsonString()); p.StandardInput.Flush(); }
+            Send(hello);
+            while (await p.StandardOutput.ReadLineAsync(CancellationToken.None).AsTask().WaitAsync(limit.Token) is { } line)
+            {
+                if (!line.StartsWith('{')) continue;
+                try { if (JsonNode.Parse(line) is { } n && next(n, Send)) return; } catch (JsonException) { }
+            }
+        }
+        catch (Exception e) when (e is IOException or OperationCanceledException) { }
+        finally { try { p.Kill(true); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { } }
     }
     protected async Task<string> Output(params string[] args)
     {
@@ -119,13 +179,54 @@ sealed class Codex(Engine engine, Tools tools) : Ai(engine, tools)
     public override string Program => "Codex";
     public override string Page => "https://developers.openai.com/codex/cli";
     public override (string Exe, string[] First)? Find() => Npm("MIKA_CLI_CODEX", "codex", @"@openai\codex\bin\codex.js");
+    public override string Package => "@openai/codex";
     public override string[] LoginArgs => ["login"];
-    public override async Task<List<(string Id, string Name)>> Models()
+    protected override string[] StatusArgs => ["login", "status"];
+    /// Codex의 앱 서버에 모델 목록과 한도를 물어본다
+    async Task<List<Brain>> Ask(bool models)
     {
+        var all = new List<Brain>();
+        await Talk(["app-server"], null, new JsonObject { ["id"] = 1, ["method"] = "initialize", ["params"] = new JsonObject { ["clientInfo"] = new JsonObject { ["name"] = "mikaengine", ["title"] = "Mika Engine CLI", ["version"] = "1.0" } } }, (n, send) =>
+        {
+            if (n["method"] != null) return false;
+            switch ((int?)n["id"])
+            {
+                case 1:
+                    send(new JsonObject { ["method"] = "initialized" });
+                    send(models ? new JsonObject { ["id"] = 2, ["method"] = "model/list", ["params"] = new JsonObject() } : new JsonObject { ["id"] = 3, ["method"] = "account/rateLimits/read" });
+                    return false;
+                case 2:
+                    foreach (var m in n["result"]?["data"] as JsonArray ?? [])
+                        if ((string?)m!["model"] is { } id && (bool?)m["hidden"] != true)
+                            all.Add(new Brain(id, (string?)m["displayName"] ?? id, (string?)m["description"] ?? "",
+                                [.. (m["supportedReasoningEfforts"] as JsonArray ?? []).Select(e => (string?)e!["reasoningEffort"] ?? "").Where(e => e is "low" or "medium" or "high" or "xhigh" or "max")],
+                                (m["serviceTiers"] as JsonArray)?.Any(t => (string?)t!["name"] == "Fast") == true || (m["additionalSpeedTiers"] as JsonArray)?.Any(t => (string?)t == "fast") == true));
+                    return true;
+                case 3:
+                    (Usage.FiveHour, Usage.Week) = (null, null);
+                    var r = n["result"]?["rateLimits"];
+                    Usage.Why = r == null ? "ChatGPT로 로그인하면 한도가 보여요. /login" : "";
+                    Usage.Plan = (string?)r?["planType"] ?? "";
+                    foreach (string key in new[] { "primary", "secondary" })
+                    {
+                        if (r?[key] is not JsonObject w || (double?)w["usedPercent"] is not { } used) continue;
+                        var limit = new Limit(used, (long?)w["resetsAt"] is { } at ? DateTimeOffset.FromUnixTimeSeconds(at) : null);
+                        if ((long?)w["windowDurationMins"] is > 1440) Usage.Week = limit; else Usage.FiveHour = limit;
+                    }
+                    return true;
+                default: return false;
+            }
+        });
+        return all;
+    }
+    public override Task Measure() => Ask(false);
+    protected override async Task<List<Brain>> Fetch()
+    {
+        if (await Ask(true) is { Count: > 0 } found) return found;
         string text = await Output("debug", "models");
         // 경고가 앞뒤로 섞여 나올 수 있다. 목록은 한 줄짜리 JSON이다
         var all = JsonNode.Parse(text.Split('\n').First(l => l.StartsWith("{\"models\"")))!["models"]!.AsArray();
-        return [.. all.Where(m => (string?)m!["visibility"] == "list").Select(m => ((string)m!["slug"]!, (string?)m["display_name"] ?? (string)m["slug"]!))];
+        return [.. all.Where(m => (string?)m!["visibility"] == "list").Select(m => new Brain((string)m!["slug"]!, (string?)m["display_name"] ?? (string)m["slug"]!, "", ["low", "medium", "high", "xhigh"], false))];
     }
 
     // 게임 도구만 남기고 끈다. 사용자의 Codex 설정, 플러그인, 앱도 읽지 않는다
@@ -139,7 +240,8 @@ sealed class Codex(Engine engine, Tools tools) : Ai(engine, tools)
         args.AddRange(["--json", "--skip-git-repo-check", "--ignore-user-config", "-m", Model]);
         foreach (string f in off) args.AddRange(["--disable", f]);
         void Set(string key, JsonNode value) => args.AddRange(["-c", key + "=" + value.ToJsonString(new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping })]);
-        Set("model_reasoning_effort", Effort);
+        if (HasEffort) Set("model_reasoning_effort", Depth);
+        if (Boost) Set("service_tier", "fast");
         Set("model_instructions_file", guide.Replace('\\', '/'));
         Set("sandbox_mode", "read-only");
         Set("approval_policy", "never");
@@ -164,7 +266,10 @@ sealed class Codex(Engine engine, Tools tools) : Ai(engine, tools)
                 case "item.started" or "item.completed" or "turn.started": Screen.Status("생각하는 중"); break;
                 case "error": problem = (string?)n["message"] ?? ""; break;
                 case "turn.failed": problem = (string?)n["error"]?["message"] ?? problem; break;
-                case "turn.completed": problem = ""; break;
+                case "turn.completed":
+                    problem = "";
+                    Usage.SpendTotal(Session, (long?)n["usage"]?["input_tokens"] ?? 0, (long?)n["usage"]?["output_tokens"] ?? 0);
+                    break;
             }
         }, stop);
         if (stop.IsCancellationRequested) return "";
@@ -182,15 +287,21 @@ sealed class Gemini(Engine engine, Tools tools) : Ai(engine, tools)
     public override string Name => "Gemini";
     public override string Program => "Gemini CLI";
     public override string Page => "https://geminicli.com";
-    public override bool HasEffort => false;
+    public override string Package => "@google/gemini-cli";
+    public override string[] Efforts => [];
+    public override Task Measure()
+    {
+        Usage.Why = "Gemini CLI는 한도를 알려 주지 않아요. 토큰은 여기서 쓴 만큼만 세요.";
+        return Task.CompletedTask;
+    }
     public override (string Exe, string[] First)? Find() => Npm("MIKA_CLI_GEMINI", "gemini", @"@google\gemini-cli\bundle\gemini.js");
     public override string LoginHelp => "Gemini CLI는 이제 개인 Google 로그인을 받지 않아요. aistudio.google.com 에서 만든 키를 GEMINI_API_KEY 환경 변수로 직접 넣고 터미널을 새로 열어 주세요. 여기에는 키를 입력하지 마세요.";
-    public override async Task<List<(string Id, string Name)>> Models()
+    protected override async Task<List<Brain>> Fetch()
     {
         // 모델마다 "아이디 (이름)" 한 줄이 줄 맨 앞에 온다
         var all = (await Output("--list-models")).Split('\n').Select(l => System.Text.RegularExpressions.Regex.Match(l, @"^([a-z][\w.-]*) \((.+)\)$")).Where(m => m.Success)
-            .Select(m => (m.Groups[1].Value, m.Groups[1].Value == "auto" ? "Gemini 자동" : m.Groups[2].Value)).ToList();
-        return all.Count > 0 ? all : [("auto", "Gemini 자동")];
+            .Select(m => new Brain(m.Groups[1].Value, m.Groups[1].Value == "auto" ? "Gemini 자동" : m.Groups[2].Value, m.Groups[1].Value == "auto" ? "일에 맞는 모델을 스스로 고른다" : "", [], false)).ToList();
+        return all.Count > 0 ? all : [new("auto", "Gemini 자동", "", [], false)];
     }
 
     public override async Task<string> Ask(string text, CancellationToken stop)
@@ -218,7 +329,11 @@ sealed class Gemini(Engine engine, Tools tools) : Ai(engine, tools)
                 case "message" when (string?)n["role"] == "assistant": Speak((string?)n["content"] ?? ""); break;
                 case "tool_use": Screen.EndSay(); Said += "\n"; break;
                 case "tool_result": Screen.Status("생각하는 중"); break;
-                case "result": Screen.EndSay(); problem = (string?)n["status"] == "success" ? "" : (string?)n["error"]?["message"] ?? "Gemini가 답하지 못했어요."; break;
+                case "result":
+                    Screen.EndSay();
+                    Usage.Spend((long?)n["stats"]?["input_tokens"] ?? 0, (long?)n["stats"]?["output_tokens"] ?? 0);
+                    problem = (string?)n["status"] == "success" ? "" : (string?)n["error"]?["message"] ?? "Gemini가 답하지 못했어요.";
+                    break;
             }
         }, stop);
         Screen.EndSay();

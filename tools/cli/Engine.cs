@@ -49,7 +49,8 @@ sealed class Engine
     }
 
     /// 프로젝트 형식과 블록 설명서
-    public async Task<string> Guide() => (await Run(exe, Root, 20, default, null, "--guide")).Text;
+    public async Task<string> Guide() => guide != "" ? guide : guide = (await Run(exe, Root, 20, default, null, "--guide")).Text;
+    string guide = "";
     public async Task New(string folder, string name)
     {
         var (code, text) = await Run(exe, Root, 20, default, null, "--new", folder, name);

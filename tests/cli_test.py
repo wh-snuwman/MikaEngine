@@ -57,6 +57,9 @@ SCRIPT = {
         [use("edit_file", path="scenes/보스/왕.mika", old_text='this.follow("없는것", 2)', new_text="this.angle += 1")],
         [say("고쳤어요.")]],
     "오래 걸리는 일": [["slow"]],
+    "말을 쏟아 봐": [["flood"]],
+    "이어서 할 말": [[say("이어서 했어요.")]],
+    "새 대화에서 이어": [[say("요약이에요.")]],
     "계획만 세워 봐": [[use("write_file", path=P, content="x")], [say("이렇게 할게요.")]],
 }
 # ChatGPT와 Gemini는 한 번 쓰고 한 번 말한다. ChatGPT는 도구를 자바스크립트로 부르고, 우리 도구가 아닌 것도 하나 건드려 본다
@@ -91,7 +94,13 @@ class Ai(http.server.BaseHTTPRequestHandler):
         def ev(kind, **a): self.wfile.write(f"event: {kind}\ndata: {json.dumps(dict(type=kind, **a))}\n\n".encode()); self.wfile.flush()
         ev("message_start", message={"id": f"msg_{len(asks)}", "type": "message", "role": "assistant", "model": model, "content": [], "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 10, "output_tokens": 1}})
         for i, b in enumerate(blocks):
-            if b == "slow":
+            if b == "flood":
+                ev("content_block_start", index=i, content_block={"type": "text", "text": ""})
+                for n in range(6000):
+                    ev("content_block_delta", index=i, delta={"type": "text_delta", "text": f"말{n} "})
+                    if n % 20 == 0: time.sleep(0.02)
+                b = say("")
+            elif b == "slow":
                 ev("content_block_start", index=i, content_block={"type": "text", "text": ""})
                 for n in range(200):
                     ev("content_block_delta", index=i, delta={"type": "text_delta", "text": f"{n} "}); time.sleep(0.1)
@@ -103,7 +112,7 @@ class Ai(http.server.BaseHTTPRequestHandler):
                 ev("content_block_start", index=i, content_block={"type": "tool_use", "id": f"toolu_{len(asks)}_{i}", "name": b["name"], "input": {}})
                 ev("content_block_delta", index=i, delta={"type": "input_json_delta", "partial_json": json.dumps(b["input"], ensure_ascii=False)})
             ev("content_block_stop", index=i)
-        ev("message_delta", delta={"stop_reason": "tool_use" if any(b != "slow" and b["type"] == "tool_use" for b in blocks) else "end_turn", "stop_sequence": None}, usage={"output_tokens": 20})
+        ev("message_delta", delta={"stop_reason": "tool_use" if any(not isinstance(b, str) and b["type"] == "tool_use" for b in blocks) else "end_turn", "stop_sequence": None}, usage={"output_tokens": 20})
         ev("message_stop")
     def events(self, all):
         data = "".join(all).encode()
@@ -161,7 +170,21 @@ if codex:
     env["MIKA_CLI_CODEX"], env["CODEX_HOME"] = os.path.join(temp, "codex.mjs"), os.path.join(temp, "codex")
     os.makedirs(env["CODEX_HOME"], exist_ok=True)
     open(env["MIKA_CLI_CODEX"], "w", encoding="utf-8").write(f"""import {{ spawnSync }} from 'node:child_process';
+import {{ spawn }} from 'node:child_process';
+import {{ createInterface }} from 'node:readline';
 const a = process.argv.slice(2);
+if (a[0] == 'app-server') {{
+  // 로그인하지 않았으므로 한도만 지어내고 나머지는 진짜에게 묻는다
+  const p = spawn(process.execPath, [{json.dumps(codex)}, ...a], {{ stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true }});
+  p.stdout.pipe(process.stdout);
+  createInterface({{ input: process.stdin }}).on('line', l => {{
+    const m = JSON.parse(l);
+    if (m.method != 'account/rateLimits/read') return p.stdin.write(l + '\\n');
+    const t = Math.floor(Date.now() / 1000);
+    console.log(JSON.stringify({{ id: m.id, result: {{ rateLimits: {{ planType: 'plus', primary: {{ usedPercent: 42, windowDurationMins: 300, resetsAt: t + 7500 }}, secondary: {{ usedPercent: 77, windowDurationMins: 10080, resetsAt: t + 400000 }} }} }} }}));
+  }}).on('close', () => {{ p.kill(); process.exit(0); }});
+  await new Promise(() => {{}});
+}}
 if (a[0] == 'exec') a.splice(1, 0, ...{json.dumps(more)});
 process.exit(spawnSync(process.execPath, [{json.dumps(codex)}, ...a], {{ stdio: 'inherit', windowsHide: true }}).status ?? 1);
 """)
@@ -275,9 +298,40 @@ try:
     ok("스스로 다시 고친다", "scenes/보스/왕.mika" in files() and "보스" in files()["main.mika"] and "없는것" not in files()["scenes/보스/왕.mika"])
 
     type_("오래 걸리는 일"); until("5 6 7", 30); press(27, "\x1b"); until("멈췄어요.", 15); ready()
+    # 일하는 동안에도 고치며 쓸 수 있고, Enter를 치면 다음 차례로 줄을 선다
+    type_("오래 걸리는 일"); until("5 6 7", 30, 2)
+    spin = lambda: next((l for l in screen().split("\n")[-9:] if "Esc 멈춤" in l), "")
+    looks = set()
+    for _ in range(25): looks.add(spin()); time.sleep(0.1)
+    ok("로딩 표시가 돈다", len(looks) > 8 and "" not in looks, looks)
+    type_("이서 할 말", False); [press(37) for _ in range(5)]; press(0, "어"); time.sleep(0.2)
+    ok("일하는 동안에도 고치며 쓴다", "> 이어서 할 말" in screen(), screen()[-600:])
+    press(13, "\r"); time.sleep(0.3)
+    ok("다음 말로 줄을 선다", "다음  이어서 할 말" in screen(), screen()[-600:])
+    press(27, "\x1b"); time.sleep(0.5); until("멈췄어요.", 15, 2); ready()
+    ok("멈추면 줄 선 말이 입력 줄로 돌아온다", "> 이어서 할 말" in screen().split("\n")[-3], screen()[-400:]); press(27, "\x1b"); time.sleep(0.2)
+    type_("말을 쏟아 봐"); until("말300 ", 30); late = []
+    for n in range(12):
+        t = time.time(); press(0, chr(0xAC00 + n * 28))
+        while chr(0xAC00 + n * 28) not in "".join(screen().split("\n")[-4:]) and time.time() - t < 3: time.sleep(0.005)
+        late.append(time.time() - t)
+    ok("말이 쏟아져도 입력이 밀리지 않는다", max(late) < 0.5, late); print("입력 지연 최대", round(max(late) * 1000), "ms")
+    for _ in range(12): press(8, "\b")
+    type_("이어서 할 말"); until("말5999", 40); until("이어서 했어요.", 30); ready()
+
+    type_("/boost"); until("Opus 5.6에는 부스트가 없어요", 30); ready()
+    type_("/메모 적은 늘 빨간색"); until("적어 뒀어요"); ready()
+    type_("/요약"); until("요약한 것으로", 40); ready()
+    type_("이어서 할 말"); until("이어서 했어요.", 30, 2); ready()
+    ok("요약과 메모를 전한다", "요약이에요." in asks[-1][3] and "적은 늘 빨간색" in asks[-1][3] and "추적자를 넣어 줘" not in asks[-1][3], asks[-1][3][-800:])
+    type_("/사용량"); until("쓴 만큼만 세요", 40); ready()
+    s = screen()
+    ok("AI마다 사용량을 따로 보여 준다", "Claude 사용량" in s and "토큰" in s and (not codex or "ChatGPT 사용량" in s and " 42%" in s and " 77%" in s) and (not gemini or "Gemini 사용량" in s), s[-1800:])
+    box = [l for l in s.split("\n") if l[:1] in "│╭╰" and l]
+    ok("박스가 줄에서 넘치지 않는다", box and all(l[-1] in "│╮╯" for l in box), box)
     type_("/clear"); until("새로 시작해요"); type_("/resume"); until("지난 대화를 이어"); ready()
-    asks.clear(); type_("바깥을 건드려 봐"); until("할 수 없었어요.", 60, 2); ready()
-    ok("지난 대화를 기억한다", any("추적자를 넣어 줘" in a[3] for a in asks))
+    asks.clear(); type_("바깥을 건드려 봐"); until("할 수 없었어요.", 60); ready()
+    ok("지난 대화를 기억한다", any("요약이에요." in a[3] for a in asks))
     for name, who, label in (("codex", "/ai codex", "ChatGPT"), ("gemini", "/인공지능 제미나이", "Gemini")):
         if not (codex if name == "codex" else gemini): print(name, "없음"); continue
         korean = {"codex": "코덱스", "gemini": "제미니"}[name]
@@ -290,6 +344,17 @@ try:
         ok(name + ": 설명서와 지난 대화를 준다", sent and "Mika Engine의 터미널 개발 도우미" in sent[0] and "바깥을 건드려 봐" in sent[0], len(sent))
         count = len(sent); type_("한 번 더"); until(korean + "가 다 했어요.", 60, 2); ready()
         ok(name + ": 대화를 이어 간다", "하나 만들어 줘" in sent[count] and "이어받습니다" in sent[count], sent[count][-600:])
+        if name == "codex":
+            type_("/사용량"); until("쓴 만큼만 세요", 40, 2); ready()
+            ok("codex: 한도가 입력 줄 옆에 나온다", "5시간 42% · 주간 77%" in screen(), screen()[-500:])
+            spent = json.load(open(os.path.join(env["MIKA_CLI_HOME"], "usage.json")))
+            ok("codex: 토큰을 센다", [(n["read"], n["wrote"]) for n in spent["codex"]] == [(2, 2), (2, 2)], spent["codex"])
+            type_("/생각 max"); until("생각하는 정도: 끝까지"); ready()
+            type_("/부스트"); until("부스트를 켰어요"); ready()
+            count = len(sent); type_("또 한 번"); until(korean + "가 다 했어요.", 60, 3); ready()
+            last = json.loads(sent[-1]); ok("codex: 부스트와 생각 정도를 보낸다", last.get("service_tier") == "priority" and last["reasoning"]["effort"] == "max", {k: last.get(k) for k in ("service_tier", "reasoning", "model")})
+            type_("/model gpt-6-luna"); until("모델: GPT-6-Luna"); ready()
+            type_("/모델 sonnet"); until("이제 Claude (Sonnet 5.6)", 40); ready()
     if codex:
         flat = " ".join(others["codex"])
         ok("codex: 바깥 파일은 쓰지 못한다", "apply_patch" in flat and not any("hacked.txt" in fs for _, _, fs in os.walk(temp)))

@@ -17,11 +17,18 @@ sealed class Prompt(IReadOnlyList<Order> orders)
     public Func<string> Side = () => "";      // 입력 줄 오른쪽 위의 글
     public Action Turn = () => { };           // Shift+Tab
     public string Example = "";
+    public readonly List<string> Later = [];  // 일하는 동안 Enter를 친 말. 일이 끝나면 차례로 보낸다
+    public volatile bool Stale;               // 곁글이 바뀌어 다시 그려야 한다
+    readonly StringBuilder text = new();
+    int at, back;       // 커서, 보고 있는 지난 입력
+    string draft = "", done = "";
     int pick;           // 고른 명령
     bool leaving;
+    public bool Empty => text.Length == 0;
+    public enum Got { More, Line, Quit }
 
     /// 입력을 받는다. 끝내려고 하면 null
-    public string? Read(string start = "")
+    public string? Read()
     {
         if (!Screen.Keys)
         {
@@ -29,79 +36,111 @@ sealed class Prompt(IReadOnlyList<Order> orders)
             if (line != null) Screen.Line("> " + line);
             return line;
         }
-        var text = new StringBuilder(start);
-        int at = text.Length, back = history.Count;
-        string draft = "";
-        pick = 0;
-        Draw(text.ToString(), at);
+        if (Later.Count > 0)
+        {
+            string next = Later[0];
+            Later.RemoveAt(0);
+            Finish(next);
+            return next;
+        }
+        Draw();
         while (true)
         {
-            var k = Console.ReadKey(true);
-            bool ctrl = (k.Modifiers & ConsoleModifiers.Control) != 0, alt = (k.Modifiers & ConsoleModifiers.Alt) != 0;
-            bool wasLeaving = leaving, moved = false;
-            var hit = Hints(text.ToString());
-            leaving = false;
-            if (ctrl && k.Key == ConsoleKey.C || k.Key == ConsoleKey.Escape)
+            while (!Console.KeyAvailable)
             {
-                if (text.Length == 0 && ctrl)
-                {
-                    if (wasLeaving) { Finish(""); return null; }
-                    leaving = true;
-                }
-                text.Clear();
-                at = 0;
+                if (Stale) Draw();
+                Thread.Sleep(15);
             }
-            else if (ctrl && k.Key == ConsoleKey.D && text.Length == 0) { Finish(""); return null; }
-            else if (k.Key == ConsoleKey.Enter || k.KeyChar is '\r' or '\n')
+            switch (Press(Console.ReadKey(true)))
             {
-                // 붙여 넣은 글은 줄바꿈 뒤에 글자가 바로 이어진다
-                if (ctrl || alt || (k.Modifiers & ConsoleModifiers.Shift) != 0 || k.KeyChar == '\n' || Console.KeyAvailable) text.Insert(at++, '\n');
-                else if (at > 0 && text[at - 1] == '\\') text[at - 1] = '\n';
-                else
-                {
-                    // 명령을 다 쓰지 않았으면 고른 것으로 한다
-                    if (hit.Count > 0 && !hit[pick].Is(text.ToString()))
-                    {
-                        string name = text.ToString().Any(c => c > 0x7f) ? hit[pick].Hangul : hit[pick].Name;
-                        text.Clear().Append(name);
-                    }
-                    string all = text.ToString().Trim();
-                    Finish(text.ToString());
-                    if (all != "" && (history.Count == 0 || history[^1] != all)) history.Add(all);
-                    return all;
-                }
+                case Got.Quit: Finish(""); return null;
+                case Got.Line: Finish(done); return done;
             }
-            else if (k.Key == ConsoleKey.Tab && (k.Modifiers & ConsoleModifiers.Shift) != 0) Turn();
-            else if (k.Key == ConsoleKey.Tab)
-            {
-                if (hit.Count > 0) { text.Clear().Append(hit[pick].Name).Append(' '); at = text.Length; }
-            }
-            else if (hit.Count > 0 && k.Key is (ConsoleKey.UpArrow or ConsoleKey.DownArrow))
-            {
-                pick = (pick + (k.Key == ConsoleKey.UpArrow ? hit.Count - 1 : 1)) % hit.Count;
-                moved = true;
-            }
-            else if (k.Key == ConsoleKey.Backspace) { if (at > 0) { int n = Pair(text, at - 1) ? 2 : 1; at -= n; text.Remove(at, n); } }
-            else if (k.Key == ConsoleKey.Delete) { if (at < text.Length) text.Remove(at, Pair(text, at + 1) ? 2 : 1); }
-            else if (k.Key == ConsoleKey.LeftArrow) at = Math.Max(0, at - (Pair(text, at - 1) ? 2 : 1));
-            else if (k.Key == ConsoleKey.RightArrow) at = Math.Min(text.Length, at + (Pair(text, at + 1) ? 2 : 1));
-            else if (k.Key == ConsoleKey.Home || ctrl && k.Key == ConsoleKey.A) at = 0;
-            else if (k.Key == ConsoleKey.End || ctrl && k.Key == ConsoleKey.E) at = text.Length;
-            else if (ctrl && k.Key == ConsoleKey.U) { text.Remove(0, at); at = 0; }
-            else if (k.Key is ConsoleKey.UpArrow or ConsoleKey.DownArrow)
-            {
-                int to = back + (k.Key == ConsoleKey.UpArrow ? -1 : 1);
-                if (to < 0 || to > history.Count) continue;
-                if (back == history.Count) draft = text.ToString();
-                back = to;
-                text.Clear().Append(to == history.Count ? draft : history[to]);
-                at = text.Length;
-            }
-            else if (!char.IsControl(k.KeyChar) && (!ctrl || alt)) text.Insert(at++, k.KeyChar);
-            else continue;
-            if (!moved) pick = 0;
-            if (!Console.KeyAvailable) Draw(text.ToString(), at);
+            if (!Console.KeyAvailable) Draw();
         }
+    }
+    /// 일하는 동안 친 키. 쓰던 글은 일이 끝나도 그대로 남는다
+    public void Typed(ConsoleKeyInfo k)
+    {
+        if (k.Key == ConsoleKey.UpArrow && Empty && Later.Count > 0) { Put(Later[^1]); Later.RemoveAt(Later.Count - 1); }
+        else if (Press(k) == Got.Line && done != "") Later.Add(done);
+    }
+    /// 보내지 못한 말을 입력 줄로 되돌린다
+    public void Return()
+    {
+        if (Later.Count == 0) return;
+        Put(string.Join("\n", Later) + (Empty ? "" : "\n" + text));
+        Later.Clear();
+    }
+    void Put(string s) { text.Clear().Append(s); (at, back) = (text.Length, history.Count); }
+
+    Got Press(ConsoleKeyInfo k)
+    {
+        bool ctrl = (k.Modifiers & ConsoleModifiers.Control) != 0, alt = (k.Modifiers & ConsoleModifiers.Alt) != 0;
+        bool wasLeaving = leaving, moved = false;
+        var hit = Hints(text.ToString());
+        leaving = false;
+        if (ctrl && k.Key == ConsoleKey.C || k.Key == ConsoleKey.Escape)
+        {
+            if (text.Length == 0 && ctrl)
+            {
+                if (wasLeaving) return Got.Quit;
+                leaving = true;
+            }
+            text.Clear();
+            at = 0;
+        }
+        else if (ctrl && k.Key == ConsoleKey.D && text.Length == 0) return Got.Quit;
+        else if (k.Key == ConsoleKey.Enter || k.KeyChar is '\r' or '\n')
+        {
+            // 붙여 넣은 글은 줄바꿈 뒤에 글자가 바로 이어진다
+            if (ctrl || alt || (k.Modifiers & ConsoleModifiers.Shift) != 0 || k.KeyChar == '\n' || Console.KeyAvailable) text.Insert(at++, '\n');
+            else if (at > 0 && text[at - 1] == '\\') text[at - 1] = '\n';
+            else
+            {
+                // 명령을 다 쓰지 않았으면 고른 것으로 한다
+                if (hit.Count > 0 && !hit[pick].Is(text.ToString()))
+                {
+                    string name = text.ToString().Any(c => c > 0x7f) ? hit[pick].Hangul : hit[pick].Name;
+                    text.Clear().Append(name);
+                }
+                done = text.ToString().Trim();
+                if (done != "" && (history.Count == 0 || history[^1] != done)) history.Add(done);
+                Put("");
+                pick = 0;
+                return Got.Line;
+            }
+        }
+        else if (k.Key == ConsoleKey.Tab && (k.Modifiers & ConsoleModifiers.Shift) != 0) Turn();
+        else if (k.Key == ConsoleKey.Tab)
+        {
+            if (hit.Count > 0) { text.Clear().Append(hit[pick].Name).Append(' '); at = text.Length; }
+        }
+        else if (hit.Count > 0 && k.Key is (ConsoleKey.UpArrow or ConsoleKey.DownArrow))
+        {
+            pick = (pick + (k.Key == ConsoleKey.UpArrow ? hit.Count - 1 : 1)) % hit.Count;
+            moved = true;
+        }
+        else if (k.Key == ConsoleKey.Backspace) { if (at > 0) { int n = Pair(text, at - 1) ? 2 : 1; at -= n; text.Remove(at, n); } }
+        else if (k.Key == ConsoleKey.Delete) { if (at < text.Length) text.Remove(at, Pair(text, at + 1) ? 2 : 1); }
+        else if (k.Key == ConsoleKey.LeftArrow) at = Math.Max(0, at - (Pair(text, at - 1) ? 2 : 1));
+        else if (k.Key == ConsoleKey.RightArrow) at = Math.Min(text.Length, at + (Pair(text, at + 1) ? 2 : 1));
+        else if (k.Key == ConsoleKey.Home || ctrl && k.Key == ConsoleKey.A) at = 0;
+        else if (k.Key == ConsoleKey.End || ctrl && k.Key == ConsoleKey.E) at = text.Length;
+        else if (ctrl && k.Key == ConsoleKey.U) { text.Remove(0, at); at = 0; }
+        else if (k.Key is ConsoleKey.UpArrow or ConsoleKey.DownArrow)
+        {
+            int to = back + (k.Key == ConsoleKey.UpArrow ? -1 : 1);
+            if (to < 0 || to > history.Count) return Got.More;
+            if (back == history.Count) draft = text.ToString();
+            back = to;
+            text.Clear().Append(to == history.Count ? draft : history[to]);
+            at = text.Length;
+        }
+        else if (!char.IsControl(k.KeyChar) && (!ctrl || alt)) text.Insert(at++, k.KeyChar);
+        else return Got.More;
+        if (!moved) pick = 0;
+        return Got.More;
     }
     static bool Pair(StringBuilder s, int low) => low > 0 && low < s.Length && char.IsLowSurrogate(s[low]) && char.IsHighSurrogate(s[low - 1]);
     List<Order> Hints(string text) => text.StartsWith('/') && !text.Contains(' ') && !text.Contains('\n') ? [.. orders.Where(c => c.Starts(text)).OrderBy(c => c.Is(text) ? 0 : 1)] : [];
@@ -125,8 +164,10 @@ sealed class Prompt(IReadOnlyList<Order> orders)
         return (rows, ar, ac);
         void Next() { rows.Add(s.ToString()); s.Clear().Append("  "); c = 2; }
     }
-    void Draw(string text, int at)
+    public void Draw()
     {
+        Stale = false;
+        string text = this.text.ToString();
         var (rows, r, c) = Lay(text, at);
         if (text == "") rows[0] += Screen.Dim(Example);
         var hit = Hints(text);

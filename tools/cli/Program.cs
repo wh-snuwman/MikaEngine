@@ -7,7 +7,7 @@ namespace MikaEngine.Cli;
 /// 터미널에서 AI와 대화하며 게임을 만든다.
 ///   mikaengine [게임 이름이나 폴더] [-c]    대화. -c는 지난 대화 이어 가기
 ///   mikaengine [게임] -p "부탁"             한 번만 시키고 끝낸다
-///   --ai claude|codex|gemini   --model 이름   --effort low|medium|high|xhigh
+///   --ai claude|codex|gemini   --model 이름   --effort low|medium|high|xhigh|max   --boost
 static class Program
 {
     static readonly Order[] orders =
@@ -22,12 +22,18 @@ static class Program
         new("/redo", "/다시하기", "되돌린 것을 다시 하기"),
         new("/diff", "/바뀐것", "마지막 부탁으로 바뀐 줄 보기"),
         new("/ai", "/인공지능", "AI 바꾸기: Claude, ChatGPT(Codex), Gemini", "/에이아이"),
-        new("/model", "/모델", "AI 모델 바꾸기"),
+        new("/model", "/모델", "AI 모델 바꾸기. 다른 AI의 모델 이름을 써도 된다"),
         new("/effort", "/생각", "생각하는 정도 바꾸기"),
+        new("/boost", "/부스트", "더 빨리 답하기 켜고 끄기. 사용량을 더 쓴다", "/fast", "/빠르게"),
+        new("/usage", "/사용량", "AI마다 5시간·주간 한도와 쓴 토큰 보기", "/한도"),
         new("/plan", "/계획", "계획 모드 켜고 끄기. 파일을 고치지 않고 답만 듣기"),
         new("/login", "/로그인", "지금 AI에 로그인"),
         new("/idea", "/아이디어", "다음에 넣으면 좋을 것을 AI에게 묻기"),
         new("/explain", "/설명", "게임이 어떻게 돌아가는지 듣기. 뒤에 파일 이름을 써도 된다"),
+        new("/review", "/점검", "게임 코드에서 고칠 곳을 AI에게 찾게 하기"),
+        new("/memo", "/메모", "이 게임에서 AI가 늘 지킬 것 적기. /memo 지우기"),
+        new("/compact", "/요약", "길어진 대화를 요약해서 가볍게 이어 가기"),
+        new("/copy", "/복사", "AI의 마지막 답을 클립보드에 복사"),
         new("/clear", "/새대화", "대화를 새로 시작", "/지우기"),
         new("/resume", "/이어하기", "이 게임의 지난 대화 이어 가기"),
         new("/status", "/상태", "게임과 AI를 한눈에 보기"),
@@ -41,7 +47,7 @@ static class Program
         new("/help", "/도움말", "명령 보기", "/도움", "/명령"),
         new("/exit", "/끝", "끝내기", "/quit", "/종료", "/나가기"),
     ];
-    static readonly (string Id, string Name)[] efforts = [("low", "가볍게"), ("medium", "보통"), ("high", "깊게"), ("xhigh", "아주 깊게")];
+    static readonly (string Id, string Name)[] efforts = [("low", "가볍게"), ("medium", "보통"), ("high", "깊게"), ("xhigh", "아주 깊게"), ("max", "끝까지")];
     static readonly string[] examples = ["플레이어가 두 번 뛸 수 있게 해 줘", "별을 다 모으면 다음 장면으로 가게 해 줘", "적이 플레이어를 따라오게 해 줘", "점수판을 크게 해 줘"];
 
     static Engine engine = null!;
@@ -49,6 +55,7 @@ static class Program
     static Tools tools = null!;
     static Ai[] all = [];
     static Ai ai = null!;
+    static Prompt prompt = null!;
     static List<(bool Me, string Text)> talk = [];     // 이번 대화. AI를 바꾸면 새 AI에게 전한다
     static bool handover;
     static SortedDictionary<string, string>? seen;      // AI가 마지막으로 본 파일들
@@ -74,12 +81,13 @@ static class Program
         string game = "", ask = "", model = "", effort = "", who = "";
         string art = "", style = "ascii";
         int size = 40;
-        bool resume = false, once = false;
+        bool resume = false, once = false, boost = false;
         for (int i = 0; i < args.Length; i++)
         {
             string Next() => ++i < args.Length ? args[i] : throw new InvalidOperationException(args[i - 1] + " 뒤에 값이 필요해요");
             if (args[i] is "-p" or "--print") (once, ask) = (true, Next());
             else if (args[i] is "-c" or "--continue") resume = true;
+            else if (args[i] is "--boost" or "--fast") boost = true;
             else if (args[i] == "--ai") who = Next();
             else if (args[i] == "--model") model = Next();
             else if (args[i] == "--effort") effort = Next();
@@ -101,60 +109,76 @@ static class Program
         all = [new Claude(engine, tools), new Codex(engine, tools), new Gemini(engine, tools)];
         var saved = Load("settings.json");
         ai = Find(who != "" ? who : (string?)saved["ai"] ?? "") ?? (who != "" ? throw new InvalidOperationException("모르는 AI예요: " + who + "  (claude, codex, gemini)") : all[0]);
-        string deep = Named(efforts, effort != "" ? effort : (string?)saved["effort"] ?? "") ?? (effort != "" ? throw new InvalidOperationException("low, medium, high, xhigh 중 하나를 써 주세요") : "medium");
+        string deep = Named(efforts, effort != "" ? effort : (string?)saved["effort"] ?? "") ?? (effort != "" ? throw new InvalidOperationException("low, medium, high, xhigh, max 중 하나를 써 주세요") : "medium");
         foreach (var a in all)
         {
-            a.Effort = deep;
+            // 생각 정도와 부스트는 AI마다 따로 기억한다
+            a.Effort = effort == "" && Named(efforts, (string?)saved["effort-" + a.Id] ?? "") is { } own ? own : deep;
+            a.Fast = boost || (string?)saved["boost-" + a.Id] == "on";
             a.Model = (string?)saved[ModelKey(a)] ?? "";
             a.ModelName = (string?)saved[ModelKey(a) + " 이름"] ?? a.Model;
         }
         if (model != "")
         {
             var models = await ai.Models();
-            Use(ai, models.FirstOrDefault(m => m.Id == Named(models, model)) is { Id: not null } hit ? hit : throw new InvalidOperationException("모르는 모델이에요: " + model + "  (" + string.Join(", ", models.Select(m => m.Id)) + ")"));
+            Use(ai, Named(models, model) ?? throw new InvalidOperationException("모르는 모델이에요: " + model + "  (" + string.Join(", ", models.Select(m => m.Id)) + ")"));
         }
+        prompt = new Prompt(orders) { Side = Side, Turn = Plan, Example = "예: " + examples[Random.Shared.Next(examples.Length)] };
         if (resume) Resume();
         if (once) return await Turn(ask) ? 0 : 1;
 
-        if (ai.Find() != null) await Ready(ai);
+        if (ai.Find() != null && ai.Model == "") await Busy($"{ai.Program}에 연결하는 중", async _ => { await Ready(ai); return 0; });
         Head();
-        if (ai.Find() == null) Screen.Line(Screen.Red($"{ai.Program}가 없어요. {ai.Page} 에서 설치하거나 /ai 로 다른 AI를 고르세요."));
-        var prompt = new Prompt(orders)
-        {
-            Side = () => Screen.Dim(ai.HasEffort ? $"{"○◔◑◕"[Math.Max(Array.FindIndex(efforts, e => e.Id == ai.Effort), 0)]} {Label(efforts, ai.Effort)} · /effort" : $"{ai.Name} · /ai"),
-            Turn = Plan, Example = "예: " + examples[Random.Shared.Next(examples.Length)],
-        };
+        if (ai.Find() == null) Screen.Line(Screen.Red($"{ai.Program}가 없어요. /ai 를 입력하면 설치하거나 다른 AI를 고를 수 있어요."));
+        else Look(ai);
         while (true)
         {
             Screen.Foot = Foot();
-            string start = Screen.Ahead;
-            Screen.Ahead = "";
-            string? line = prompt.Read(start);
+            string? line = prompt.Read();
             if (line == null) break;
             if (line.Trim() == "") continue;
             try
             {
-                if (!line.StartsWith('/')) await Turn(line);
+                if (!line.StartsWith('/')) { if (!await Turn(line)) prompt.Return(); }
                 else if (!await Command(line)) break;
             }
             catch (Exception e) when (e is InvalidOperationException or ToolError or IOException or JsonException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
             {
                 Screen.Status("");
                 Screen.Under(Screen.Red(e.Message));
+                prompt.Return();
             }
         }
         return 0;
     }
     static string ModelKey(Ai a) => a.Id == "claude" ? "model" : "model-" + a.Id;
     static Ai? Find(string text) => text == "" ? null : all.FirstOrDefault(a => new[] { a.Id, a.Name, a.Program, a.Id switch { "claude" => "클로드", "codex" => "챗지피티 gpt 코덱스", _ => "제미나이 제미니" } }.Any(n => n.Split(' ').Append(n).Contains(text, StringComparer.OrdinalIgnoreCase)));
-    static void Use(Ai a, (string Id, string Name) model) => (a.Model, a.ModelName) = model;
+    static void Use(Ai a, Brain b) => (a.Model, a.ModelName) = (b.Id, b.Name);
+    /// 모델 목록과 한도를 뒤에서 받아 온다. 그동안에도 입력할 수 있다
+    static void Look(Ai a) => _ = Task.Run(async () =>
+    {
+        try { await a.Models(); } catch (Exception e) when (e is InvalidOperationException or IOException or System.ComponentModel.Win32Exception) { }
+        await Measure(a);
+    });
+    static async Task Measure(Ai a)
+    {
+        try { if (a.Find() != null) await a.Measure(); }
+        catch (Exception e) when (e is InvalidOperationException or IOException or JsonException or System.ComponentModel.Win32Exception) { }
+        prompt.Stale = true;
+    }
+    /// 입력 줄 오른쪽 위: 모델, 생각하는 정도, 부스트, 한도
+    static string Side() => Screen.Dim(string.Join(" · ", new[]
+    {
+        ai.ModelName == "" ? ai.Name : ai.ModelName, ai.HasEffort ? "○◔◑◕●"[Math.Max(Array.FindIndex(efforts, e => e.Id == ai.Depth), 0)] + " " + Label(efforts, ai.Depth) : "",
+        ai.Boost ? "부스트" : "", ai.Usage.Short,
+    }.Where(t => t != "")));
     /// 아직 모델을 고르지 않았으면 그 AI의 첫 모델로 한다
     static async Task Ready(Ai a)
     {
         if (a.Model != "" && a.ModelName != a.Model) return;
+        if (a.Model == "" && a is Claude) { Use(a, Claude.First); return; }
         var models = await a.Models();
-        int at = models.FindIndex(m => m.Id == a.Model);
-        Use(a, models[Math.Max(at, 0)]);
+        Use(a, models.Find(m => m.Id == a.Model) ?? models[0]);
     }
     static string Foot() => (tools.ReadOnly ? Screen.Paint("38;2;90;200;220", "  ⏸ 계획 모드") : Screen.Accent("  ▶▶ 바로 고치기")) + Screen.Dim(" (shift+tab 으로 바꾸기) · / 명령");
     static void Plan()
@@ -165,7 +189,7 @@ static class Program
     static void Usage()
     {
         Screen.Line("mikaengine [게임 이름이나 폴더]   대화하며 게임 만들기\nmikaengine [게임] -c             지난 대화 이어 가기\nmikaengine [게임] -p \"부탁\"      한 번만 시키기\nmikaengine --art 그림             이미지를 글자 그림으로 바꾸기");
-        Screen.Line("  --ai claude|codex|gemini\n  --model 이름   (예: sonnet, sol, flash)\n  --effort low|medium|high|xhigh\n  --size 칸수   --style ascii|braille|block   (--art와 함께)");
+        Screen.Line("  --ai claude|codex|gemini\n  --model 이름   (예: sonnet, sol, flash)\n  --effort low|medium|high|xhigh|max   --boost\n  --size 칸수   --style ascii|braille|block   (--art와 함께)");
     }
     static string Where => work.Folder.StartsWith(engine.Root) ? Path.GetRelativePath(engine.Root, work.Folder) : work.Folder;
     static readonly string[] full =
@@ -218,12 +242,18 @@ static class Program
         int most = Math.Max(scenes.Count == 0 ? 1 : scenes.Max(s => s.Count), 1), rows = Math.Clamp(scenes.Count, 4, 10), meter = Math.Clamp(half - 22, 4, 16);
         var list = scenes.Take(rows).Select(s => Screen.Pad(s.Name, half - 4 - meter - 5) + Screen.Meter((double)s.Count / most, meter) + $" {s.Count,3}").ToList();
         if (scenes.Count > rows) list[^1] = Screen.Dim($"... 모두 {scenes.Count}개");
-        int step = Array.FindIndex(efforts, e => e.Id == ai.Effort) + 1;
+        int step = Array.FindIndex(efforts, e => e.Id == ai.Depth) + 1;
         string[] mind = [Screen.Pad("AI", 8) + $"{ai.Name} ({ai.Program})", Screen.Pad("모델", 8) + ai.ModelName,
-            Screen.Pad("생각", 8) + (ai.HasEffort ? Screen.Meter(step / 4.0, 8) + " " + Label(efforts, ai.Effort) : "AI가 알아서"), Screen.Pad("대화", 8) + (ai.Session == "" ? "아직 없음" : "이어 가는 중")];
+            Screen.Pad("생각", 8) + (ai.HasEffort ? Screen.Meter(step / 5.0, 8) + " " + Label(efforts, ai.Depth) : "AI가 알아서") + (ai.Boost ? " · 부스트" : ""), Screen.Pad("대화", 8) + (ai.Session == "" ? "아직 없음" : "이어 가는 중")];
         var all = Screen.Panel("게임", [Screen.Bold(work.Name) + "  " + Screen.Dim(Where), Screen.Dim($"장면 {scenes.Count}   오브젝트 {scenes.Sum(s => s.Count)}   코드 {files.Where(f => f.Key != "main.mika").Sum(f => f.Value.Count(c => c == '\n')):n0}줄")], wide);
         all.AddRange(Screen.Beside(Screen.Panel("장면", list, half, 0, wide, rows), Screen.Panel("AI", mind, wide - half, half, wide, rows)));
         foreach (string l in all) Screen.Line(l);
+        Usages([ai]);
+    }
+    static void Usages(IEnumerable<Ai> some)
+    {
+        int wide = Screen.Wide;
+        foreach (var a in some) foreach (string l in Screen.Panel(a.Name + " 사용량", a.Usage.Rows(wide - 4), wide, 0, 0, 0, a.Usage.Plan)) Screen.Line(l);
     }
     static List<string> icons = [];
     /// 아이콘을 글자로 바꾸고 주요 색도 거기서 가져온다. src\assets\cli.png 를 바꾸면 둘 다 따라 바뀐다
@@ -242,6 +272,8 @@ static class Program
     static string Label((string Id, string Name)[] all, string id) => all.First(m => m.Id == id).Name;
     static string? Named(IReadOnlyList<(string Id, string Name)> all, string text) => text == "" ? null
         : all.FirstOrDefault(m => m.Id == text || m.Name.Equals(text, StringComparison.OrdinalIgnoreCase)).Id ?? all.FirstOrDefault(m => m.Id.Split('-').Contains(text.ToLowerInvariant()) || text.Length > 2 && m.Id.Contains(text, StringComparison.OrdinalIgnoreCase)).Id;
+
+    static Brain? Named(List<Brain> all, string text) => Named([.. all.Select(b => (b.Id, b.Name))], text) is { } id ? all.Find(b => b.Id == id) : null;
 
     // ---- 게임 고르기 ----
     static string Projects => Path.Combine(engine.Root, "projects");
@@ -316,17 +348,20 @@ static class Program
         using var stop = new CancellationTokenSource();
         tools.Stop = stop.Token;
         Screen.Status(what);
-        var task = job(stop.Token);
+        if (Screen.Keys && prompt != null) { Screen.Later = prompt.Later; prompt.Draw(); }
+        var task = Task.Run(() => job(stop.Token));
         while (!task.IsCompleted)
         {
+            bool typed = false;
             while (Screen.Keys && Console.KeyAvailable)
             {
                 var k = Console.ReadKey(true);
-                if (k.Key == ConsoleKey.Escape || k.Key == ConsoleKey.C && k.Modifiers == ConsoleModifiers.Control) { stop.Cancel(); Screen.Status("멈추는 중"); }
-                else if (k.Key == ConsoleKey.Backspace) { if (Screen.Ahead != "") Screen.Ahead = Screen.Ahead[..^1]; }
-                else if (!char.IsControl(k.KeyChar)) Screen.Ahead += k.KeyChar;
+                if (k.Key == ConsoleKey.Escape || k.Key == ConsoleKey.C && k.Modifiers == ConsoleModifiers.Control && (prompt == null || prompt.Empty)) { stop.Cancel(); Screen.Status("멈추는 중"); }
+                else prompt?.Typed(k);
+                typed = true;
             }
-            await Task.WhenAny(task, Task.Delay(40));
+            if (Screen.Keys && prompt != null && (typed || prompt.Stale)) prompt.Draw();
+            await Task.WhenAny(task, Task.Delay(15));
         }
         Screen.Status("");
         return await task;
@@ -337,7 +372,8 @@ static class Program
         var before = work.Files();
         await Ready(ai);
         string about = "";
-        if (seen == null) about = $"게임: {work.Name}\n파일:\n{work.List()}\n";
+        if (seen == null && (string?)Load("memos.json")[work.Folder] is { Length: > 0 } memo) about = $"사용자가 이 게임에서 늘 지켜 달라고 한 것:\n{memo}\n\n";
+        if (seen == null) about += $"게임: {work.Name}\n파일:\n{work.List()}\n";
         else if (Workspace.Diff(seen, before) is { Count: > 0 } moved)
             about = "지난번 뒤로 사용자가 직접 바꾼 파일 (필요하면 다시 읽으세요):\n" + string.Join("\n", moved.Select(m => $"{m.Kind} {m.Path}")) + "\n\n";
         var bad = engine.PlayProblems();
@@ -372,7 +408,7 @@ static class Program
         }
         catch (OperationCanceledException) { stopped = true; }
         // 멈춘 때에도 새 파일과 장면 목록은 맞춰 둔다
-        if (work.Dirty) await engine.Check(work, default);
+        if (work.Dirty) await Busy("정리하는 중", _ => engine.Check(work, default));
         var after = work.Files();
         work.Remember(before, after);
         seen = after;
@@ -388,6 +424,7 @@ static class Program
         if (problem != "") Screen.Under(Screen.Red(problem));
         string foot = (changed.Count > 0 ? $"파일 {changed.Count}개 바뀜   /play 해 보기   /undo 되돌리기   " : "") + (Screen.Keys ? $"{Screen.Elapsed:n0}초" : "");
         if (foot != "") Screen.Head(Screen.Dim((Screen.Keys ? "✻ " : "") + foot.TrimEnd()));
+        _ = Measure(ai);
         return ok;
     }
 
@@ -474,11 +511,33 @@ static class Program
             case "/ai": await ChangeAi(rest); break;
             case "/model": await ChangeModel(rest); break;
             case "/effort":
-                if (!ai.HasEffort) { Screen.Under($"{ai.Name}는 생각하는 정도를 스스로 정해요."); break; }
-                if (Choice("얼마나 깊게 생각할까요?", efforts, ai.Effort, rest) is not { } deep) break;
-                foreach (var a in all) { a.Effort = deep.Id; a.Restart(); }
-                Save("settings.json", "effort", deep.Id);
+                if (!ai.HasEffort) { Screen.Under($"{(ai.ModelName == "" ? ai.Name : ai.ModelName)}는 생각하는 정도를 스스로 정해요."); break; }
+                if (Choice("얼마나 깊게 생각할까요?", [.. efforts.Where(e => ai.Efforts.Contains(e.Id))], ai.Depth, rest) is not { } deep) break;
+                ai.Effort = deep.Id;
+                ai.Restart();
+                Save("settings.json", "effort-" + ai.Id, deep.Id);
                 Screen.Under("생각하는 정도: " + deep.Name);
+                break;
+            case "/boost": await Boost(rest); break;
+            case "/usage":
+                var there = all.Where(a => a.Find() != null).ToList();
+                await Busy("사용량을 묻는 중", async _ => { await Task.WhenAll(there.Select(Measure)); return 0; });
+                Usages(there);
+                Screen.Under(Screen.Dim("토큰은 Mika Engine CLI에서 쓴 만큼만 세요. %는 그 AI의 계정 전체에서 쓴 정도예요."));
+                break;
+            case "/review": await Turn("게임 코드를 살펴보고 버그, 빠진 처리, 느려질 곳을 중요한 것부터 다섯 가지 안에서 짧게 알려 줘. 파일은 고치지 마." + (rest == "" ? "" : " 특히 이것을: " + rest)); break;
+            case "/memo":
+                string old = (string?)Load("memos.json")[work.Folder] ?? "";
+                if (rest == "") { Screen.Under(old == "" ? "적어 둔 것이 없어요. 예: /메모 적은 항상 빨간색으로" : old); break; }
+                Save("memos.json", work.Folder, rest is "지우기" or "clear" ? "" : (old + "\n" + rest).Trim());
+                Screen.Under(rest is "지우기" or "clear" ? "메모를 지웠어요." : "적어 뒀어요. 다음 말부터 AI가 지켜요.");
+                seen = null;
+                break;
+            case "/compact": await Compact(); break;
+            case "/copy":
+                if (talk.LastOrDefault(t => !t.Me).Text is not { } said) { Screen.Under("아직 복사할 답이 없어요."); break; }
+                Copy(said);
+                Screen.Under("마지막 답을 복사했어요.");
                 break;
             case "/plan":
                 Plan();
@@ -494,7 +553,7 @@ static class Program
         if (result is not { } r) { Screen.Under(none); return; }
         foreach (var (_, path) in r.Done) if (path != "main.mika") Screen.Under($"{what}  {Screen.Dim(path)}");
         foreach (string path in r.Kept) Screen.Under($"그대로 둠  {path}  {Screen.Dim("(그 뒤에 직접 고친 파일)")}");
-        await engine.Check(work, default);
+        await Busy("검사하는 중", stop => engine.Check(work, stop));
     }
     static void Show(string name)
     {
@@ -520,15 +579,85 @@ static class Program
         if (to != "" || !Screen.Keys) Screen.Under("쓸 수 있는 값: " + string.Join(", ", list.Select(m => m.Name)));
         return null;
     }
+    static async Task Boost(string to)
+    {
+        var models = await Busy("모델을 확인하는 중", _ => ai.Models());
+        bool on = to is "on" or "켜기" || to is not ("off" or "끄기") && !ai.Fast;
+        if (on && ai.Now?.Fast != true)
+        {
+            var can = models.Where(m => m.Fast).Select(m => m.Name).ToList();
+            Screen.Under(can.Count == 0 ? $"{ai.Name}에는 부스트가 없어요." : $"{ai.ModelName}에는 부스트가 없어요. /모델 에서 부스트가 되는 모델을 고르세요: " + string.Join(", ", can));
+            return;
+        }
+        ai.Fast = on;
+        ai.Restart();
+        // Codex는 이어 가는 대화의 속도를 바꾸지 못한다. 새 대화로 옮기고 나눈 말을 전한다
+        if (ai is Codex && ai.Session != "") (ai.Session, seen, handover) = ("", null, talk.Count > 0);
+        Save("settings.json", "boost-" + ai.Id, on ? "on" : "off");
+        Screen.Under(on ? "부스트를 켰어요. 답이 빨라지는 대신 사용량이나 추가 요금이 더 들 수 있어요." : "부스트를 껐어요.");
+    }
+    /// 대화를 AI가 요약하게 하고, 새 대화에 그 요약을 붙여 이어 간다
+    static async Task Compact()
+    {
+        if (ai.Session == "") { Screen.Under("아직 요약할 대화가 없어요."); return; }
+        bool was = tools.ReadOnly;
+        tools.ReadOnly = true;
+        string problem;
+        bool stopped = false;
+        try
+        {
+            problem = await Busy("대화를 요약하는 중", async stop =>
+            {
+                string p = await ai.Ask("지금까지의 대화를 새 대화에서 이어 갈 수 있게 요약해 줘. 사용자가 원한 것, 결정한 것, 바꾼 파일, 남은 일을 빠짐없이 짧게. 도구는 쓰지 마.", stop);
+                stopped = stop.IsCancellationRequested;
+                return p;
+            });
+        }
+        finally { tools.ReadOnly = was; }
+        string note = ai.Said.Trim();
+        if (stopped || problem != "" || note == "") { Screen.Under(problem != "" ? Screen.Red(problem) : "요약하지 않았어요."); return; }
+        Fresh();
+        talk.Add((false, note));
+        handover = true;
+        Screen.Under("요약한 것으로 가볍게 이어 가요.");
+    }
+    static void Copy(string text)
+    {
+        using var p = Process.Start(new ProcessStartInfo("clip.exe") { UseShellExecute = false, RedirectStandardInput = true })!;
+        p.StandardInput.BaseStream.Write([0xff, 0xfe, .. System.Text.Encoding.Unicode.GetBytes(text.ReplaceLineEndings("\r\n"))]);
+        p.StandardInput.Close();
+        p.WaitForExit(3000);
+    }
     static async Task ChangeModel(string to)
     {
-        List<(string Id, string Name)> models = [];
-        await Busy("모델 목록을 받는 중", async _ => { models = await ai.Models(); return 0; });
-        if (Choice($"{ai.Name} 모델을 고르세요", models, ai.Model, to) is not { } model) return;
-        Use(ai, model);
+        ai.Need();
+        var from = ai;
+        var models = await Busy("모델 목록을 받는 중", _ => from.Models(to == ""));
+        var pick = Named(models, to);
+        // 다른 AI의 모델 이름이면 그 AI로 바꾼다
+        if (pick == null && to != "")
+            foreach (var a in all.Where(a => a != ai && a.Find() != null))
+            {
+                var others = await Busy($"{a.Name}의 모델을 찾는 중", _ => a.Models());
+                if (Named(others, to) is { } there) { (from, pick) = (a, there); break; }
+            }
+        while (pick == null && to == "")
+        {
+            var others = all.Where(a => a != from && a.Find() != null).ToList();
+            int name = models.Max(m => Screen.Width(m.Name)) + 3;
+            int at = Prompt.Pick($"{from.Name} 모델을 고르세요", [.. models.Select(m => Screen.Pad(m.Name, name) + (m.Id == from.Model && from == ai ? "(지금) " : "") + (m.Fast ? "[부스트] " : "") + m.About), .. others.Select(a => $"{a.Name} 모델 보기 ...")], Math.Max(models.FindIndex(m => m.Id == from.Model), 0));
+            if (at < 0) return;
+            if (at < models.Count) { pick = models[at]; break; }
+            from = others[at - models.Count];
+            var next = from;
+            models = await Busy("모델 목록을 받는 중", _ => next.Models());
+        }
+        if (pick == null) { Screen.Under("쓸 수 있는 값: " + string.Join(", ", models.Select(m => m.Name))); return; }
+        Use(from, pick);
+        if (from != ai) { await ChangeAi(from.Id); return; }
         SaveModel();
         ai.Restart();       // 대화는 이어진다
-        Screen.Under("모델: " + model.Name);
+        Screen.Under("모델: " + pick.Name);
     }
     static void SaveModel()
     {
@@ -545,8 +674,8 @@ static class Program
             if (at < 0) return;
             next = all[at];
         }
-        next.Need();
-        await Busy($"{next.Program}에 연결하는 중", async _ => { await Ready(next); return 0; });
+        if (next.Find() == null && !await Install(next)) return;
+        bool? login = await Busy($"{next.Program}에 연결하는 중", async _ => { await Ready(next); return await next.LoggedIn(); });
         if (next != ai)
         {
             Remember();
@@ -558,6 +687,18 @@ static class Program
         Save("settings.json", "ai", ai.Id);
         SaveModel();
         Screen.Under($"이제 {ai.Name} ({ai.ModelName})와 이야기해요." + (handover ? " 지금까지 나눈 말도 전해요." : ""));
+        if (login == false) Screen.Under("아직 로그인하지 않았어요. /login 을 입력하면 브라우저에서 로그인할 수 있어요.");
+        Look(ai);
+    }
+    static async Task<bool> Install(Ai a)
+    {
+        string how = "npm install -g " + a.Package;
+        if (Engine.OnPath("npm.cmd") is not { } npm) { Screen.Under($"{a.Program}가 없어요. {a.Page} 에서 설치하세요."); return false; }
+        if (Prompt.Pick($"{a.Program}가 없어요. 지금 설치할까요?", [$"설치하기  ({how})", "그만두기"]) != 0) { Screen.Under($"설치하지 않았어요. 직접 하려면: {how}"); return false; }
+        var (code, text) = await Busy($"{a.Program}를 설치하는 중", stop => Engine.Run(npm, engine.Work, 600, stop, null, "install", "-g", a.Package));
+        if (code != 0 || a.Find() == null) { Screen.Under(Screen.Red("설치하지 못했어요. " + text.Split('\n')[^1])); return false; }
+        Screen.Under($"{a.Program}를 설치했어요.");
+        return true;
     }
     static async Task Login()
     {
@@ -571,6 +712,7 @@ static class Program
             using var p = Process.Start(new ProcessStartInfo(exe, [.. first, .. ai.LoginArgs]) { UseShellExecute = false })!;
             await p.WaitForExitAsync();
             Screen.Under(p.ExitCode == 0 ? "로그인했어요." : "로그인하지 못했어요.");
+            if (p.ExitCode == 0) Look(ai);
         }
         finally { if (Screen.Keys) Console.TreatControlCAsInput = true; }
     }

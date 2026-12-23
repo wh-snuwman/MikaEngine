@@ -25,8 +25,47 @@ sealed class Claude(Engine engine, Tools tools) : Ai(engine, tools)
             : Engine.OnPath("claude.exe") ?? new[] { Path.Combine(home, @".local\bin\claude.exe") }.FirstOrDefault(File.Exists) ?? Engine.OnPath("claude.cmd");
         return exe == null ? null : (exe, []);
     }
-    public override Task<List<(string Id, string Name)>> Models() => Task.FromResult<List<(string, string)>>(
-        [("claude-opus-5-6", "Opus 5.6"), ("claude-sonnet-5-6", "Sonnet 5.6"), ("claude-haiku-5-5", "Haiku 5.5"), ("claude-fable-5-2", "Fable 5.2")]);
+    public override string Package => "@anthropic-ai/claude-code";
+    static readonly string[] deep = ["low", "medium", "high", "xhigh", "max"];
+    public static readonly Brain First = new("claude-opus-5-6", "Opus 5.6", "", deep, false);
+    /// claude-opus-5-6 은 Opus 5.6. 계정에 따라 이름에 번호가 빠져 오기도 한다
+    static string? Title(string id) => System.Text.RegularExpressions.Regex.Match(id, @"^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$") is { Success: true } m
+        ? char.ToUpper(m.Groups[1].Value[0]) + m.Groups[1].Value[1..] + " " + m.Groups[2].Value + (m.Groups[3].Success ? "." + m.Groups[3].Value : "") : null;
+    /// Claude Code를 잠깐 켜서 모델 목록과 한도를 물어본다
+    async Task<List<Brain>> Ask(bool models)
+    {
+        var all = new List<Brain>();
+        JsonObject Want(string what) => new() { ["type"] = "control_request", ["request_id"] = what, ["request"] = new JsonObject { ["subtype"] = what } };
+        await Talk(["-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence"], null, Want("initialize"), (n, send) =>
+        {
+            if ((string?)n["type"] != "control_response" || n["response"] is not JsonObject r) return false;
+            var body = r["response"];
+            if ((string?)r["request_id"] == "initialize")
+            {
+                foreach (var m in body?["models"] as JsonArray ?? [])
+                {
+                    string id = (string?)m!["resolvedModel"] ?? (string?)m["value"] ?? "";
+                    if (id == "" || (string?)m["value"] == "default" || all.Any(b => b.Id == id)) continue;
+                    all.Add(new Brain(id, Title(id) ?? (string?)m["displayName"] ?? id, (string?)m["description"] ?? "",
+                        [.. (m["supportedEffortLevels"] as JsonArray ?? []).Select(e => (string?)e ?? "").Where(deep.Contains)], (bool?)m["supportsFastMode"] == true));
+                }
+                if (models) return true;
+                send(Want("get_usage"));
+                return false;
+            }
+            var limits = body?["rate_limits"];
+            Limit? Read(string key) => limits?[key] is JsonObject o && (double?)o["utilization"] is { } used ? new(used, DateTimeOffset.TryParse((string?)o["resets_at"], out var at) ? at : null) : null;
+            (Usage.FiveHour, Usage.Week) = (Read("five_hour"), Read("seven_day"));
+            Usage.Plan = (string?)body?["subscription_type"] ?? "";
+            Usage.Why = limits == null ? "Claude 구독으로 로그인하면 한도가 보여요. /login" : "";
+            return true;
+        });
+        return all;
+    }
+    public override Task Measure() => Ask(false);
+    protected override async Task<List<Brain>> Fetch() => await Ask(true) is { Count: > 0 } found ? found :
+        [First, new("claude-sonnet-5-6", "Sonnet 5.6", "", deep, false), new("claude-haiku-5-5", "Haiku 5.5", "", deep, false), new("claude-fable-5-2", "Fable 5.2", "", deep, true)];
+    protected override string[] StatusArgs => ["auth", "status"];
     public override string[] LoginArgs => ["auth", "login"];
 
     async Task Start()
@@ -40,7 +79,9 @@ sealed class Claude(Engine engine, Tools tools) : Ai(engine, tools)
         // 기본 도구는 모두 끄고 게임 도구만 준다. 사용자의 다른 설정, 확장, 메모도 읽지 않는다
         foreach (string a in new[] { "-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages",
             "--tools", "", "--allowedTools", "mcp__mikaengine", "--permission-mode", "dontAsk", "--strict-mcp-config", "--mcp-config", Tools.Config,
-            "--setting-sources", "", "--disable-slash-commands", "--system-prompt-file", guide, "--model", Model, "--effort", Effort }) info.ArgumentList.Add(a);
+            "--setting-sources", "", "--disable-slash-commands", "--system-prompt-file", guide, "--model", Model }) info.ArgumentList.Add(a);
+        if (HasEffort) { info.ArgumentList.Add("--effort"); info.ArgumentList.Add(Depth); }
+        if (Boost) { info.ArgumentList.Add("--settings"); info.ArgumentList.Add("{\"fastMode\":true}"); }
         if (Session != "") { info.ArgumentList.Add("--resume"); info.ArgumentList.Add(Session); }
         var p = Process.Start(info)!;
         var box = Channel.CreateUnbounded<JsonNode>();
@@ -118,6 +159,9 @@ sealed class Claude(Engine engine, Tools tools) : Ai(engine, tools)
                 if (type == "assistant" && (string?)n["error"] is { Length: > 0 } why) failure = why;
                 if (type == "result")
                 {
+                    var u = n["usage"];
+                    Usage.Spend(((long?)u?["input_tokens"] ?? 0) + ((long?)u?["cache_creation_input_tokens"] ?? 0) + ((long?)u?["cache_read_input_tokens"] ?? 0), (long?)u?["output_tokens"] ?? 0);
+                    if (Boost && (string?)n["fast_mode_state"] is { } state and not "on") Screen.Under(state == "cooldown" ? "부스트가 잠깐 쉬는 중이라 보통 속도로 답했어요." : "이 계정에서는 부스트를 쓸 수 없어서 보통 속도로 답했어요.");
                     if (stopped) break;
                     if ((bool?)n["is_error"] == true || failure != "") return Explain(failure, (string?)n["result"] ?? (string?)n["subtype"] ?? "");
                     break;
