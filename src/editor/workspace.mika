@@ -34,15 +34,18 @@ function work(Session app, float x, float y, float w, float h) -> void {
         app.g.rect(x, y, tw, 34.0, 0.0, app.t.edit)
         app.g.rect(x, y + 32.0, tw, 2.0, 0.0, o.broken != "" ? app.t.stop : app.t.main)
         chrome.icon(app, 6, x + 16.0, y + 17.0, 16.0, 0.9)
-        app.g.mono(app.g.monoFit(name, 13.0, tw - 40.0), x + 29.0, y + 9.0, 13.0, app.t.ink)
+        u.hint(x, y, tw, 34.0, name)
+        name = "  " + app.g.monoFit(name, 13.0, tw - 40.0)
         if (recent != null && recent.name != o.name && w > 476.0) {
             float otherW = minFloat(176.0, w - tw - 204.0)
             chrome.icon(app, 6, x + tw + 16.0, y + 17.0, 15.0, 0.7)
             app.g.mono(app.g.monoFit(ai.fileOf(recent), 13.0, otherW - 36.0), x + tw + 29.0, y + 9.0, 13.0, app.t.dim)
             app.g.rect(x + tw + otherW, y + 6.0, 1.0, 22.0, 0.0, app.t.line)
             u.spot("recent", x + tw, y + 3.0, otherW, 28.0)
+            tw += otherW
         }
-        u.hint(x, y, tw, 34.0, "${app.folder}/scenes/${store.safe(app.scene().name)}/${name}")
+        app.g.mono(name, x + 14.0, y + 9.0, 13.0, app.t.ink)
+        if (w - tw > 300.0) { app.g.mono(app.g.monoFit("${app.folder}/scenes/${store.safe(app.scene().name)}", 12.0, w - tw - 240.0), x + tw + 12.0, y + 10.0, 12.0, app.t.faint) }
     }
     app.view = 2 - u.segments(x + w - 198.0, y + 4.0, 190.0, 26.0, ["코드", "분할", "블록"], 2 - app.view)
     float top = y + 34.0
