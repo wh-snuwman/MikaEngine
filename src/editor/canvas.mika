@@ -227,7 +227,12 @@ class Canvas {
         if (this.aimed(owner, part)) { h += this.room }
         return maxFloat(h, 20.0)
     }
+    function spareNode(Block b) -> reporter.Node { return this.nodeOf(b.args[0], "expr", "any") }
     function heightOf(Block b) -> float {
+        if (b.op == "spare") {
+            reporter.Node n = this.spareNode(b)
+            return n == null ? 20.0 : n.h
+        }
         if (b.op == "loose") { return this.stackHeight(b.body, b.id, 0) }
         Spec s = this.cat.find(b.op)
         if (this.isCode(b)) { return maxFloat(float(minInt(b.args[0].split("\n").len(), 12)) * 17.0 + 13.0, skin.ROW()) }
@@ -460,6 +465,10 @@ class Canvas {
         return f
     }
     function widthOf(Block b) -> float {
+        if (b.op == "spare") {
+            reporter.Node n = this.spareNode(b)
+            return n == null ? this.g.monoWidth(b.args[0], this.size) + 14.0 : n.w
+        }
         Spec s = this.cat.find(b.op)
         return s == null || this.isCode(b) ? 200.0 : this.measure(b, s).w
     }
@@ -767,10 +776,39 @@ class Canvas {
         this.tree(n, bx, mid, n.w, null, bit, false)
         if (this.ui.down) { return }
         this.carried = null
-        if (target == null && !(trash && c.from_ != null)) { return }
         Hole from_ = c.from_
-        if (from_ != null) { this.fill(from_, reporter.empty(from_.want)) }
+        bool spare = from_ != null && from_.block.op == "spare" && from_.path.len() == 0
+        if (target == null && !(trash && from_ != null)) {
+            // 빈 곳에 놓으면 그 자리에 남는다. 꺼낸 칸에 도로 놓으면 그대로다
+            bool back = from_ != null && !spare && this.ui.over(from_.x, from_.y, from_.w, from_.h)
+            if (inside && !back && this.obj != null && this.obj.broken == "") { this.leave(c, bx - this.viewX, mid - n.h / 2.0 - this.viewY) }
+            return
+        }
+        if (spare) {
+            this.obj.scripts = this.obj.scripts.filter(function(Block b) -> bool { return b.id != from_.block.id })
+            this.changed = true
+        } else if (from_ != null) {
+            this.fill(from_, reporter.empty(from_.want))
+        }
         if (target != null) { this.fill(target, c.e) }
+    }
+    // 끌던 값을 빈 곳에 남긴다
+    function leave(Pull c, float x, float y) -> void {
+        for u in this.units { this.settle(u.head, u.x, u.y) }
+        Hole from_ = c.from_
+        Block b = null
+        if (from_ != null && from_.block.op == "spare" && from_.path.len() == 0) {
+            b = from_.block
+        } else {
+            string text = reporter.write(c.e, "expr", this.locals())
+            if (from_ != null) { this.fill(from_, reporter.empty(from_.want)) }
+            b = Block("spare")
+            b.args = [text]
+            this.addTop([b], -1)
+        }
+        this.place(b, x, y)
+        this.selected = b.id
+        this.changed = true
     }
 
     function grab(Block b, float x, float y, bool hot, bool onArg) -> void {
@@ -833,7 +871,9 @@ class Canvas {
         for b in bs {
             Spec s = this.cat.find(b.op)
             float h = this.heightOf(b)
-            if (b.op == "loose") {
+            if (b.op == "spare") {
+                if (this.ui.over(x, y, this.widthOf(b), h)) { return true }
+            } else if (b.op == "loose") {
                 if (this.covers(b.body, x, y)) { return true }
             } else if (s == null || this.isCode(b)) {
                 if (this.ui.over(x, y, s == null ? 220.0 : this.codeWidth(b), h)) { return true }
@@ -888,6 +928,40 @@ class Canvas {
         this.grab(b, x, y, hot, false)
         return h
     }
+    // 떼어 둔 값: 바깥 블록을 누르면 통째로 옮기고, 안쪽 조각을 누르면 보통 칸처럼 꺼내거나 고친다
+    function spareRow(Block b, float x, float y, bool live) -> float {
+        float h = this.heightOf(b)
+        float w = this.widthOf(b)
+        if (this.ghost) { return h }
+        float mid = y + h / 2.0
+        bool hot = live && this.hover && this.drag.len() == 0 && this.carried == null && this.ui.over(x, y, w, h)
+        if (live) {
+            this.blockSpot(b.op, x, y, h - 12.0)
+            this.widest = maxFloat(this.widest, x + w - this.origin)
+            if (b.id == this.selected) { this.g.frame(x - 3.0, y - 3.0, w + 6.0, h + 6.0, 10.0, this.ui.t.bright, this.ui.t.drop, 2.0) }
+        }
+        bool inner = false
+        reporter.Node n = this.spareNode(b)
+        if (n == null) {
+            this.chip(b.args[0], false, x, mid, w, false)
+        } else {
+            int from_ = this.holes.len()
+            this.tree(n, x, mid, n.w, b, Bit("", 0, "tree", n.w), live)
+            // 자기 자신 전체는 놓을 자리가 아니다
+            if (this.holes.len() > from_ && this.holes[from_].path.len() == 0) { this.holes.pop(from_) }
+            Spot_ got = hot ? this.hit(n, x, mid) : null
+            if (got != null && got.node.path.len() > 0) {
+                inner = true
+                if (this.ui.pressed) {
+                    Bit bit = Bit("", 0, "tree", n.w)
+                    bit.node = n
+                    this.press(b, bit, n, x, mid)
+                }
+            }
+        }
+        this.grab(b, x, y, hot, inner)
+        return h
+    }
     // 블록과 안쪽을 모두 그리고 높이를 돌려준다
     function block(Block b, float x, float y, bool live) -> float {
         // 화면 밖의 블록은 폭만 챙긴다. 끄는 동안에는 놓을 자리를 모두 알아야 한다
@@ -899,6 +973,7 @@ class Canvas {
             }
         }
         if (b.op == "loose") { return this.stack(b.body, x, y, live, b.id, 0) }
+        if (b.op == "spare") { return this.spareRow(b, x, y, live) }
         Spec s = this.cat.find(b.op)
         if (s == null) {
             this.paint(Form(220.0, skin.ROW()), x, y, this.ui.t.stop, false, false)
@@ -1291,7 +1366,7 @@ class Canvas {
         this.changed = true
         Spec s = this.cat.find(b.op)
         this.follow = true
-        if (s.top) {
+        if (s.top || b.op == "spare") {
             this.addTop([b], -1)
             this.selected = b.id
             return
@@ -1637,7 +1712,7 @@ class Canvas {
         this.ui.spot("scripts", x, y, w, h)
         this.ui.spot("blank", x + 20.0, y + h - 40.0, 8.0, 8.0)
         this.layout()
-        bool dragging = this.drag.len() > 0
+        bool dragging = this.drag.len() > 0 || this.carried != null
         bool roomy = dragging || this.roam || this.placed()
         float content = 16.0
         for u in this.units { content = maxFloat(content, u.y + u.h) }
@@ -1750,6 +1825,7 @@ class Canvas {
     }
 
     function isHat(Block b) -> bool {
+        if (b.op == "spare") { return true }
         Spec s = this.cat.find(b.op)
         return s != null && s.top
     }
@@ -1779,6 +1855,16 @@ class Canvas {
         this.keep = []
         for one in this.obj.scripts { this.keep.push(one) }
         if (this.heldNew) { return }
+        // 떼어 둔 값은 값 블록처럼 끈다. 그래야 다른 칸에 다시 끼울 수 있다
+        for u in this.units {
+            if (u.head.id == b.id && b.op == "spare" && u.blocks.len() == 1) {
+                this.drag = []
+                Expr e = reporter.read(b.args[0], "expr", this.names)
+                Expr value = e == null ? Expr("raw", b.args[0]) : e
+                this.carried = Pull(value, Hole(b, 0, "expr", [], "any", this.ui.mx - this.grabX, this.ui.my - this.grabY, this.widthOf(b), this.heightOf(b)))
+                return
+            }
+        }
         // 맨 바깥의 묶음은 위에 붙은 설명까지 통째로 움직인다
         for u in this.units {
             float above = 0.0
@@ -1837,11 +1923,14 @@ class Canvas {
             head.body = this.drag
             this.addTop([head], this.home)
         }
+        this.place(head, x, y)
+    }
+    function place(Block b, float x, float y) -> void {
         if (this.grid > 0.0) {
             x = floor(x / this.grid + 0.5) * this.grid
             y = floor(y / this.grid + 0.5) * this.grid
         }
-        this.settle(head, x, y)
+        this.settle(b, x, y)
         this.inset()
     }
     // 떼어 둔 묶음의 머리 위에 붙이기

@@ -9,6 +9,7 @@ from core.blocks import Catalog, Spec
 
 // 어디에도 붙지 않은 블록은 이 줄로 시작하는 설명으로 남긴다. 실행되지 않지만 블록 화면에는 그대로 보인다
 function looseMark() -> string { return "// [떼어 둔 블록]" }
+function spareMark() -> string { return "// [떼어 둔 값]" }
 
 // ==== 블록 -> 코드 ====
 
@@ -313,8 +314,11 @@ class Writer {
         } else if (b.op == "loose") {
             this.line(1, looseMark())
             int from_ = this.out.len()
-            this.body(b.body, 0, false)
+            this.body(b.body, 0, true)      // 다음 반복으로(this.tick() continue)와 쉬지 않는 것(continue)을 가려 적는다
             for i in (from_..this.out.len() - 1) { this.out[i] = "    //" + (this.out[i] == "" ? "" : " " + this.out[i]) }
+        } else if (b.op == "spare") {
+            this.line(1, spareMark())
+            for one in b.args[0].split("\n") { this.line(1, "// " + one) }
         } else {
             model.ParamList ps = model.readParams(b.args[1])
             this.scope.drop(0)
@@ -410,7 +414,7 @@ function zones(Obj o) -> list<list<Block>> {
         int at = 2
         if (b.op in ["m_import", "m_extern"]) { at = 0 }
         if (b.op == "m_init") { at = 1 }
-        if (b.op in ["def", "member", "loose", "m_member"]) { at = 3 }
+        if (b.op in ["def", "member", "loose", "spare", "m_member"]) { at = 3 }
         if (b.op in ["m_func", "m_class", "m_module"]) { at = 4 }
         for w in waiting {
             if (b.op == "m_setup") { setup.push(w) } else { out[at].push(w) }
@@ -908,15 +912,26 @@ class Parser {
     }
     // 떼어 둔 블록. 읽을 수 없으면 false를 주고 보통 설명으로 둔다
     function readLoose(list<Block> out) -> bool {
-        if (!this.tok().text.startsWith(looseMark())) { return false }
+        bool value = this.tok().text.startsWith(spareMark())
+        if (!value && !this.tok().text.startsWith(looseMark())) { return false }
         int start = this.tok().line
         int k = this.pos
         list<string> text = []
         while (this.toks[k + 1].kind == "nl" && this.toks[k + 2].kind == "comment" && this.toks[k + 2].line == start + text.len() + 1) {
             string one = this.toks[k + 2].text
-            if (!one.startsWith("//") || one.startsWith("///") || one.startsWith(looseMark())) { break }
+            if (!one.startsWith("//") || one.startsWith("///") || one.startsWith(looseMark()) || one.startsWith(spareMark())) { break }
             text.push(one.startsWith("// ") ? one[3:] : one[2:])
             k += 2
+        }
+        if (value) {
+            if (text.len() == 0) { return false }
+            Block v = Block("spare")
+            v.args = ["\n".join(text)]
+            v.line = start + 1
+            v.endLine = start + text.len() + 1
+            out.push(v)
+            this.pos = k + 1
+            return true
         }
         Parser ps = Parser("\n".join(text) + "\n}", this.globals, this.cat)
         if (text.len() == 0 || ps.lexer.problem != "") { return false }
@@ -930,6 +945,7 @@ class Parser {
         if (got is error || ps.pos < ps.toks.len() - 2) { return false }
         Block b = Block("loose")
         b.body = got
+        ps.joinContinue(b.body)
         if (b.body.len() == 0) { return false }
         list<Block> all = []
         flat(b.body, all)
@@ -1169,7 +1185,7 @@ class Parser {
             this.pos += 1
             return Block("stop_script")
         }
-        if (t.text == "return" && this.ret != "") {
+        if (t.text == "return" && (this.ret != "" || this.detached)) {
             Expr e = this.anyExpr(p + 1, end) else return
             Block b = Block("give")
             b.args = [this.short(e)]

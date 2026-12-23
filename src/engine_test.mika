@@ -350,6 +350,77 @@ lrun.start("")
 run(lrun, 5)
 t.same("떼어 둔 블록은 실행 안 함", calc(lrun, "n"), "1")
 
+// 목록의 모든 블록과 값 블록: 떼어 두고 저장했다가 다시 읽으면 그대로다
+function freeTrip(list<model.Block> scripts) -> string {
+    blocks.Catalog cat = blocks.Catalog()
+    Project p = open(`[{"name":"o","scripts":[]}]`).p
+    p.setVar("score", "0")
+    p.setVar("items", "[1, 2]")
+    p.setVar("bag", "{\"a\": 1}")
+    model.Obj o = p.scenes[0].objects[0]
+    // 함수 부르기 블록의 함수
+    model.Block d = model.Block("def")
+    d.args = ["attack", "", ""]
+    scripts = scripts[0:]
+    scripts.push(d)
+    o.scripts = scripts
+    for i in (0..scripts.len() - 1) {
+        scripts[i].placed = true
+        scripts[i].px = float(16 + i)
+        scripts[i].py = float(40 + i)
+    }
+    store.Files saved = store.filesOf(p, cat)
+    var again = store.load(function(string path) -> string { return saved.text.get(path, "") }, cat)
+    Project back = again as Project else null
+    if (back == null) { return "못 읽음" }
+    model.Obj got = back.scenes[0].objects[0]
+    if (got.broken != "") { return got.broken + "\n" + code.objCode(p, o, cat) }
+    if (ops(got.scripts) != ops(scripts)) { return "블록이 다름 ${ops(got.scripts)}\n" + code.objCode(p, o, cat) }
+    if (code.objCode(back, got, cat) != code.objCode(p, o, cat)) { return "코드가 다름\n" + code.objCode(p, o, cat) }
+    if (model.spotsOf(got) != model.spotsOf(o)) { return "자리가 다름 ${model.spotsOf(got)}" }
+    return ""
+}
+function loosed(model.Block b) -> model.Block {
+    model.Block l = model.Block("loose")
+    l.body = [b]
+    return l
+}
+function spared(string text) -> model.Block {
+    model.Block v = model.Block("spare")
+    v.args = [text]
+    return v
+}
+list<model.Block> every = []
+for s in cat.all {
+    // Mika 코드 블록은 적은 글이 블록으로 읽히면 그 블록이 된다
+    if (s.top || s.op in ["member", "code"] || blocks.retired(s.op)) { continue }
+    model.Block one = model.newBlock(s)
+    for i in (0..s.params.len() - 1) {
+        if (s.params[i].kind == "list" && one.args[i] == "") { one.args[i] = "items" }
+        if (s.params[i].kind == "dict" && one.args[i] == "") { one.args[i] = "bag" }
+        if (s.params[i].kind == "func") { one.args[i] = "attack" }
+    }
+    t.same("떼어 둔 ${s.op}", freeTrip([loosed(one)]), "")
+    every.push(loosed(one))
+}
+t.same("떼어 둔 블록 모두 함께", freeTrip(every), "")
+list<model.Block> values = []
+for r in blocks.reporters() { values.push(spared(r.expr)) }
+values.push(spared("score"))
+values.push(spared("this.hp"))
+values.push(spared("this.thing(1, \"a\")"))
+t.same("떼어 둔 값 모두", freeTrip(values), "")
+t.same("떼어 둔 것이 섞여도", freeTrip([model.Block("on_start"), loosed(model.newBlock(cat.find("hide"))), spared("x > 0"), loosed(model.newBlock(cat.find("show"))), spared("y")]), "")
+Project sp = open(`[{"name":"o","scripts":[{"op":"on_start","body":[{"op":"set_var","args":["n","1"]}]},{"op":"spare","args":["touching(\\"별\\")"]}]}]`).p
+sp.setVar("n", "0")
+model.renameIn(sp.scenes[0].objects[0].scripts, cat, "별", "달")
+t.same("떼어 둔 값도 이름이 따라 바뀐다", sp.scenes[0].objects[0].scripts[1].args[0], "touching(\"달\")")
+t.ok("떼어 둔 값은 검사하지 않는다", model.check(sp, cat).len() == 0 && !model.needsBuild(sp))
+Runner srun = runner(sp)
+srun.start("")
+run(srun, 5)
+t.same("떼어 둔 값은 실행 안 함", calc(srun, "n"), "1")
+
 Project q = model.parseProject(`{"variables":{"n":"0"},"scenes":[{"name":"s","objects":[{"name":"o","shape":"zzz","scripts":[{"op":"wait","args":[1]},{"op":"on_start","body":[{"op":"nope"},{"op":"set_var","args":["none","1"]},{"op":"set_var","args":["n","\\"글\\""]},{"op":"if","args":["touching(\\"유령\\")"]},{"op":"move_x"},{"op":"break"},{"op":"call","args":["foo",""]},{"op":"move_x","args":["n + \\"a\\""]}]}]}]}]}`) else null
 list<string> found = model.check(q, cat)
 t.same("검사기 " + "\n".join(found), "${found.len()}", "10")

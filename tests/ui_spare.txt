@@ -1,0 +1,74 @@
+# 값·판단 블록도 아무 데나 놓고, 칸에 다시 끼운다. 예제 "점프 게임"에서 시작한다
+wait 10
+pick 별
+tap 블록
+wait 3
+tap cat:판단
+wait 3
+# 목록의 값 블록을 빈 곳에
+moveto value:onGround 420 260
+wait 3
+expect blocks on_touch(add_var[score,1]sound[coin]particles[#ffd43b,16]delete[])spare(onGround)
+expect synced yes
+expect problems 0
+shot s1_value
+wait 90
+expect saved yes
+# 실행되지 않고 게임은 바로 돈다
+play
+wait 5
+expect native no
+expect playing yes
+stop
+wait 3
+# 옮기기
+moveto block:spare 260 340
+wait 3
+expect placed 2
+expect blocks on_touch(add_var[score,1]sound[coin]particles[#ffd43b,16]delete[])spare(onGround)
+wait 90
+expect saved yes
+# 코드를 고쳐도 남는다
+tap 분할
+wait 5
+until synced yes
+code 14 this.vars.score += 5
+wait 30
+expect blocks on_touch(add_var[score,5]sound[coin]particles[#ffd43b,16]delete[])spare(onGround)
+expect placed 2
+shot s2_code
+tap 블록
+wait 3
+# 칸에 끼운다
+tap cat:제어
+wait 3
+move add:if in:on_touch
+wait 3
+move block:spare arg:if:0
+wait 3
+expect args:if onGround
+expect args:spare 없음
+# 칸에서 꺼내 빈 곳에
+moveto arg:if:0 460 380
+wait 3
+expect args:if false
+expect args:spare onGround
+expect synced yes
+# 목록 위에 놓으면 지운다
+move block:spare cat:제어
+wait 3
+expect args:spare 없음
+ctrl 90
+wait 3
+expect args:spare onGround
+# 연산 블록도
+tap cat:연산
+wait 3
+moveto value:0_+_0 120 420
+wait 3
+expect placed 3
+expect synced yes
+expect problems 0
+wait 90
+expect saved yes
+shot s3_both

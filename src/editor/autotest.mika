@@ -89,7 +89,7 @@ class Script {
             string s = ""
             for h in e.obj().scripts {
                 s += h.op + "("
-                if (h.args.len() > 0 && h.op == "comment") { s += h.args[0] }
+                if (h.args.len() > 0 && h.op in ["comment", "spare"]) { s += h.args[0] }
                 for b in h.body { s += b.op + "[" + ",".join(b.args) + "]" }
                 s += ")"
             }
@@ -123,7 +123,7 @@ class Script {
         if (what == "line") { return e.code.lines[e.code.row].trim() }
         if (what == "fields") { return ",".join(e.obj().fieldNames) }
         if (what == "inner") { return ",".join(this.opsOf(e.obj().scripts)[2:]) }
-        if (what == "count") { return string(this.opsOf(e.obj().scripts).len() - ",".join(this.opsOf(e.obj().scripts)).split("loose").len() + 1) }
+        if (what == "count") { return string(this.opsOf(e.obj().scripts).filter(function(string op) -> bool { return op != "loose" && op != "spare" }).len()) }
         if (what == "ops") { return ",".join(this.opsOf(e.obj().scripts)) }
         if (what == "selected") {
             var at = e.canvas.locate(e.canvas.selected)

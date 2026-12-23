@@ -138,7 +138,7 @@ class Runner : World {
     function compileBlocks(list<Block> bs, string where) -> list<Code> {
         list<Code> out = []
         for b in bs {
-            if (b.op == "comment" || b.op == "loose") { continue }
+            if (b.op in ["comment", "loose", "spare"]) { continue }
             Spec s = this.cat.find(b.op)
             if (s == null || model.needsMika(b.op)) {
                 this.note("${where}: 바로 실행할 수 없는 블록 ${b.op}")

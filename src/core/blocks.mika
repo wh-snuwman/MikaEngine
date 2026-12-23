@@ -77,6 +77,8 @@ class Catalog {
             "카메라": "#a8703a", "소스": "#b7791f", "판단": "#5563d6", "연산": "#d9721f", "데이터": "#c149b0", "함수": "#64758d", "Mika": "#3f6f8f"
         }
         this.fill()
+        // 떼어 둔 값 블록. 목록에는 없고 블록 화면의 빈 곳에 놓은 값이 된다. 실행되지 않는다
+        this.byOp["spare"] = Spec("spare", "연산", "", "{0}", [p("any", "0")], 0, "떼어 둔 값")
     }
     function add(string op, string cat, string method, string label, list<Param> params, int bodies, string help) -> void {
         Spec s = Spec(op, cat, method, label, params, bodies, help)
