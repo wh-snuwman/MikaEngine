@@ -698,7 +698,7 @@ class CodeEdit {
                 int c1 = r == r1 ? (back ? this.fromCol : this.col) : this.lines[r].len()
                 float a = this.g.monoWidth(this.lines[r][0:c0], this.size)
                 float b = this.g.monoWidth(this.lines[r][0:c1], this.size) + (r < r1 ? 6.0 : 0.0)
-                this.g.rect(left - this.x + a, base + float(r) * this.high, b - a, this.high, 0.0, t.selection)
+                this.g.rect(left - this.x + a, base + float(r) * this.high, b - a, this.high, 0.0, t.select)
             }
         }
         float cx = left - this.x + this.g.monoWidth(this.lines[this.row][0:this.col], this.size)
@@ -732,7 +732,7 @@ class CodeEdit {
             this.g.mono("TAB", cx + gw + 13.0, cy + 4.0, 11.0, t.dim)
             this.g.text(this.ghost.help, cx + gw + 48.0, cy + 3.0, 12.0, t.faint)
         }
-        if (this.on() && int((time.now() - this.typedAt) * 2.0) % 2 == 0) { this.g.rect(cx, cy + 1.0, 2.0, this.high - 2.0, 0.0, "#ffffff") }
+        if (this.on() && int((time.now() - this.typedAt) * 2.0) % 2 == 0) { this.g.rect(cx, cy + 1.0, 2.0, this.high - 2.0, 0.0, t.bright) }
         if (this.errorLine > 0 && this.errorText != "" && this.errorLine <= this.lines.len()) {
             float ex = left - this.x + this.g.monoWidth(this.lines[this.errorLine - 1], this.size) + 18.0
             if (!(this.ghost != null && this.row == this.errorLine - 1)) { this.g.text(this.errorText, ex, base + float(this.errorLine - 1) * this.high + 3.0, 12.0, t.stop) }

@@ -97,7 +97,7 @@ function objectsPopup(Session app) -> void {
             float by = y + float(i) * 74.0
             bool hot = u.over(x, by, w, 64.0)
             app.g.frame(x, by, w, 64.0, 5.0, hot ? app.t.soft : app.t.edit, hot ? app.t.main : app.t.line, 1.0)
-            if (i == 0) { app.g.rect(x + 20.0, by + 19.0, 26.0, 26.0, 3.0, "#4dabf7") } else { app.g.textCenter("T", x + 14.0, by + 16.0, 38.0, 32.0, 26.0, true, app.t.ink) }
+            if (i == 0) { app.g.rect(x + 20.0, by + 19.0, 26.0, 26.0, 3.0, app.t.sample) } else { app.g.textCenter("T", x + 14.0, by + 16.0, 38.0, 32.0, 26.0, true, app.t.ink) }
             app.g.bold(names[i], x + 68.0, by + 13.0, 14.0, app.t.ink)
             app.g.text(helps[i], x + 68.0, by + 35.0, 12.0, app.t.dim)
             u.spot(names[i], x, by, w, 64.0)

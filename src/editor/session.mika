@@ -9,7 +9,9 @@ from core.model import Project, Scene, Obj, Block
 from core.runtime import Runner
 from core.sound import Sound
 from core.expr import Names
-from editor.ui import UI, Theme
+from editor.ui import UI
+import editor.theme
+from editor.theme import Theme
 from editor.canvas import Canvas
 from editor.codeedit import CodeEdit
 from editor.ai import Job, Turn
@@ -231,12 +233,7 @@ class Session {
     // 바뀐 설정을 곧바로 화면과 도구에 옮긴다
     function apply() -> void {
         settings.Settings s = this.set
-        dict<string:list<string>> looks = {
-            "navy": ["#0d0f14", "#13161d", "#171b23", "#222734", "#232936"],
-            "gray": ["#161618", "#1c1c1f", "#222226", "#2e2e34", "#2f2f36"],
-            "black": ["#030304", "#09090b", "#0f0f12", "#1c1c21", "#212127"]
-        }
-        list<string> look = looks[s.text("theme")]
+        list<string> look = theme.looks()[s.text("theme")]
         this.t.bg = look[0]
         this.t.panel = look[1]
         this.t.edit = look[2]

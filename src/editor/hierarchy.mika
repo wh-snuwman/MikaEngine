@@ -14,7 +14,7 @@ from editor.session import Session
 function seatIcon(Session app, string what, string name, float x, float y, bool on) -> bool {
     UI u = app.ui
     bool hot = u.over(x, y + 4.0, 20.0, 20.0)
-    gfx.Color c = app.g.color(hot ? "#ffffff" : (on ? app.t.dim : app.t.warn))
+    gfx.Color c = app.g.color(hot ? app.t.bright : (on ? app.t.dim : app.t.warn))
     gfx.Color none = app.g.color(app.t.panel)
     float cx = x + 10.0
     float cy = y + 14.0
@@ -108,7 +108,7 @@ function objectList(Session app, float x, float y, float w, float h) -> void {
         } else {
             widgets.thumb(app, r.o, x + 13.0 + inset, oy + 5.0, 18.0)
             if (quiet) { app.g.rectAlpha(x + 12.0 + inset, oy + 4.0, 20.0, 20.0, 0.0, on ? app.t.pick : app.t.panel, 0.55) }
-            string ink = r.o.broken != "" ? app.t.stop : (quiet || !r.o.visible ? app.t.faint : (on ? "#ffffff" : app.t.ink))
+            string ink = r.o.broken != "" ? app.t.stop : (quiet || !r.o.visible ? app.t.faint : (on ? app.t.bright : app.t.ink))
             string shown = app.g.fit(name, 13.0, false, textW)
             app.g.text(shown, x + 40.0 + inset, oy + 6.0, 13.0, ink)
             if (!active) { app.g.rect(x + 40.0 + inset, oy + 14.5, app.g.textWidth(shown, 13.0, false), 1.0, 0.0, app.t.faint) }
@@ -176,7 +176,7 @@ function objectList(Session app, float x, float y, float w, float h) -> void {
             float tw = app.g.textWidth(label, 13.0, false) + 20.0
             app.g.shadow(u.mx + 12.0, u.my + 6.0, tw, 26.0, 0.4)
             app.g.frame(u.mx + 12.0, u.my + 6.0, tw, 26.0, 4.0, app.t.pick, app.t.main, 1.0)
-            app.g.text(label, u.mx + 22.0, u.my + 11.0, 13.0, "#ffffff")
+            app.g.text(label, u.mx + 22.0, u.my + 11.0, 13.0, app.t.bright)
         }
         return
     }

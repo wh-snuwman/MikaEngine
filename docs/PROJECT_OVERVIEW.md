@@ -13,9 +13,15 @@
 | 시험 도구 | `tools/tester`, `tests` | 숨은 데스크톱에서 화면 시험 | C#/.NET 10 | `build.ps1 -Test` |
 
 ## 주요 기능과 위치
-- 화면 배치와 창 대부분: `src/editor/editor.mika` (약 4,300줄, 함수 171개)
+- 편집기는 세 층이고, import는 아래에서 위로만 한다(이 언어는 순환 import가 안 된다)
+  1. `session.mika`의 `Session`: 상태와 어디서나 쓰는 작은 동작
+  2. 화면과 기능 파일: `Session app`을 받는 함수들. `stageview.stage(app, ...)`처럼 파일 이름을 붙여 부른다
+  3. `editor.mika`의 `Editor : Session`: 화면 배치와 한 프레임
+- 화면: `topbar`, `hierarchy`, `stageview`, `inspector`, `workspace`(블록과 코드), `dockview`(콘솔, 문제, AI 탭)
+- 창과 메뉴: `popups`, `preferences`, `objectbox`, `sourcebox`, `funcbox`, `finder`, `widgets`(틀)
+- 동작: `project`, `saving`, `sync`(코드와 블록 잇기), `player`(실행과 빌드), `objects`, `assets`, `transfer`, `args`, `zones`, `assistant`, `actions`(단축키)
 - 블록 필드와 끌기: `src/editor/canvas.mika`, 블록 겉모양: `src/editor/skin.mika`
-- 색: `src/editor/ui.mika`의 `Theme`. 이 밖에 직접 적힌 색이 `canvas` 51곳, `editor` 36곳에 있다
+- 색: `src/editor/theme.mika`. 화면 파일에는 색을 직접 적지 않는다. 블록 종류마다의 색만 `src/core/blocks.mika`의 `colors`에 있다
 - 단추, 글 칸, 스크롤: `src/editor/ui.mika`. 단축키: `keymap.mika`, `settings.mika`
 - 블록 명세: `src/core/blocks.mika`. 변환: `code.mika`, `expr.mika`. 저장: `store.mika`
 - 즉시 실행: `src/core/runtime.mika`. 물리와 배우: `src/core/world.mika`
@@ -31,4 +37,5 @@
 
 ## 한계와 위험
 - 소리는 정해진 효과음뿐이고 wav/mp3를 재생하지 못한다.
-- `editor.mika`에 겉모양과 동작이 섞여 있어, 디자인과 기술 작업이 가장 부딪히기 쉬운 파일이다.
+- 간격과 크기는 아직 화면 파일마다 숫자로 적혀 있다.
+- 화면 파일은 그리면서 입력도 처리하므로, 배치를 바꾸면 누르는 자리도 함께 옮겨야 한다.
