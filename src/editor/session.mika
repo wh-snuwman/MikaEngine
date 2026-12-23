@@ -101,6 +101,7 @@ class Session {
         Runner this.world = null        // 바로 실행 중인 게임
         Runner this.preview = null      // 멈춰 있을 때 보여 주는 장면
         bool this.stale = true
+        float this.shelfAt = 0.0        // 다음에 소스 목록을 살펴볼 때
         bool this.big = false
         float this.last = time.now()
         list<Note> this.console = []

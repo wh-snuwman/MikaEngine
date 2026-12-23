@@ -421,12 +421,13 @@ function applyAnswer(string answer, Project now, Catalog cat) -> Change {
 }
 
 // 검사기를 통과한 뒤 창 없이 3초쯤 돌려 보고 나온 문제까지 모은다
-function inspect(Project p, Catalog cat, string scene) -> list<string> {
+// folder는 게임 폴더. 소스를 거기서 찾는다
+function inspect(Project p, Catalog cat, string scene, string folder) -> list<string> {
     list<string> bad = model.check(p, cat)
     if (bad.len() > 0 || model.needsBuild(p)) {
         return bad
     }
-    var w = runtime.Runner(p, ".", cat, sound.Sound(false))
+    var w = runtime.Runner(p, folder, cat, sound.Sound(false))
     w.start(scene)
     for i in (1..180) {
         w.tick()
@@ -446,7 +447,7 @@ function compileCheck(Project p, Catalog cat) -> list<string> {
 }
 
 // 화면이 멈추지 않도록 async로 부른다
-function work(Job job, Catalog cat, Project now, string prompt, string dir) -> void {
+function work(Job job, Catalog cat, Project now, string prompt, string dir, string home) -> void {
     string kind = job.by
     string system = guide(cat)
     string user = prompt
@@ -472,7 +473,7 @@ function work(Job job, Catalog cat, Project now, string prompt, string dir) -> v
                 break
             }
             bad = c.problems
-            for line in inspect(c.p, cat, c.scene) {
+            for line in inspect(c.p, cat, c.scene, home) {
                 if (!(line in before) && bad.len() < 30) {
                     bad.push(line)
                 }

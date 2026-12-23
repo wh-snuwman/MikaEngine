@@ -116,18 +116,21 @@ sealed class Art
     }
 
     // ---- 그림 파일 읽기. 윈도우에 있는 GDI+가 PNG, JPG, BMP, GIF를 읽는다 ----
-    static (byte[], int, int) Load(string path)
+    /// name은 문제를 알릴 때 쓰는 이름
+    public static (byte[], int, int) Load(string path, string name = "")
     {
+        if (name == "") name = path;
         var start = new Startup { Version = 1 };
         if (GdiplusStartup(out var token, ref start, 0) != 0) throw new InvalidOperationException("그림을 읽을 수 없어요");
         IntPtr image = 0;
         try
         {
-            if (GdipCreateBitmapFromFile(Path.GetFullPath(path), out image) != 0) throw new InvalidOperationException("그림을 읽을 수 없어요: " + path);
+            if (GdipCreateBitmapFromFile(Path.GetFullPath(path), out image) != 0) throw new InvalidOperationException("그림을 읽을 수 없어요: " + name);
             GdipGetImageWidth(image, out int w);
             GdipGetImageHeight(image, out int h);
+            if ((long)w * h is 0 or > 64_000_000) throw new InvalidOperationException("그림이 너무 커요: " + name);
             var area = new Area { W = w, H = h };
-            if (GdipBitmapLockBits(image, ref area, 1, 0x26200A, out var data) != 0) throw new InvalidOperationException("그림을 읽을 수 없어요: " + path);
+            if (GdipBitmapLockBits(image, ref area, 1, 0x26200A, out var data) != 0) throw new InvalidOperationException("그림을 읽을 수 없어요: " + name);
             var all = new byte[w * h * 4];
             for (int y = 0; y < h; y++) Marshal.Copy(data.Scan + y * data.Stride, all, y * w * 4, w * 4);
             GdipBitmapUnlockBits(image, ref data);
@@ -139,6 +142,64 @@ sealed class Art
             GdiplusShutdown(token);
         }
     }
+    /// BGRA 점들을 PNG로 저장한다
+    public static unsafe void Save(string path, byte[] all, int w, int h)
+    {
+        var start = new Startup { Version = 1 };
+        if (GdiplusStartup(out var token, ref start, 0) != 0) throw new InvalidOperationException("그림을 저장할 수 없어요");
+        IntPtr image = 0;
+        try
+        {
+            var png = new Guid("557CF406-1A04-11D3-9A73-0000F81EF32E");
+            fixed (byte* p = all)
+                if (GdipCreateBitmapFromScan0(w, h, w * 4, 0x26200A, (IntPtr)p, out image) != 0 || GdipSaveImageToFile(image, Path.GetFullPath(path), ref png, 0) != 0) throw new InvalidOperationException("그림을 저장할 수 없어요: " + path);
+        }
+        finally
+        {
+            if (image != 0) GdipDisposeImage(image);
+            GdiplusShutdown(token);
+        }
+    }
+    /// 긴 쪽을 most에 맞춰 줄인다. 키우지는 않는다. trim이면 둘레의 투명한 곳을 먼저 잘라 낸다
+    public static (byte[], int, int) Shrink(byte[] all, int w, int h, int most, bool trim)
+    {
+        int x0 = 0, y0 = 0, x1 = w - 1, y1 = h - 1;
+        if (trim)
+        {
+            // 만든 그림의 투명한 곳에는 거의 안 보이는 얼룩이 남기도 한다
+            all = [.. all];
+            (x0, y0, x1, y1) = (w, h, -1, -1);
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int i = (y * w + x) * 4 + 3;
+                    if (all[i] < 26) { all[i] = 0; continue; }
+                    (x0, x1, y0, y1) = (Math.Min(x0, x), Math.Max(x1, x), Math.Min(y0, y), Math.Max(y1, y));
+                }
+            if (x1 < 0) throw new InvalidOperationException("그림에 보이는 것이 없어요");
+        }
+        int cw = x1 - x0 + 1, ch = y1 - y0 + 1;
+        double k = Math.Max(1, (double)Math.Max(cw, ch) / most);
+        int nw = Math.Max(1, (int)Math.Round(cw / k)), nh = Math.Max(1, (int)Math.Round(ch / k));
+        var to = new byte[nw * nh * 4];
+        for (int y = 0; y < nh; y++)
+            for (int x = 0; x < nw; x++)
+            {
+                // 한 점에 들어갈 원래 점들의 평균. 투명한 점의 색은 섞지 않는다
+                int l = x0 + (int)((long)x * cw / nw), r = Math.Max(l + 1, x0 + (int)((long)(x + 1) * cw / nw)), t = y0 + (int)((long)y * ch / nh), b = Math.Max(t + 1, y0 + (int)((long)(y + 1) * ch / nh));
+                long sa = 0, s0 = 0, s1 = 0, s2 = 0;
+                for (int v = t; v < b; v++)
+                    for (int u = l; u < r; u++)
+                    {
+                        int i = (v * w + u) * 4, a = all[i + 3];
+                        sa += a; s0 += all[i] * a; s1 += all[i + 1] * a; s2 += all[i + 2] * a;
+                    }
+                int o = (y * nw + x) * 4;
+                if (sa == 0) continue;
+                (to[o], to[o + 1], to[o + 2], to[o + 3]) = ((byte)(s0 / sa), (byte)(s1 / sa), (byte)(s2 / sa), (byte)(sa / ((long)(r - l) * (b - t))));
+            }
+        return (to, nw, nh);
+    }
     struct Startup { public int Version; public IntPtr Callback; public int NoThread, NoCodecs; }
     struct Area { public int X, Y, W, H; }
     struct Data { public int W, H, Stride, Format; public IntPtr Scan, Reserved; }
@@ -149,5 +210,7 @@ sealed class Art
     [DllImport("gdiplus")] static extern int GdipGetImageHeight(IntPtr image, out int h);
     [DllImport("gdiplus")] static extern int GdipBitmapLockBits(IntPtr bitmap, ref Area area, int flags, int format, out Data data);
     [DllImport("gdiplus")] static extern int GdipBitmapUnlockBits(IntPtr bitmap, ref Data data);
+    [DllImport("gdiplus")] static extern int GdipCreateBitmapFromScan0(int w, int h, int stride, int format, IntPtr scan, out IntPtr bitmap);
+    [DllImport("gdiplus", CharSet = CharSet.Unicode)] static extern int GdipSaveImageToFile(IntPtr image, string file, ref Guid kind, IntPtr parameters);
     [DllImport("gdiplus")] static extern int GdipDisposeImage(IntPtr image);
 }

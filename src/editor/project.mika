@@ -153,6 +153,12 @@ function undo(Session app, bool back) -> void {
 }
 // 다른 프로그램(VS Code, 다른 AI)이 파일을 고치면 바로 반영한다
 function watch(Session app) -> void {
+    // 소스 목록은 저장하지 않은 것이 있어도 살핀다. 놓치면 다음에 소스를 넣을 때 바깥에서 넣은 것이 목록에서 빠진다
+    if (app.folder != "" && time.now() >= app.shelfAt) {
+        app.shelfAt = time.now() + 1.0
+        string there = file.read(app.folder + "/sources/index.txt") else app.srcs.text
+        if (there != app.srcs.text) { assets.reshelf(app) }
+    }
     if (app.folder == "" || time.now() < app.lookAt || !app.set.on("watch") || app.unsaved || app.saveAt > 0.0 || app.touched || app.parseAt > 0.0) {
         return
     }

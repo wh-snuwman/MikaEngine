@@ -5,6 +5,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 temp, show = os.path.abspath(sys.argv[1]), "--show" in sys.argv
 exe = os.path.join(root, "bin", "cli", "mikaengine.exe")
+PIC = os.path.join(root, "src", "assets", "cli.png")
 fails, passed, results, asks = [], 0, [], []
 
 def ok(name, cond, more=""):
@@ -35,7 +36,7 @@ class Chaser : MikaEngine.GameObject {
     }
 }
 '''
-use = lambda name, **a: {"type": "tool_use", "name": "mcp__mikaengine__" + name, "input": a}
+use = lambda name, /, **a: {"type": "tool_use", "name": "mcp__mikaengine__" + name, "input": a}
 say = lambda t: {"type": "text", "text": t}
 P = "scenes/게임/추적자.mika"
 SCRIPT = {
@@ -57,6 +58,10 @@ SCRIPT = {
     "검사를 빼먹어 봐": [
         [use("write_file", path="scenes/보스/왕.mika", content=CHASER.replace("추적자", "왕"))],
         [say("다 했어요.")]],
+    "그림을 넣어 줘": [
+        [use("add_image", **{"from": "첨부1"}, name="내 별", size=64), use("make_image", name="용", prompt="빨간 용"), use("make_image", name="용", prompt="파란 용", replace=True, size=100), use("see_image", name="용"), use("see_image", name="../../look")],
+        [say("그림을 넣었어요.")]],
+    "링크 그림은 뭐야": [[say("링크를 봤어요.")]],
     "엔진 검사에서 나온 문제": [
         [use("edit_file", path="scenes/보스/왕.mika", old_text='this.follow("없는것", 2)', new_text="this.angle += 1")],
         [say("고쳤어요.")]],
@@ -143,7 +148,10 @@ class Ai(http.server.BaseHTTPRequestHandler):
     def plain(self, o):
         data = json.dumps(o).encode()
         self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
-    def do_GET(self): self.plain({})
+    def do_GET(self):
+        if self.path != "/pic.png": return self.plain({})
+        data = open(PIC, "rb").read()
+        self.send_response(200); self.send_header("Content-Type", "image/png"); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
     def do_HEAD(self): self.send_response(200); self.send_header("Content-Length", "0"); self.end_headers()
     def log_message(self, *a): pass
 
@@ -154,7 +162,7 @@ server.handle_error = lambda *a: None       # 프로그램이 꺼지며 끊긴 �
 threading.Thread(target=server.serve_forever, daemon=True).start()
 game = os.path.join(temp, "점프")
 shutil.copytree(os.path.join(root, "samples", "점프 게임"), game, ignore=shutil.ignore_patterns("*.o"))     # 다른 시험이 컴파일하며 잠깐 만드는 파일
-files = lambda: {os.path.relpath(os.path.join(d, f), game).replace("\\", "/"): open(os.path.join(d, f), encoding="utf-8").read() for d, _, fs in os.walk(game) for f in fs}
+files = lambda: {os.path.relpath(os.path.join(d, f), game).replace("\\", "/"): open(os.path.join(d, f), encoding="utf-8").read() for d, _, fs in os.walk(game) for f in fs if f.endswith((".mika", ".txt"))}
 # 엔진의 예전 이름으로 쓴 게임도 열면 고쳐져서 컴파일된다
 old = [f for f in files() if f.count("/") == 2 and not f.endswith("_scene.mika")]
 for f in old:
@@ -189,6 +197,20 @@ if (a[0] == 'app-server') {{
   }}).on('close', () => {{ p.kill(); process.exit(0); }});
   await new Promise(() => {{}});
 }}
+const drawing = a.some(x => x.includes('draw.md'));
+if (drawing) {{
+  // 그림 도구는 가짜 서버로 흉내 낼 수 없다. Codex가 하듯 자기 폴더에 그림을 남긴다
+  const fs = await import('node:fs'), id = crypto.randomUUID(), to = process.env.CODEX_HOME + '/generated_images/' + id;
+  fs.appendFileSync({json.dumps(os.path.join(temp, "draws.txt"))}, JSON.stringify([a, fs.readFileSync(0, 'utf8')]) + '\\n');
+  fs.mkdirSync(to, {{ recursive: true }});
+  fs.copyFileSync({json.dumps(PIC)}, to + '/a.png');
+  console.log(JSON.stringify({{ type: 'thread.started', thread_id: id }}));
+  console.log(JSON.stringify({{ type: 'turn.completed', usage: {{ input_tokens: 0, output_tokens: 0 }} }}));
+  process.exit(0);
+}}
+// 진짜 Codex처럼 id가 두 번 든 웹 검색 소식
+if (a[0] == 'exec') (await import('node:fs')).writeFileSync({json.dumps(os.path.join(temp, "exec.txt"))}, a.join(' '));
+if (a[0] == 'exec') console.log('{{"type":"item.completed","item":{{"id":"a","type":"web_search","id":"b","query":"코요테 타임"}}}}');
 if (a[0] == 'exec') a.splice(1, 0, ...{json.dumps(more)});
 process.exit(spawnSync(process.execPath, [{json.dumps(codex)}, ...a], {{ stdio: 'inherit', windowsHide: true }}).status ?? 1);
 """)
@@ -299,6 +321,24 @@ try:
     type_("/바뀐것"); until("+ class Chaser"); ready()
     type_("/되돌리기"); until("되돌림  " + P, times=2); ready(); ok("또 되돌리기", files() == start)
 
+    if codex:
+        mine = os.path.join(temp, "내 별.png"); shutil.copy(PIC, mine)
+        results.clear(); type_(f'"{mine}" 그림을 넣어 줘'); until("그림을 넣었어요.", 60); ready()
+        s, lines = screen(), files().get("sources/index.txt", "").split("\n")
+        ok("붙인 그림을 AI에게 보낸다", "첨부1  내 별.png" in s and '"media_type": "image/png"' in next(a[3] for a in asks if a[0] == "그림을 넣어 줘"), s[-1500:])
+        ok("그림을 소스로 넣는다", lines[:3] == ["next\t3", "1\t내 별\tai-1.png", "2\t용\tai-3.png"], lines)
+        size = lambda n: tuple(int.from_bytes(open(os.path.join(game, "sources", n), "rb").read()[k:k + 4], "big") for k in (16, 20))
+        ok("크기를 맞춘다", max(size("ai-1.png")) == 64 and max(size("ai-3.png")) == 100, [size("ai-1.png"), size("ai-3.png")])
+        ok("소스를 보여 주고 바깥 그림은 막는다", len(results) == 5 and [bool(e) for e, _ in results] == [False] * 4 + [True] and "iVBOR" in str(results[3]), [str(r)[:200] for r in results])
+        draws = [json.loads(l) for l in open(os.path.join(temp, "draws.txt"), encoding="utf-8")]
+        ok("그림 도구만 켠다", len(draws) == 2 and "빨간 용" in draws[0][1] and all(d[0][d[0].index("image_generation") - 1] == "--enable" and d[0][d[0].index("shell_tool") - 1] == "--disable" for d in draws), draws)
+        type_("/undo"); until("되돌림  sources/index.txt"); ready(); ok("넣은 그림을 되돌린다", files() == start, set(files().items()) ^ set(start.items()))
+        type_("/그림 파란 별, 픽셀아트"); until("게임 소스로 넣었어요", 40); ready(); ok("명령으로 그림을 만든다", "\t파란 별\t" in files()["sources/index.txt"], files().get("sources/index.txt"))
+        type_("/undo"); until("되돌림  sources/index.txt", times=2); ready(); ok("명령으로 만든 것도 되돌린다", files() == start)
+        type_(f"http://127.0.0.1:{server.server_port}/pic.png 링크 그림은 뭐야"); until("링크를 봤어요.", 40); ready(); ok("링크의 그림을 연다", "첨부2  http" in screen(), screen()[-600:])
+        count = len(asks); type_("C:\\없는곳\\a.png 봐 줘"); until("파일이 없어요"); ready(); ok("없는 파일은 보내지 않는다", len(asks) == count)
+        type_("/검색 점프"); until("ChatGPT로 이야기할 때"); ready()
+
     press(9, "\t", 0x10); until("⏸ 계획 모드"); results.clear()
     type_("계획만 세워 봐"); until("이렇게 할게요."); ready()
     ok("계획 모드에서는 쓰지 못한다", results and results[0][0] and files() == start and "계획 모드입니다" in asks[-1][3], results)
@@ -355,6 +395,7 @@ try:
         count = len(sent); type_("한 번 더"); until(korean + "가 다 했어요.", 60, 2); ready()
         ok(name + ": 대화를 이어 간다", "하나 만들어 줘" in sent[count] and "이어받습니다" in sent[count], sent[count][-600:])
         if name == "codex":
+            ok("codex: 웹 검색을 보여 준다", "웹 검색  코요테 타임" in screen(), screen()[-800:])
             type_("/사용량"); until("쓴 만큼만 세요", 40, 2); ready()
             ok("codex: 한도가 입력 줄 옆에 나온다", "5시간 42% · 주간 77%" in screen(), screen()[-500:])
             spent = json.load(open(os.path.join(env["MIKA_CLI_HOME"], "usage.json")))
@@ -368,10 +409,11 @@ try:
     if codex:
         flat = " ".join(others["codex"])
         ok("codex: 바깥 파일은 쓰지 못한다", "apply_patch" in flat and not any("hacked.txt" in fs for _, _, fs in os.walk(temp)))
+        ok("codex: 웹 검색을 켠다", 'web_search="live"' in open(os.path.join(temp, "exec.txt"), encoding="utf-8").read())
         ok("codex: 셸이 없다", "exec_command" not in flat.split("Object.keys(tools)")[-1], flat[-800:])
     if gemini:
         got = [f["name"] for t in json.loads(others["gemini"][0])["tools"] for f in t["functionDeclarations"]]
-        ok("gemini: 게임 도구만 준다", len(got) == 8 and all(n.startswith("mcp_mikaengine_game_") for n in got), got)
+        ok("gemini: 게임 도구만 준다", len(got) == 11 and all(n.startswith("mcp_mikaengine_game_") for n in got), got)
     type_("/exit"); p.wait(10); ok("끝내기", p.returncode == 0, p.returncode)
     ok("임시 파일을 치운다", not [f for f in os.listdir(env["MIKA_CLI_HOME"]) if f.startswith("mcp-")])
 finally:

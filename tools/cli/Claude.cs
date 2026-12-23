@@ -116,7 +116,7 @@ sealed class Claude(Engine engine, Tools tools) : Ai(engine, tools)
     }
 
     /// 한 번 말하고 답이 끝날 때까지 화면에 옮긴다. 문제가 있으면 그 글, 없으면 ""
-    public override async Task<string> Ask(string text, CancellationToken stop)
+    public override async Task<string> Ask(string text, IReadOnlyList<Shown> pictures, CancellationToken stop)
     {
         if (process is null or { HasExited: true }) { Restart(); await Start(); }
         bool said = false, stopped = false;
@@ -124,7 +124,9 @@ sealed class Claude(Engine engine, Tools tools) : Ai(engine, tools)
         string failure = "";
         try
         {
-            await Send(new JsonObject { ["type"] = "user", ["message"] = new JsonObject { ["role"] = "user", ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text }) } });
+            var content = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text });
+            foreach (var p in pictures) content.Add(new JsonObject { ["type"] = "image", ["source"] = new JsonObject { ["type"] = "base64", ["media_type"] = "image/png", ["data"] = Convert.ToBase64String(await File.ReadAllBytesAsync(p.File, stop)) } });
+            await Send(new JsonObject { ["type"] = "user", ["message"] = new JsonObject { ["role"] = "user", ["content"] = content } });
             var wait = stop;
             CancellationTokenSource? grace = null;
             while (true)

@@ -11,6 +11,7 @@ import core.expr
 import core.trial
 import core.sources
 import core.guard
+import editor.ai
 import editor.files
 import editor.keymap
 from core.model import Project, Scene, Obj
@@ -435,6 +436,11 @@ lw.folder = ".mika/shelf"
 lw.start("")
 run(lw, 3)
 t.ok("소스 로드", "b.png" in lw.loaded && lw.log.len() == 1)
+t.same("검사는 게임 폴더의 소스를 본다", "\n".join(ai.inspect(open(`[{"name":"o","scripts":[{"op":"on_start","body":[{"op":"load_source","args":["몬스터 2"]}]}]}]`).p, blocks.Catalog(), "", ".mika/shelf")), "")
+sources.Shelf late = sources.Shelf(".mika/shelf")
+sh2.add("c.png", "밖에서")
+t.ok("바깥에서 바뀐 소스 목록을 안다", (file.read(".mika/shelf/sources/index.txt") else "") != late.text && sh2.text == (file.read(".mika/shelf/sources/index.txt") else ""))
+sh2.remove(sh2.find("밖에서"))
 
 function imageFlaws(string body) -> string {
     Project q = model.parseProject("{\"scenes\":[{\"name\":\"s\",\"objects\":[{\"name\":\"o\",\"shape\":\"image\",\"image\":\"몬스터\",\"scripts\":[{\"op\":\"on_start\",\"body\":[${body}]}]}]}]}") else null

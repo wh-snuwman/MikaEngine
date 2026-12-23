@@ -16,6 +16,7 @@ class Shelf {
         string this.folder = folder     // 게임 폴더
         list<Source> this.all = []
         int this.next = 1               // 지운 번호는 다시 쓰지 않는다
+        string this.text = ""           // 마지막으로 읽거나 쓴 목록
         this.read()
     }
     function path(Source s) -> string { return "${this.folder}/sources/${s.file}" }
@@ -23,6 +24,7 @@ class Shelf {
         this.all = []
         this.next = 1
         string text = file.read(this.folder + "/sources/index.txt") else ""
+        this.text = text
         for line in text.replace("\r", "").split("\n") {
             list<string> parts = line.split("\t")
             if (parts.len() == 2 && parts[0] == "next") { this.next = maxInt(int(parts[1]) else 1, this.next) }
@@ -38,6 +40,7 @@ class Shelf {
         string out = "next\t${this.next}\n"
         for s in this.all { out += "${s.id}\t${s.name}\t${s.file}\n" }
         file.write(this.folder + "/sources/index.txt", out) else return
+        this.text = out
         return true
     }
     function find(string ref) -> Source {

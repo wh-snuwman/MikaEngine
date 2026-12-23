@@ -20,10 +20,13 @@ sealed class Tools : IDisposable
     /// 이 주소로 부르면 도구 이름 앞에 game_을 붙인다. Gemini는 자기 도구를 막을 때 이름이 같은 read_file, write_file도 함께 뺀다
     public const string Marked = "/game";
     public bool ReadOnly;       // 계획만 세우는 중
+    public readonly Attach Shown;
+    /// 설명과 바탕 그림으로 새 그림을 만들어 파일 경로를 돌려준다. 지금 누구와 이야기하든 ChatGPT가 그린다
+    public Func<string, string?, bool, CancellationToken, Task<string>> Draw = (_, _, _, _) => throw new ToolError("그림을 만들 수 없어요");
 
     public Tools(Engine engine, Workspace work)
     {
-        (this.engine, Work) = (engine, work);
+        (this.engine, Work, Shown) = (engine, work, new(engine.Work));
         var free = new TcpListener(IPAddress.Loopback, 0);
         free.Start();
         int port = ((IPEndPoint)free.LocalEndpoint).Port;
@@ -39,6 +42,7 @@ sealed class Tools : IDisposable
     public void Dispose()
     {
         http.Close();
+        Shown.Dispose();
         File.Delete(Config);
     }
 
@@ -109,6 +113,12 @@ sealed class Tools : IDisposable
             ("seconds", "integer", "돌릴 시간. 1~30", true), ("input", "string", "누를 키와 시간(초). 예: right@0-2,space@1,click:0:-50@1.5 (click:x:y는 그 자리를 누르기)", false)),
         Tool("look", "게임을 몇 초 돌린 뒤의 화면을 그림으로 본다. 배치, 색, 글자가 어떻게 보이는지 확인할 때만 쓴다. 몇 초 걸린다.",
             ("seconds", "number", "시작하고 몇 초 뒤의 화면인지. 0.5~10", true), ("hold", "string", "그동안 누르고 있을 키. 예: right", false)),
+        Tool("see_image", "그림 하나를 본다. 사용자가 붙인 그림(첨부1)이나 게임의 소스 이름을 쓴다.", ("name", "string", "첨부1 또는 소스 이름", true)),
+        Tool("add_image", "사용자가 붙인 그림을 게임의 소스로 넣는다.",
+            ("from", "string", "첨부1 같은 첨부 이름", true), ("name", "string", "새 소스 이름. 짧은 한국어", true), ("size", "integer", "긴 쪽의 점 수. 16~1024. 보통 게임에서 보일 크기의 두 배. 기본 256", false), ("replace", "boolean", "같은 이름의 소스가 있으면 바꾼다", false)),
+        Tool("make_image", "AI로 새 그림을 만들어 게임의 소스로 넣는다. ChatGPT의 사용량을 쓰고 1분쯤 걸린다. 사용자가 그림이나 그래픽을 바라는 때에만 쓴다.",
+            ("name", "string", "새 소스 이름. 짧은 한국어", true), ("prompt", "string", "무엇을 어떤 화풍, 색, 방향으로 그릴지 자세히. 한 게임의 그림은 화풍을 같게 쓴다", true), ("background", "boolean", "화면을 채우는 배경이면 true. 아니면 배경이 투명한 그림이 된다", false),
+            ("from", "string", "고치거나 참고할 그림. 첨부1 또는 소스 이름", false), ("size", "integer", "긴 쪽의 점 수. 16~1024. 기본은 256, 배경은 960", false), ("replace", "boolean", "같은 이름의 소스가 있으면 바꾼다", false)),
     ];
     static JsonObject Tool(string name, string about, params (string Name, string Type, string About, bool Need)[] args)
     {
@@ -141,6 +151,16 @@ sealed class Tools : IDisposable
                 byte[] png = await engine.Look(Work, at, keys, Stop);
                 return Result(new JsonObject { ["type"] = "image", ["data"] = Convert.ToBase64String(png), ["mimeType"] = "image/png" }, false);
             }
+            if (name == "see_image")
+            {
+                string which = Text(args, "name");
+                Note("그림 보기", which);
+                (byte[] p, int w, int h) = Art.Load(Picture(which), which);
+                (p, w, h) = Art.Shrink(p, w, h, 1024, false);
+                string file = Path.Combine(engine.Work, $"see-{Environment.ProcessId}.png");
+                try { Art.Save(file, p, w, h); return Result(new JsonObject { ["type"] = "image", ["data"] = Convert.ToBase64String(File.ReadAllBytes(file)), ["mimeType"] = "image/png" }, false); }
+                finally { File.Delete(file); }
+            }
             return Result(Words(await Do(name, args)), false);
         }
         catch (ToolError e)
@@ -154,7 +174,25 @@ sealed class Tools : IDisposable
     }
     static JsonObject Words(string text) => new() { ["type"] = "text", ["text"] = text };
     static JsonObject Result(JsonNode content, bool bad) => new() { ["content"] = new JsonArray(content), ["isError"] = bad };
-    static void Note(string what, string about = "")
+    string Picture(string name) => Shown.Find(name)?.File ?? Work.PictureFile(name) ?? throw new ToolError($"'{name}' 그림이 없어요. list_files로 소스 이름을 확인하세요");
+    /// 그림을 만들어 소스로 넣는다. 넣은 이름과 크기를 돌려준다
+    public async Task<(string Name, int Width, int Height)> Make(string name, string prompt, bool background, string from, int size, bool replace, CancellationToken stop)
+    {
+        string? file = from == "" ? null : Picture(from);
+        Screen.Status("ChatGPT가 그림을 그리는 중");
+        return Keep(name, await Draw(prompt, file, background, stop), size > 0 ? size : background ? 960 : 256, !background, replace);
+    }
+    (string Name, int Width, int Height) Keep(string name, string file, int size, bool trim, bool replace)
+    {
+        (byte[] p, int w, int h) = Art.Load(file, name);
+        (p, w, h) = Art.Shrink(p, w, h, Math.Clamp(size, 16, 1024), trim);
+        name = Work.AddPicture(name, p, w, h, replace);
+        foreach (string l in new Art(Work.PictureFile(name)!, !trim).Draw(Math.Min(Screen.Wide - 6, trim ? 32 : 56), "photo")) Screen.Line("     " + l);
+        Screen.Under($"소스 \"{name}\"  {Screen.Dim($"{w}x{h}")}");
+        return (name, w, h);
+    }
+    static string Added((string Name, int Width, int Height) p) => $"소스 \"{p.Name}\"({p.Width}x{p.Height})로 넣었습니다. 쓰려면 오브젝트의 모양을 image로, this.image = \"{p.Name}\"로 하고 onStart에서 this.loadSource(\"{p.Name}\")를 부르세요. 오브젝트 크기는 그림의 비율에 맞추세요.";
+    internal static void Note(string what, string about = "")
     {
         Screen.Line($"{Screen.Accent("●")} {what}  {Screen.Dim(about)}");
         Screen.Status(what);
@@ -165,10 +203,11 @@ sealed class Tools : IDisposable
     static double Number(JsonObject args, string name) =>
         args[name] is JsonValue v && double.TryParse(v.ToString(), System.Globalization.CultureInfo.InvariantCulture, out double n) ? n : throw new ToolError($"{name}에는 숫자가 필요해요");
 
+    static bool Yes(JsonObject args, string name) => args[name] is JsonValue v && v.ToString() == "true";
     async Task<string> Do(string name, JsonObject args)
     {
         string path = name is "read_file" or "write_file" or "edit_file" or "delete_file" ? Text(args, "path") : "";
-        if (ReadOnly && name is ("write_file" or "edit_file" or "delete_file")) throw new ToolError("계획 모드라 파일을 고칠 수 없어요. 무엇을 어떻게 고칠지 말로만 정리하세요");
+        if (ReadOnly && name is ("write_file" or "edit_file" or "delete_file" or "add_image" or "make_image")) throw new ToolError("계획 모드라 파일을 고칠 수 없어요. 무엇을 어떻게 고칠지 말로만 정리하세요");
         switch (name)
         {
             case "list_files":
@@ -202,6 +241,14 @@ sealed class Tools : IDisposable
                 Note("모의 실행", $"{seconds}초  {input}");
                 if (Work.Dirty) await engine.Check(Work, Stop);
                 return await engine.Simulate(Work, seconds, input, Stop);
+            case "add_image":
+                string which = Text(args, "from");
+                if (Shown.Find(which) is not { } given) throw new ToolError($"'{which}' 첨부가 없어요");
+                Note("그림 넣기", $"{which}  {given.From}");
+                return Added(Keep(Text(args, "name"), given.File, args["size"] == null ? 256 : (int)Number(args, "size"), true, Yes(args, "replace")));
+            case "make_image":
+                Note("그림 만들기", Text(args, "prompt"));
+                return Added(await Make(Text(args, "name"), Text(args, "prompt"), Yes(args, "background"), Text(args, "from", false), args["size"] == null ? 0 : (int)Number(args, "size"), Yes(args, "replace"), Stop));
             default:
                 throw new ToolError("없는 도구예요: " + name);
         }

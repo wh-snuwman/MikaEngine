@@ -62,7 +62,7 @@ function sync(string folder) -> list<string> {
     dict<string:string> disk = {}
     for path in now.paths { disk[path] = (file.read(folder + "/" + path) else "").replace("\r", "") }
     store.save(folder, now, disk) else return
-    list<string> bad = ai.inspect(p, cat, "")
+    list<string> bad = ai.inspect(p, cat, "", folder)
     return bad.len() > 0 ? bad : ai.compileCheck(p, cat)
 }
 
@@ -98,7 +98,7 @@ function run(string folder, int seconds, string input) -> bool {
     for part in input.split(",") {
         if (part.trim() != "") { presses.push(Press(part)) }
     }
-    var w = runtime.Runner(p, ".", cat, sound.Sound(false))
+    var w = runtime.Runner(p, folder, cat, sound.Sound(false))
     w.start("")
     print(state(w, 0))
     for i in (1..seconds * 60) {

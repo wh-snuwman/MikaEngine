@@ -5,6 +5,9 @@ namespace MikaEngine.Cli;
 /// 부탁을 잘못 들어준 것이 아니라 AI가 고쳐서 다시 부르면 되는 문제
 sealed class ToolError(string message) : Exception(message);
 
+/// 소스 저장소에 있는 그림 하나. 형식은 src\core\sources.mika 와 같다
+sealed record Picture(int Id, string Name, string File);
+
 /// 게임 폴더 하나. AI는 여기 있는 게임 파일만 읽고 쓴다.
 sealed class Workspace(string folder)
 {
@@ -12,11 +15,12 @@ sealed class Workspace(string folder)
     public string Name => Path.GetFileName(Folder);
     public bool Dirty;                                  // 고친 뒤 아직 검사하지 않았다
 
-    /// 지금 있는 게임 파일: 경로 -> 내용. 자동으로 만드는 main.mika도 되돌리기에 필요해서 함께 담는다
+    const string Index = "sources/index.txt";
+    /// 지금 있는 게임 파일: 경로 -> 내용. 자동으로 만드는 main.mika와 소스 목록도 되돌리기에 필요해서 함께 담는다
     public SortedDictionary<string, string> Files()
     {
         var all = new SortedDictionary<string, string>(StringComparer.Ordinal);
-        foreach (string name in new[] { "main.mika", "project.mika" }) Add(name);
+        foreach (string name in new[] { "main.mika", "project.mika", Index }) Add(name);
         string scenes = Path.Combine(Folder, "scenes");
         if (Directory.Exists(scenes))
             foreach (string dir in Directory.GetDirectories(scenes))
@@ -31,10 +35,57 @@ sealed class Workspace(string folder)
     public string List()
     {
         var s = new StringBuilder();
-        foreach (var (path, text) in Files()) if (path != "main.mika") s.Append(path).Append($"  ({text.Count(c => c == '\n')}줄)\n");
-        string sources = Path.Combine(Folder, "sources");
-        if (Directory.Exists(sources)) foreach (string f in Directory.GetFiles(sources)) s.Append($"sources/{Path.GetFileName(f)}  (소스 파일. 읽기 전용)\n");
+        foreach (var (path, text) in Files()) if (path is not ("main.mika" or Index)) s.Append(path).Append($"  ({text.Count(c => c == '\n')}줄)\n");
+        foreach (var p in Pictures()) s.Append($"소스 \"{p.Name}\"  (그림. see_image로 볼 수 있음)\n");
         return s.ToString();
+    }
+
+    // ---- 소스 저장소 ----
+    static bool Plain(string p) => p.Length > 0 && p.Trim() == p && !p.EndsWith('.') && p.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
+    static bool Linked(string at) => Path.Exists(at) && (File.GetAttributes(at) & FileAttributes.ReparsePoint) != 0;
+    public List<Picture> Pictures()
+    {
+        string at = Path.Combine(Folder, Index);
+        if (!File.Exists(at)) return [];
+        return [.. File.ReadAllText(at).Replace("\r", "").Split('\n').Select(l => l.Split('\t')).Where(p => p.Length == 3 && int.TryParse(p[0], out int id) && id > 0 && Plain(p[2])).Select(p => new Picture(int.Parse(p[0]), p[1], p[2]))];
+    }
+    /// 이름이나 번호로 찾은 소스의 파일. 폴더 바깥으로 이어진 것은 열지 않는다
+    public string? PictureFile(string name)
+    {
+        var all = Pictures();
+        if ((all.Find(p => p.Name == name) ?? all.Find(p => name == $"{p.Id}" || name == $"#{p.Id}" || name == p.File)) is not { } hit) return null;
+        string folder = Path.Combine(Folder, "sources"), at = Path.Combine(folder, hit.File);
+        return File.Exists(at) && !Linked(folder) && !Linked(at) ? at : null;
+    }
+    /// 그림을 소스로 넣고 정해진 이름을 돌려준다. replace면 같은 이름의 소스가 새 그림을 가리키게 한다. 예전 파일은 되돌릴 때 쓰도록 남긴다
+    public string AddPicture(string name, byte[] all, int w, int h, bool replace)
+    {
+        string folder = Path.Combine(Folder, "sources"), at = Path.Combine(Folder, Index);
+        if (Linked(folder) || Linked(at)) throw new ToolError("바로 가기로 이어진 소스 폴더에는 쓸 수 없어요");
+        Directory.CreateDirectory(folder);
+        var lines = (File.Exists(at) ? File.ReadAllText(at) : "next\t1\n").Replace("\r", "").Split('\n', StringSplitOptions.RemoveEmptyEntries).ToList();
+        var there = Pictures();
+        int n = 1;
+        while (File.Exists(Path.Combine(folder, $"ai-{n}.png"))) n++;
+        string file = $"ai-{n}.png";
+        Art.Save(Path.Combine(folder, file), all, w, h);
+        name = string.Concat(name.Where(c => !char.IsControl(c) && c is not ('"' or '\\'))).Trim();
+        if (name == "") name = "그림";
+        if (replace && there.Find(p => p.Name == name) is { } old) lines[lines.FindIndex(l => l.StartsWith(old.Id + "\t") && l.EndsWith("\t" + old.File))] = $"{old.Id}\t{name}\t{file}";
+        else
+        {
+            string free = name;
+            for (int i = 2; there.Any(p => p.Name == free || $"{p.Id}" == free); i++) free = $"{name} {i}";
+            name = free;
+            int next = lines.Where(l => l.StartsWith("next\t")).Select(l => int.TryParse(l[5..], out int v) ? v : 1).Append(1).Concat(there.Select(p => p.Id + 1)).Max();
+            lines.RemoveAll(l => l.StartsWith("next\t"));
+            lines.Insert(0, $"next\t{next + 1}");
+            lines.Add($"{next}\t{name}\t{file}");
+        }
+        // 편집기가 반쯤 쓴 목록을 읽지 않게 한 번에 바꾼다
+        File.WriteAllText(at + ".new", string.Join("\n", lines) + "\n");
+        File.Move(at + ".new", at, true);
+        return name;
     }
 
     /// 쓸 수 있는 경로만 실제 경로로 바꾼다
@@ -42,7 +93,7 @@ sealed class Workspace(string folder)
     {
         path = path.Replace('\\', '/');
         var parts = path.Split('/');
-        bool plain = parts.All(p => p.Length > 0 && p.Trim() == p && !p.EndsWith('.') && p.IndexOfAny(Path.GetInvalidFileNameChars()) < 0);
+        bool plain = parts.All(Plain);
         if (!plain || path != "project.mika" && path != "main.mika" && !(parts.Length == 3 && parts[0] == "scenes" && parts[2].EndsWith(".mika")))
             throw new ToolError($"쓸 수 없는 경로예요: {path}. project.mika 또는 scenes/장면/이름.mika 만 됩니다");
         if (write && path == "main.mika") throw new ToolError("main.mika는 엔진이 만들어요. 고치지 않아도 됩니다");
@@ -51,7 +102,7 @@ sealed class Workspace(string folder)
         foreach (string p in parts)
         {
             at = Path.Combine(at, p);
-            if (Path.Exists(at) && (File.GetAttributes(at) & FileAttributes.ReparsePoint) != 0) throw new ToolError("바로 가기로 이어진 파일은 쓸 수 없어요: " + path);
+            if (Linked(at)) throw new ToolError("바로 가기로 이어진 파일은 쓸 수 없어요: " + path);
         }
         return at;
     }

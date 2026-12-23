@@ -37,7 +37,7 @@ function sendAsk(Session app, string text) -> void {
     j.effort = app.set.text("aiEffort")
     j.tries = int(app.set.num("aiTries"))
     app.job = j
-    async ai.work(j, Catalog(), model.parseProject(model.dump(app.p)) else app.p, prompt, files.work())
+    async ai.work(j, Catalog(), model.parseProject(model.dump(app.p)) else app.p, prompt, files.work(), app.folder)
 }
 function pollAsk(Session app) -> void {
     if (app.job == null || !app.job.done) {
