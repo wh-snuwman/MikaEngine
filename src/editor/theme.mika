@@ -3,7 +3,7 @@
 // 설정의 배경 고르기: bg panel edit soft line
 function looks() -> dict<string:list<string>> {
     return {
-        "navy": ["#0d0f14", "#13161d", "#171b23", "#222734", "#232936"],
+        "navy": ["#0d0f14", "#17191f", "#13151b", "#262832", "#343641"],
         "gray": ["#161618", "#1c1c1f", "#222226", "#2e2e34", "#2f2f36"],
         "black": ["#030304", "#09090b", "#0f0f12", "#1c1c21", "#212127"]
     }
@@ -12,30 +12,30 @@ function looks() -> dict<string:list<string>> {
 class Theme {
     function init() {
         string this.bg = "#0d0f14"          // 가장 깊은 바탕
-        string this.panel = "#13161d"       // 패널
-        string this.edit = "#171b23"        // 블록과 코드를 쓰는 곳
-        string this.soft = "#222734"        // 칸, 마우스가 올라간 줄
-        string this.line = "#232936"
-        string this.ink = "#eef1f6"
-        string this.dim = "#9aa4b5"
-        string this.faint = "#6c7689"
-        string this.main = "#5b7cfa"
-        string this.pick = "#26325c"        // 고른 줄
-        string this.go = "#22b07d"
-        string this.stop = "#f0616d"
-        string this.warn = "#dfa53a"
+        string this.panel = "#17191f"       // 패널
+        string this.edit = "#13151b"        // 블록과 코드를 쓰는 곳
+        string this.soft = "#262832"        // 칸, 마우스가 올라간 줄
+        string this.line = "#343641"
+        string this.ink = "#ececf4"
+        string this.dim = "#b6b8c8"
+        string this.faint = "#9599ad"
+        string this.main = "#c396ff"
+        string this.pick = "#392f50"        // 고른 줄
+        string this.go = "#006b78"
+        string this.stop = "#ff7589"
+        string this.warn = "#f4bc69"
         // 구문 색
-        string this.word = "#c792ea"
-        string this.call = "#66bfff"
-        string this.kind = "#f0cb6b"
-        string this.str = "#a5d48a"
-        string this.num = "#f5a271"
-        string this.note = "#647184"
+        string this.word = "#dc98ff"
+        string this.call = "#78cfff"
+        string this.kind = "#5ae0dc"
+        string this.str = "#f4c889"
+        string this.num = "#b1de87"
+        string this.note = "#919caf"
         // 색 위에 얹는 것
         string this.bright = "#ffffff"      // 색 단추의 글, 고른 것의 테두리, 커서, 옅게 밝히기
         string this.shadow = "#000000"      // 어둡게 덮기
         string this.stopFill = "#b83a45"    // 정지 단추
-        string this.select = "#2b4f96"      // 고른 글자
+        string this.select = "#51406e"      // 고른 글자
         string this.also = "#7fa5ff"        // 함께 고른 오브젝트의 테두리
         string this.scroll = "#8d99a9"      // 스크롤 막대와 무대의 격자
         string this.tip = "#0b0d12"         // 도움말 풍선
@@ -46,9 +46,9 @@ class Theme {
         // 블록. 종류마다의 색은 core/blocks.mika의 colors에 있다
         string this.blockInk = "#ffffff"    // 블록 위의 글과 표시
         string this.blockDim = "#c3ccd8"    // 덜 중요한 글
-        string this.slot = "#ffffff"        // 값 칸
-        string this.slotHot = "#d6e6ff"
-        string this.slotInk = "#1b2430"
+        string this.slot = "#111217"        // 값 칸
+        string this.slotHot = "#392f50"
+        string this.slotInk = "#ececf4"
         string this.slotNone = "#888888"    // 색이 비어 있는 색 칸
         string this.data = "#c149b0"        // 변수 칸
         string this.dataHot = "#d566c4"

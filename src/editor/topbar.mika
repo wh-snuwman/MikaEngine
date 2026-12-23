@@ -1,3 +1,6 @@
+import editor.chrome
+import editor.stageview
+import editor.hierarchy
 // 맨 위 메뉴 줄
 import editor.files
 from editor.ui import UI
@@ -19,15 +22,15 @@ function topBar(Session app, float w) -> void {
     UI u = app.ui
     app.g.rect(0.0, 0.0, w, 48.0, 0.0, app.t.bg)
     app.g.rect(0.0, 47.0, w, 1.0, 0.0, app.t.line)
-    app.g.imageAt(app.g.image("src/assets/logo.png"), 23.0, 24.0, 22.0, 22.0, 0.0, 1.0, false)
+    app.g.imageAt(app.g.image("src/assets/workspace-logo.png"), 23.0, 24.0, 22.0, 22.0, 0.0, 1.0, false)
     float x = 42.0
     list<string> names = ["파일", "편집", "오브젝트", "소스", "설정", "DOCS"]
     list<string> kinds = ["file", "edit", "objects", "sources", "settings", "docs"]
     for i in (0..names.len() - 1) {
-        float mw = app.g.textWidth(names[i], 13.0, false) + 20.0
+        float mw = app.g.textWidth(names[i], 13.0, false) + (w < 1020.0 ? 10.0 : 16.0)
         bool open = app.popup == kinds[i]
         bool hot = u.over(x, 8.0, mw, 32.0)
-        if (hot || open) { app.g.rect(x, 8.0, mw, 32.0, 8.0, app.t.soft) }
+        if (hot || open) { app.g.rect(x, 8.0, mw, 32.0, 4.0, app.t.soft) }
         app.g.textCenter(names[i], x, 8.0, mw, 32.0, 13.0, false, hot || open ? app.t.ink : app.t.dim)
         u.spot("top:" + names[i], x, 8.0, mw, 32.0)
         if (hot && u.pressed) {
@@ -45,10 +48,22 @@ function topBar(Session app, float w) -> void {
         }
         x += mw + 2.0
     }
-    string state = app.saveAt > 0.0 || app.touched ? "저장하는 중" : (app.unsaved ? "저장 안 됨" : "저장됨")
-    bool news = app.status != "" && time.now() < app.statusEnd
-    float sx = maxFloat(app.midX + app.midW + 14.0, x + 14.0)
-    app.g.text(app.g.fit(news ? app.status : "${app.p.name}  ·  ${state}", 13.0, false, w - sx - 130.0), sx, 15.0, 13.0, news ? app.t.ink : app.t.faint)
+    float controls = maxFloat(x + 6.0, floor(w * 0.5) - 36.0)
+    if (controls - x > 106.0) {
+        app.g.text(app.g.fit(app.p.name + "  /  " + app.scene().name, 13.0, false, controls - x - 28.0), x + 14.0, 15.0, 13.0, app.t.ink)
+    }
+    stageview.playBar(app, controls, 8.0, 72.0)
+    if (w - controls > 320.0 && !app.big) {
+        if (chrome.tool(app, 14, "계층 표시", w - 238.0, 8.0, app.treeOpen())) { hierarchy.toggleTree(app) }
+        if (chrome.tool(app, 15, "하단 표시", w - 202.0, 8.0, app.dockOpen && app.dock != "AI")) {
+            app.dockOpen = !app.dockOpen || app.dock == "AI"
+            if (app.dock == "AI") { app.dock = "콘솔" }
+        }
+        if (chrome.tool(app, 16, "속성 표시", w - 166.0, 8.0, !app.hideRight)) {
+            if (app.dock == "AI") { app.dockOpen = false }
+            app.hideRight = !app.hideRight
+        }
+    }
     if (app.buildFor == "export") {
         u.button(w - 118.0, 8.0, 108.0, 32.0, "빌드 ${int(time.now() - app.buildStart)}초", "off")
     } else if (u.button(w - 118.0, 8.0, 108.0, 32.0, "exe 빌드", "plain")) {

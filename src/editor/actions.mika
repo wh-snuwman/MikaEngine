@@ -254,8 +254,8 @@ function blockAct(Session app, string what) -> bool {
             app.canvas.askKind = s.params[0].kind
             app.canvas.askBlock = now
             app.canvas.askParam = 0
-            app.canvas.askX = app.midX + app.midW + 270.0
-            app.canvas.askY = 120.0
+            app.canvas.askX = (app.midX + app.midW * 0.5) / app.zoneOf("블록")
+            app.canvas.askY = (app.scriptY + 50.0) / app.zoneOf("블록")
         }
     }
     return true
@@ -367,7 +367,7 @@ function objectAct(Session app, string what) -> bool {
     } else if (what == "newObject" || what == "newText") {
         objects.addObject(app, what == "newObject" ? "오브젝트" : "글상자", what == "newObject" ? "rect" : "text")
     } else if (what == "colorPicker") {
-        if (app.obj() != null) { app.openPopup("color", app.midX + 20.0, 260.0) }
+        if (app.obj() != null) { app.openPopup("color", app.midX + app.midW + 12.0, 126.0) }
     } else {
         return false
     }

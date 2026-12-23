@@ -1,0 +1,75 @@
+// 작업 공간 아이콘. src/assets/icons/workspace.ps1의 8열 시트와 같은 순서.
+from editor.session import Session
+import editor.ai
+
+function icon(Session app, int cell, float x, float y, float size, float alpha) -> void {
+    app.g.imageCell(app.g.image("src/assets/icons/workspace.png"), x, y, size, size, 0.0, alpha, false, 8, 3, cell)
+}
+function tool(Session app, int cell, string name, float x, float y, bool active) -> bool {
+    bool hot = app.ui.over(x, y, 32.0, 32.0)
+    if (active || hot) { app.g.rect(x, y, 32.0, 32.0, 4.0, active ? app.t.pick : app.t.soft) }
+    icon(app, cell, x + 16.0, y + 16.0, 18.0, hot || active ? 1.0 : 0.77)
+    app.ui.spot(name, x, y, 32.0, 32.0)
+    app.ui.hint(x, y, 32.0, 32.0, name)
+    return hot && app.ui.pressed
+}
+function tab(Session app, int cell, string label, float x, float y, float width, bool on) -> bool {
+    app.ui.spot(label, x, y, width, 32.0)
+    bool hot = app.ui.over(x, y, width, 32.0)
+    if (hot) { app.g.rect(x, y, width, 32.0, 0.0, app.t.soft) }
+    icon(app, cell, x + 18.0, y + 16.0, 16.0, hot || on ? 1.0 : 0.68)
+    app.g.text(label, x + 32.0, y + 7.0, 13.0, on || hot ? app.t.ink : app.t.dim)
+    if (on) { app.g.rect(x, y + 30.0, width, 2.0, 0.0, app.t.main) }
+    return hot && app.ui.pressed
+}
+function filesPanel(Session app, float x, float y, float w, float h) -> void {
+    app.g.rect(x, y, w, h, 0.0, app.t.panel)
+    app.g.rect(x, y, w, 1.0, 0.0, app.t.line)
+    icon(app, 0, x + 19.0, y + 17.0, 16.0, 1.0)
+    app.g.text("파일", x + 34.0, y + 8.0, 13.0, app.t.ink)
+    app.g.text(app.g.fit(app.scene().name, 12.0, false, w - 82.0), x + 76.0, y + 9.0, 12.0, app.t.faint)
+    float top = y + 34.0
+    float height = h - 34.0
+    float offset = app.ui.scroll("files:" + app.scene().name, x, top, w, height, float(app.scene().objects.len()) * 25.0)
+    app.g.clip(x, top, w, height)
+    float row = top - offset
+    for obj in app.scene().objects {
+        if (row >= top + height) { break }
+        if (row + 25.0 > top) {
+            bool hot = app.ui.over(x, top, w - 8.0, height) && app.ui.over(x, row, w - 8.0, 25.0)
+            bool selected = app.picked == obj.name
+            if (hot || selected) { app.g.rect(x + 5.0, row, w - 12.0, 25.0, 3.0, selected ? app.t.pick : app.t.soft) }
+            icon(app, 6, x + 24.0, row + 12.5, 15.0, 0.85)
+            string title = ai.fileOf(obj)
+            app.g.mono(app.g.monoFit(title, 12.0, w - 48.0), x + 39.0, row + 5.0, 12.0, selected ? app.t.ink : app.t.dim)
+            if (hot) {
+                app.ui.tip = title
+                if (app.ui.pressed) {
+                    app.picked = obj.name
+                    app.also = []
+                    app.view = 2
+                }
+            }
+            if (row >= top && row + 25.0 <= top + height) { app.ui.spot("script:" + obj.name, x + 9.0, row, w - 20.0, 25.0) }
+        }
+        row += 25.0
+    }
+    app.g.unclip()
+    app.ui.scrollBar("files:" + app.scene().name, x + w - 7.0, top, height, offset, float(app.scene().objects.len()) * 25.0)
+}
+function status(Session app, float w, float y) -> void {
+    app.g.rect(0.0, y, w, 24.0, 0.0, app.t.bg)
+    app.g.rect(0.0, y, w, 1.0, 0.0, app.t.line)
+    int count = app.problems.len()
+    icon(app, count > 0 ? 19 : 18, 20.0, y + 12.0, 15.0, 0.9)
+    app.g.text("${count}", 33.0, y + 4.0, 12.0, count > 0 ? app.t.stop : app.t.dim)
+    if (app.ui.clicked(0.0, y, 68.0, 24.0)) {
+        app.dock = "문제"
+        app.dockOpen = true
+    }
+    app.ui.hint(0.0, y, 68.0, 24.0, "문제")
+    bool news = app.status != "" && time.now() < app.statusEnd
+    string saved = app.saveAt > 0.0 || app.touched ? "저장 중" : (app.unsaved ? "저장 안 됨" : "저장됨")
+    app.g.text(app.g.fit(news ? app.status : saved, 12.0, false, w - 270.0), 72.0, y + 4.0, 12.0, news ? app.t.ink : app.t.faint)
+    if (app.view > 0 && app.obj() != null) { app.g.mono("Ln ${app.code.row + 1}   Col ${app.code.col + 1}", w - 166.0, y + 5.0, 12.0, app.t.dim) }
+}

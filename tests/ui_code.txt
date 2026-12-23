@@ -1,5 +1,7 @@
 # 블록과 코드를 오가며 고치기. 예제 "점프 게임"의 몬스터
 wait 10
+tap 분할
+wait 4
 pick 몬스터
 wait 5
 expect synced yes

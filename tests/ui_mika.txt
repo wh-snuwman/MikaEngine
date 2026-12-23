@@ -1,5 +1,7 @@
 # 문법을 두루 쓴 프로젝트의 블록 표시와 Mika 블록 놓기
 wait 20
+tap 분할
+wait 4
 expect picked 언어
 shot m1_blocks
 wheel 1500 700 -12

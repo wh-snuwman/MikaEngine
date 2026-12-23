@@ -159,7 +159,11 @@ class Session {
         list<Turn> this.history = []
         string this.ask = ""
         string this.dock = "콘솔"       // 콘솔 문제 AI
-        bool this.dockOpen = true
+        bool this.dockOpen = false
+        bool this.hideRight = false
+        float this.stageShare = 0.0
+        string this.lastScript = ""
+        string this.tabScene = ""
         float this.dockHigh = 176.0
         float this.split = 0.5
         dict<string:gfx.Rect> this.areas = {}   // 영역의 이름과 자리. Ctrl++, Ctrl+-는 마우스가 있는 영역만 키운다
@@ -168,7 +172,8 @@ class Session {
         bool this.panning = false
         float this.panFromX = 0.0
         float this.panFromY = 0.0
-        float this.center = 0.0         // 무대와 속성의 폭. 0이면 창 크기에 맞춘다
+        float this.center = 0.0         // 속성의 폭. 0이면 창 크기에 맞춘다
+        float this.scriptY = 300.0
         float this.midX = 236.0
         float this.midW = 438.0
         string this.grip = ""           // 끌고 있는 경계: split dock center

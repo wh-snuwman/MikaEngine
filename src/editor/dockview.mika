@@ -7,14 +7,14 @@ from editor.session import Session, Note
 // 아래: 콘솔, 문제, AI
 function bottom(Session app, float x, float y, float w, float h) -> void {
     UI u = app.ui
-    if (app.dockOpen && u.pressed && u.over(x, y - 3.0, w, 5.0)) {
+    if (app.dockOpen && app.dock != "AI" && u.pressed && u.over(x, y - 3.0, w, 5.0)) {
         app.grip = "dock"
         u.pressed = false
     }
-    if (app.grip == "dock") { app.dockHigh = maxFloat(minFloat((app.g.height() - u.my) * u.k, app.g.height() * u.k - 260.0), 90.0) }
+    if (app.grip == "dock") { app.dockHigh = maxFloat(minFloat((app.g.height() - 24.0 - u.my) * u.k, app.g.height() * u.k - 260.0), 90.0) }
     app.g.rect(x, y, w, h, 0.0, app.t.bg)
     app.g.rect(x, y, w, 1.0, 0.0, app.grip == "dock" ? app.t.main : app.t.line)
-    list<string> names = ["콘솔", "문제", "AI"]
+    list<string> names = ["콘솔", "문제"]
     float tx = x + 6.0
     for name in names {
         string label = name == "문제" && app.problems.len() > 0 ? "문제 ${app.problems.len()}" : name
@@ -33,16 +33,12 @@ function bottom(Session app, float x, float y, float w, float h) -> void {
     }
     if (app.dockOpen && app.dock == "콘솔" && app.console.len() > 0 && u.button(x + w - 70.0, y + 3.0, 62.0, 25.0, "지우기", "ghost")) { app.console = [] }
     if (app.dockOpen && app.dock == "문제" && app.problems.len() > 0 && app.job == null && u.button(x + w - 100.0, y + 3.0, 92.0, 25.0, "AI로 고치기", "ghost")) { assistant.sendAsk(app, "지금 있는 문제를 고쳐 줘") }
-    if (!app.dockOpen) { return }
+    if (!app.dockOpen || app.dock == "AI") { return }
     float top = y + 32.0
     float vh = h - 34.0
-    if (app.dock == "AI") {
-        assistant.aiPanel(app, x, top, w, vh)
-        return
-    }
     list<Note> lines = app.dock == "문제" ? app.problems : app.console
     if (lines.len() == 0) {
-        app.g.text(app.dock == "문제" ? "문제 없음" : "실행하면 출력이 여기에 나옵니다. 블록 '콘솔 출력', 코드 this.log(\"...\")", x + 18.0, top + 4.0, 13.0, app.t.faint)
+        app.g.text(app.dock == "문제" ? "문제 없음" : "출력 없음", x + 18.0, top + 4.0, 13.0, app.t.faint)
         return
     }
     float content = float(lines.len()) * 21.0 + 8.0

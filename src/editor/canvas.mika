@@ -451,7 +451,7 @@ class Canvas {
             this.skin.draw(f, x, y, this.g.color(this.ui.t.shadow), this.g.color(this.ui.t.shadow), 0.0, 0.34)
             return
         }
-        this.skin.draw(f, x, y, this.skin.shade(color, hot ? 0.1 : 0.0), on ? this.g.color(this.ui.t.bright) : this.skin.shade(color, -0.28), on ? 2.0 : 1.0, 1.0)
+        this.skin.draw(f, x, y, this.skin.shade(color, hot ? -0.45 : -0.62), on ? this.g.color(this.ui.t.main) : this.skin.shade(color, -0.08), on ? 2.0 : 1.0, 1.0)
     }
     // 머리 블록의 표시: 무엇이 시작시키는지
     function badge(string op, float x, float y) -> void {
@@ -507,7 +507,7 @@ class Canvas {
             string back = over ? this.ui.t.slotHot : this.ui.t.slot
             gfx.Color c = this.g.color(back)
             if (bit.look == "pill") {
-                this.g.rect(cx, fy, bit.w, 20.0, 10.0, back)
+                this.g.rect(cx, fy, bit.w, 20.0, 4.0, back)
                 this.g.mono(bit.text, cx + (bit.w - this.g.monoWidth(bit.text, this.size)) / 2.0, ty - 0.5, this.size, this.ui.t.slotInk)
             } else if (bit.look == "cond") {
                 this.g.shapeAt(12, cx + bit.w / 2.0, fy + 10.0, bit.w, 20.0, 0.0, c, 1.0, 0.0, c, 0.0)
@@ -651,7 +651,7 @@ class Canvas {
             this.g.shapeAt(12, left + n.w / 2.0, mid, n.w, 20.0, 0.0, white, 1.0, 0.0, white, 0.0)
             this.g.mono(n.text, left + (n.w - this.g.monoWidth(n.text, this.size)) / 2.0, ty, this.size, this.ui.t.slotInk)
         } else {
-            this.g.rect(left, mid - 10.0, n.w, 20.0, 10.0, this.ui.t.slot)
+            this.g.rect(left, mid - 10.0, n.w, 20.0, 4.0, this.ui.t.slot)
             this.g.mono(n.text, left + (n.w - this.g.monoWidth(n.text, this.size)) / 2.0, ty, this.size, this.ui.t.slotInk)
         }
     }

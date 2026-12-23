@@ -20,7 +20,7 @@ function codeAsks(Session app) -> void {
     }
     app.fresh = what == "gotoLine" ? "" : (app.code.selected() ? app.code.selection().split("\n")[0] : app.code.needle)
     app.fresh2 = ""
-    app.openPopup(what, app.midX + app.midW + 270.0, 96.0)
+    app.openPopup(what, app.midX + maxFloat(0.0, app.midW - 390.0), app.scriptY + 34.0)
     app.ui.startEdit("fresh", app.fresh)
 }
 function codePopup(Session app, string kind) -> void {

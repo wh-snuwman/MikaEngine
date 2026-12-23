@@ -679,14 +679,14 @@ class CodeEdit {
             this.g.rectAlpha(x, my, w, mh, 0.0, this.markColor, 0.2)
             this.g.rect(x, my, 3.0, mh, 0.0, this.markColor)
         } else if (this.on()) {
-            this.g.rectAlpha(x, base + float(this.row) * this.high, w, this.high, 0.0, t.bright, 0.03)
+            this.g.rectAlpha(x, base + float(this.row) * this.high, w, this.high, 0.0, t.main, 0.12)
         }
         for r in (first..last) {
             float ly = base + float(r) * this.high
             bool bad = r + 1 == this.errorLine
             if (bad) { this.g.rectAlpha(x, ly, w, this.high, 0.0, t.stop, 0.16) }
             string n = "${r + 1}"
-            this.g.mono(n, x + gutter - 10.0 - this.g.monoWidth(n, 12.0), ly + 3.0, 12.0, bad ? t.stop : (r == this.row && this.on() ? t.ink : t.faint))
+            this.g.mono(n, x + gutter - 10.0 - this.g.monoWidth(n, 12.0), ly + 3.0, 12.0, bad ? t.stop : (r == this.row && this.on() ? t.main : t.faint))
         }
         this.g.clip(x + gutter, y, w - gutter, h)
         if (this.selected()) {

@@ -1,5 +1,7 @@
 # 편집기 기본 조작. 예제 "점프 게임"에서 시작한다
 wait 10
+tap 분할
+wait 4
 expect picked 플레이어
 expect scripts 5
 expect synced yes
