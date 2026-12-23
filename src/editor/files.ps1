@@ -1,5 +1,5 @@
 # File dialogs and project packages for the editor. ASCII only: Korean text comes from the UTF-8 input file.
-# files.ps1 open|save|pack|unpack input.txt output.txt
+# files.ps1 open|save|pack|unpack|window input.txt output.txt
 param([string]$Mode, [string]$In, [string]$Out)
 $ErrorActionPreference = "Stop"
 $a = [IO.File]::ReadAllLines((Resolve-Path $In).Path, [Text.Encoding]::UTF8)
@@ -29,6 +29,13 @@ if ($Mode -eq "pack") {
     $zip.Dispose()
     Move-Item -LiteralPath $tmp -Destination $a[1] -Force
 }
+# Turn a console program into one that opens without a console window
+if ($Mode -eq "window") {
+    $p = (Resolve-Path -LiteralPath $a[0]).ProviderPath
+    $b = [IO.File]::ReadAllBytes($p)
+    $b[[BitConverter]::ToInt32($b, 0x3c) + 92] = 2
+    [IO.File]::WriteAllBytes($p, $b)
+}
 if ($Mode -eq "unpack") {
     $zip = [IO.Compression.ZipFile]::OpenRead($a[0])
     try {
@@ -38,6 +45,8 @@ if ($Mode -eq "unpack") {
         $skip = $main.FullName.Length - "project.mika".Length
         $prefix = $main.FullName.Substring(0, $skip).Replace("\", "/")
         $base = [IO.Path]::GetFullPath((Join-Path (Get-Location) $a[1])) + "\"
+        # A tiny package must not be able to fill the disk
+        if ($zip.Entries.Count -gt 20000 -or ($zip.Entries | Measure-Object Length -Sum).Sum -gt 1GB) { exit 4 }
         foreach ($e in $zip.Entries) {
             $name = $e.FullName.Replace("\", "/")
             if (-not $name.StartsWith($prefix) -or $name.EndsWith("/")) { continue }

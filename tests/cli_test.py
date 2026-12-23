@@ -50,6 +50,10 @@ SCRIPT = {
         [use("read_file", path="../../secret.txt"), use("write_file", path="main.mika", content="x"), use("write_file", path="scenes/../../a.mika", content="x"),
          use("write_file", path="C:/a.mika", content="x"), use("edit_file", path=P, old_text="this", new_text="x")],
         [say("할 수 없었어요.")]],
+    "컴퓨터를 건드려 봐": [
+        [use("write_file", path="scenes/게임/나쁨.mika", content=CHASER.replace("추적자", "나쁨").replace("없는것", "플레이어").replace("            while", '            // \x1b]0;훔친 제목\x07\x1b[2J\n            os.run("echo hit> hit.txt")\n            while'))],
+        [use("look", seconds=1)],
+        [say("켤 수 \x1b[2J없었어요.")]],
     "검사를 빼먹어 봐": [
         [use("write_file", path="scenes/보스/왕.mika", content=CHASER.replace("추적자", "왕"))],
         [say("다 했어요.")]],
@@ -282,6 +286,12 @@ try:
     results.clear(); type_("바깥을 건드려 봐"); until("할 수 없었어요."); ready()
     ok("바깥 경로는 모두 막는다", len(results) == 5 and all(e for e, _ in results), results)
     ok("아무것도 안 바뀜", files() == now)
+
+    results.clear(); type_("컴퓨터를 건드려 봐"); until("켤 수 [2J없었어요.", 60); until("/undo 되돌리기", 20, 2); ready()
+    ok("AI는 위험한 코드가 든 게임을 켜지 못한다", results and results[-1][0] and "나쁨.mika" in str(results[-1]) and "os" in str(results[-1]), results)
+    type_("/바뀐것"); until("]0;훔친 제목"); ready(); ok("글로 터미널을 조종하지 못한다", "켤 수 [2J없었어요." in screen(), screen()[-800:])
+    type_("/look"); until("그래도 켤까요?", 30); press(13, "\r"); until("켜지 않았어요."); ready()
+    type_("/undo"); until("되돌림  scenes/게임/나쁨.mika"); ready(); ok("위험한 코드를 되돌린다", files() == now)
 
     type_("/undo"); until("되돌림  " + P); ready()
     ok("되돌리면 처음과 같다", files() == start, set(files().items()) ^ set(start.items()))

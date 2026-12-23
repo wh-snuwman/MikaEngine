@@ -441,12 +441,14 @@ static class Program
                 Screen.Line(Screen.Dim("  줄바꿈은 줄 끝에 \\ 를 쓰고 Enter, 지난 입력은 위아래 화살표, 멈추기는 Esc, 끝내기는 Ctrl+C 두 번"));
                 break;
             case "/play":
+                if (!await Trust()) break;
                 await Try("게임을 만드는 중", async stop => { await engine.Play(work, stop); return "게임을 켰어요. 해 보면서 난 문제는 다음 말에 함께 전해요."; });
                 break;
             case "/stop": Screen.Under(engine.Stop() ? "게임을 껐어요." : "켜 둔 게임이 없어요."); break;
             case "/look":
                 double at = double.TryParse(rest, System.Globalization.CultureInfo.InvariantCulture, out double s) ? Math.Clamp(s, 0.5, 10) : 1;
                 byte[]? png = null;
+                if (!await Trust()) break;
                 await Try("화면을 가져오는 중", async stop => { png = await engine.Look(work, at, [], stop); return $"{at:0.#}초 뒤의 화면"; });
                 if (png == null) break;
                 string file = Path.Combine(engine.Work, "look.png");
@@ -565,6 +567,18 @@ static class Program
         Screen.Under(hit[at]);
         var lines = files[hit[at]].TrimEnd().Split('\n');
         for (int i = 0; i < lines.Length; i++) Screen.Line(Screen.Dim($"{i + 1,6}  ") + Screen.Fit(lines[i].TrimEnd().Replace("\t", "    "), Screen.Wide - 8));
+    }
+    static string trusted = "";      // 사람이 켜도 된다고 한 게임과 그 코드
+    /// 컴퓨터를 건드릴 수 있는 코드가 있으면 켜기 전에 묻는다
+    static async Task<bool> Trust()
+    {
+        var risky = await engine.Risks(work, default);
+        string now = work.Folder + "\n" + string.Join("\n", work.Files().Select(f => f.Key + "\n" + f.Value));
+        if (risky.Count == 0 || now == trusted) return true;
+        Screen.Under(Screen.Red("이 게임에는 컴퓨터의 파일이나 프로그램을 다룰 수 있는 코드가 있어요.\n" + string.Join("\n", risky.Take(8))));
+        if (Prompt.Pick("그래도 켤까요?", ["켜지 않기", "켜기"]) != 1) { Screen.Under("켜지 않았어요."); return false; }
+        trusted = now;
+        return true;
     }
     static async Task Try(string what, Func<CancellationToken, Task<string>> job)
     {

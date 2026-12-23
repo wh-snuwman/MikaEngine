@@ -111,8 +111,11 @@ static class Screen
     }
     /// 너비에 맞춰 자른다. 색 표시는 남긴다
     public static string Fit(string s, int most) => Wrap(s, Math.Max(most, 2)) is { Count: > 1 } cut ? cut[0] : s;
+    /// 글에 섞인 제어 문자를 뺀다. 색 표시만 남긴다. 그대로 두면 파일이나 AI의 글이 터미널을 마음대로 조종할 수 있다
+    static string Plain(string s) => System.Text.RegularExpressions.Regex.Replace(s, @"\x1b(?!\[[0-9;]*m)|[\x00-\x08\x0b-\x1a\x1c-\x1f\x7f-\x9f]", "");
     public static List<string> Wrap(string s, int most)
     {
+        s = Plain(s);
         var all = new List<string>();
         foreach (string line in s.Split('\n'))
         {
@@ -282,7 +285,7 @@ static class Screen
     {
         EndSay();
         Wipe();
-        if (!Keys) pen.Append(text + "\n");
+        if (!Keys) pen.Append(Plain(text) + "\n");
         else foreach (string l in Wrap(text, Wide)) pen.Append(l + "\n");
         blank = text == "";
     });
@@ -336,7 +339,7 @@ static class Screen
             Wipe();
             foreach (char c in text)
             {
-                if (c == '\r' || !talking && word.Length == 0 && char.IsWhiteSpace(c)) continue;       // 말머리의 빈칸은 버린다
+                if (char.IsControl(c) && c != '\n' && c != '\t' || !talking && word.Length == 0 && char.IsWhiteSpace(c)) continue;       // 말머리의 빈칸은 버린다
                 if (c == '*' && !code) { if (++stars == 2) { stars = 0; bold = !bold; word.Append(Style); } continue; }
                 if (stars == 1) { stars = 0; Put('*'); }
                 if (c == '`') { code = !code; word.Append(Style); continue; }

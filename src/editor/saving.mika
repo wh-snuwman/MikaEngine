@@ -6,7 +6,7 @@ from editor.session import Session
 function writeBat(Session app) -> void {
     string up = "..\\"
     for part in app.folder.split("/")[1:] { up += "..\\" }
-    file.write(app.folder + "/build.bat", "@echo off\r\nchcp 65001 >nul\r\ncd /d \"%~dp0\"\r\nif not defined MIKA_PATH set \"MIKA_PATH=%~dp0${up}src\"\r\nmika build main.mika -o game.exe\r\nif exist main.o del main.o\r\npause\r\n") else false
+    file.write(app.folder + "/build.bat", "@echo off\r\nchcp 65001 >nul\r\ncd /d \"%~dp0\"\r\nset NoDefaultCurrentDirectoryInExePath=1\r\nif not defined MIKA_PATH set \"MIKA_PATH=%~dp0${up}src\"\r\nmika build main.mika -o game.exe\r\nif exist main.o del main.o\r\npause\r\n") else false
 }
 function save(Session app) -> void {
     app.saveAt = 0.0

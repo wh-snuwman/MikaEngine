@@ -173,7 +173,7 @@ function compileNote(Session app, string text) -> Note {
     }
     list<string> parts = path[at:].split("'")[0].split("/")
     for s in app.p.scenes {
-        if (parts.len() < 3 || store.safe(s.name) != parts[1]) { continue }
+        if (parts.len() < 3 || store.sceneDir(app.p, s) != parts[1]) { continue }
         for o in s.objects {
             if (ai.fileOf(o) == parts[2]) {
                 n.scene = s.name
@@ -212,7 +212,7 @@ function launch(Session app) -> void {
     app.runRect = stageRect(app)
     string embed = app.runParent == 0 ? "" : " --embed ${app.runParent} ${app.runRect}"
     string exe = "\"%~dp0..\\" + app.readyExe.replace("/", "\\") + "\""
-    app.runDone = files.start("run${app.runTurn}", "cd /d \"%~dp0..\"\r\n${exe} --folder \"${app.folder}\" --log .mika/play${app.runTurn}.log${embed}${!app.embed ? " --dump 60 > .mika/print${app.runTurn}.log 2>&1" : " > .mika/print${app.runTurn}.log 2>&1"}")
+    app.runDone = files.start("run${app.runTurn}", "cd /d \"%~dp0..\"\r\n${exe} --folder \"${files.inBatch(app.folder)}\" --log .mika/play${app.runTurn}.log${embed}${!app.embed ? " --dump 60 > .mika/print${app.runTurn}.log 2>&1" : " > .mika/print${app.runTurn}.log 2>&1"}")
     app.runPrint = 0
 }
 function stageRect(Session app) -> string {
@@ -272,7 +272,7 @@ function pack(Session app) -> void {
     string name = files.safeName(app.p.name)
     string dir = "export/" + name
     string exe = "${dir}/${name}.exe"
-    bool ok = files.shell("if not exist export mkdir export\r\nif not exist ${files.quoted(dir)} mkdir ${files.quoted(dir)}\r\ncopy /y ${files.quoted(app.readyExe)} ${files.quoted(exe)} >nul || exit /b\r\npowershell -NoProfile -Command \"$p='${exe.replace("'", "''").replace("%", "%%")}'; $b=[IO.File]::ReadAllBytes($p); $b[[BitConverter]::ToInt32($b,0x3c)+92]=2; [IO.File]::WriteAllBytes($p,$b)\"")
+    bool ok = files.shell("if not exist export mkdir export\r\nif not exist ${files.quoted(dir)} mkdir ${files.quoted(dir)}\r\ncopy /y ${files.quoted(app.readyExe)} ${files.quoted(exe)} >nul") && files.runTool("window", exe) == "0"
     if (ok && file.isDir(app.folder + "/sources")) { files.copyFolder(app.folder + "/sources", dir + "/sources") }
     app.say(ok ? "${exe} 를 만들었어요" : "exe를 만들지 못했어요. 만든 게임이 켜져 있으면 닫아 주세요")
     app.print_(ok ? "info" : "problem", ok ? "빌드 완료: ${exe}" : "빌드 실패: ${exe}")

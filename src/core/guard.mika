@@ -1,0 +1,115 @@
+// 남이 만든 게임과 AI가 쓴 코드를 다룰 때의 안전 검사.
+// 여기서 찾는 것은 켜기 전에 사람에게 알려 줄 것들이다. 코드를 가두지는 못하므로, 믿을 수 없는 게임은 켜지 않는 것이 맞다.
+
+// 윈도우 파일 이름 하나로 쓸 수 있는가. 폴더를 벗어나거나 명령에 끼어들 수 있는 글자를 막는다
+function plainName(string name) -> bool {
+    if (name.trim() == "" || name == "." || name == "..") { return false }
+    for i in (0..name.len() - 1) {
+        if (name[i] < " " || "\\/:*?\"<>|".indexOf(name[i]) >= 0) { return false }
+    }
+    return true
+}
+function isWord(string c) -> bool { return c >= "a" && c <= "z" || c >= "A" && c <= "Z" || c >= "0" && c <= "9" || c == "_" }
+
+// 한 줄에서 빈칸과 주석을 건너뛴 자리. 줄 끝이면 길이, 그 줄에서 끝나지 않는 /// 주석이면 -1
+function skip(string s, int i) -> int {
+    while (i < s.len()) {
+        // (os).run 처럼 괄호로 싸도 같은 코드다
+        if (s[i] == " " || s[i] == "\t" || s[i] == "\r" || s[i] == ")") {
+            i += 1
+        } else if (s[i:].startsWith("///")) {
+            int end = s[i + 3:].indexOf("///")
+            if (end < 0) { return -1 }
+            i += end + 6
+        } else if (s[i:].startsWith("//")) {
+            return s.len()
+        } else {
+            return i
+        }
+    }
+    return i
+}
+// 낱말 뒤에 점이 오는가. 점은 다음 줄에 있을 수도 있다
+function dotAfter(list<string> lines, int at, int i) -> bool {
+    int n = skip(lines[at], i)
+    while (n >= 0 && n >= lines[at].len()) {
+        at += 1
+        if (at >= lines.len()) { return false }
+        n = skip(lines[at], 0)
+    }
+    return n < 0 || lines[at][n] == "."
+}
+// import 뒤에 오는 것이 같은 폴더의 파일이나 엔진 모듈인가
+function ownModule(string rest) -> bool {
+    if (rest[0] == "\"" || rest[0] == "'") {
+        int end = rest[1:].indexOf(rest[0])
+        return end > 0 && plainName(rest[1:end + 1]) && rest[1:end + 1].endsWith(".mika")
+    }
+    int n = 0
+    while (n < rest.len() && (isWord(rest[n]) || rest[n] == ".")) { n += 1 }
+    return rest[0:n] in ["MikaEngine", "project", "json", "graphics"]
+}
+// 파일, 프로그램, 인터넷을 다루거나 게임 폴더 밖의 코드를 쓰는 곳. 문자열 안의 ${ }에도 코드가 들어가므로 글 전체를 본다
+function risks(string text) -> list<string> {
+    list<string> out = []
+    list<string> lines = text.split("\n")
+    for at in (0..lines.len() - 1) {
+        // 긴 글을 한 글자씩 보면 느리므로 그런 낱말이 있는 줄만 본다
+        bool some = false
+        for w in ["os", "file", "http", "net", "websocket", "extern", "savePath", "import", "from"] { some = some || w in lines[at] }
+        if (!some) { continue }
+        if (lines[at].len() > 4000) { out.push("${at + 1}번째 줄: 너무 길어서 살펴볼 수 없어요") } else { risksAt(lines, at, out) }
+    }
+    return out
+}
+function risksAt(list<string> lines, int at, list<string> out) -> void {
+    string s = lines[at]
+    bool note = s.trim().startsWith("//") && !s.trim().startsWith("///")
+    bool from_ = false
+    int i = 0
+    string before = ""          // 바로 앞의 글자 (빈칸 빼고)
+    while (i < s.len()) {
+        if (!isWord(s[i])) {
+            if (s[i] != " " && s[i] != "\t") { before = s[i] }
+            i += 1
+            continue
+        }
+        int end = i
+        while (end < s.len() && isWord(s[end])) { end += 1 }
+        string word = s[i:end]
+        bool bad = word == "extern" || word == "savePath"
+        if (before != "." && word in ["os", "file", "http", "net", "websocket"]) { bad = dotAfter(lines, at, end) }
+        // import는 줄 가운데에도 올 수 있다. from은 뒤에 import가 있거나 줄이 끝날 때만 코드로 본다
+        if ((word == "import" || word == "from") && before != "." && !note) {
+            int next = skip(s, end)
+            bool ends = next < 0 || next >= s.len()
+            bad = ends || (word == "import" || "import" in s[next:]) && !ownModule(s[next:])
+            // from "x.mika" import A 의 import 뒤에는 이름이 온다
+            if (word == "import" && from_) { bad = false }
+            from_ = word == "from"
+        }
+        if (bad) { out.push("${at + 1}번째 줄: ${word}") }
+        before = word[-1]
+        i = end
+    }
+}
+// 게임 폴더의 모든 Mika 파일을 본다. main.mika는 엔진이 늘 다시 쓰므로 뺀다
+function risksIn(string folder) -> list<string> {
+    list<string> out = []
+    look(folder, "", 0, out)
+    return out
+}
+function look(string folder, string at, int deep, list<string> out) -> void {
+    list<string> names = file.list(folder + "/" + at) else []
+    names.sort()
+    for n in names {
+        string path = at + n
+        if (file.isDir(folder + "/" + path)) {
+            if (deep < 8) { look(folder, path + "/", deep + 1, out) }
+        } else if (n.lower().endsWith(".mika") && path != "main.mika") {
+            // 게임 폴더에 엔진 모듈과 이름이 같은 파일이 있으면 그것이 대신 쓰인다
+            if (n.lower() in ["mikaengine.mika", "json.mika", "graphics.mika"]) { out.push("${path}: 엔진 모듈을 바꿔치기해요") }
+            for r in risks(file.read(folder + "/" + path) else "") { out.push("${path} ${r}") }
+        }
+    }
+}

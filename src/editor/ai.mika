@@ -301,7 +301,10 @@ function attr(string tag, string name) -> string {
 }
 function sceneFor(Project p, string dir) -> Scene {
     for s in p.scenes {
-        if (s.name == dir || store.safe(s.name) == dir) { return s }
+        if (store.sceneDir(p, s).lower() == dir.lower()) { return s }
+    }
+    for s in p.scenes {
+        if (s.name == dir) { return s }
     }
     Scene s = Scene(dir)
     p.scenes.push(s)

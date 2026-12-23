@@ -1,6 +1,7 @@
 // 가져오기와 내보내기
 import graphics
 import core.model
+import core.guard
 import core.store
 import core.sources
 import editor.files
@@ -90,6 +91,14 @@ function bring(Session app, string path) -> void {
         app.say("들여올 수 없는 파일이에요: ${name}")
     }
 }
+// 폴더째 가져올 때도 한 번 묶었다가 푼다. 그래야 게임에 필요한 종류의 파일만 들어온다
+function unpack(bool whole, string path, string to) -> bool {
+    if (!whole) { return files.runTool("unpack", "${path}\n${to}\n") == "0" }
+    string pack = files.work() + "/bring.mikaproj"
+    bool ok = files.runTool("pack", "${path[0:path.len() - 13]}\n${pack}\n") == "0" && files.runTool("unpack", "${pack}\n${to}\n") == "0"
+    file.remove(pack) else false
+    return ok
+}
 function importProject(Session app, string path) -> void {
     list<string> parts = path.split("/")
     bool whole = parts[-1].lower() == "project.mika"
@@ -101,14 +110,21 @@ function importProject(Session app, string path) -> void {
     }
     string base = whole ? parts[-2] : files.stem(parts[-1])
     string to = files.freeFolder("projects", base)
-    bool ok = whole ? files.copyFolder(path[0:path.len() - 13], to) : files.runTool("unpack", "${path}\n${to}\n") == "0"
+    bool ok = unpack(whole, path, to)
     if (!ok || !file.exists(to + "/project.mika")) {
         app.say("프로젝트 파일이 아니거나 읽을 수 없어요: " + parts[-1])
         return
     }
     sync.readCode(app)
     project.record(app)
-    if (project.open(app, to)) { app.say("프로젝트를 불러왔어요: " + app.p.name) }
+    if (project.open(app, to)) {
+        app.say("프로젝트를 불러왔어요: " + app.p.name)
+        list<string> risky = guard.risksIn(to)
+        if (risky.len() > 0) {
+            app.say("이 게임에는 컴퓨터의 파일이나 프로그램을 다룰 수 있는 코드가 있어요. 믿을 수 있을 때만 실행하세요")
+            for r in risky[0:minInt(risky.len(), 20)] { app.print_("problem", "실행하기 전에 확인하세요: " + r) }
+        }
+    }
 }
 function importImage(Session app, string path) -> void {
     sources.Source src = assets.keepSource(app, path)

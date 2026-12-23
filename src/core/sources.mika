@@ -1,6 +1,8 @@
 // 소스 저장소: 게임이 쓰는 그림은 모두 <게임>/sources 에 있고 index.txt가 번호와 이름을 적어 둔다.
 // 게임에서는 먼저 로드한 소스만 보인다. 소스는 번호("3" 또는 "#3"), 이름, 파일 이름으로 가리킨다.
 
+import core.guard
+
 class Source {
     function init(int id, string name, string file) {
         int this.id = id
@@ -26,7 +28,7 @@ class Shelf {
             if (parts.len() == 2 && parts[0] == "next") { this.next = maxInt(int(parts[1]) else 1, this.next) }
             if (parts.len() != 3) { continue }
             int id = int(parts[0]) else 0
-            if (id <= 0 || "/" in parts[2] || "\\" in parts[2]) { continue }
+            if (id <= 0 || !guard.plainName(parts[2])) { continue }
             this.all.push(Source(id, parts[1], parts[2]))
             this.next = maxInt(this.next, id + 1)
         }

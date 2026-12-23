@@ -135,6 +135,9 @@ sealed class Tools : IDisposable
                 Note("화면 보기", $"{at:0.#}초 뒤" + (hold == "" ? "" : $"  {hold}"));
                 var keys = hold.Split([',', ' '], StringSplitOptions.RemoveEmptyEntries);
                 if (keys.Any(k => !k.All(char.IsLetterOrDigit))) throw new ToolError("hold에는 키 이름만 쓸 수 있어요");
+                // 화면을 보려면 게임을 진짜로 켠다. AI가 쓴 코드가 사람 모르게 컴퓨터를 건드리지 못하게 한다
+                var risky = await engine.Risks(Work, Stop);
+                if (risky.Count > 0) throw new ToolError("파일이나 프로그램을 다룰 수 있는 코드가 있어서 AI는 게임을 켤 수 없어요. 그 코드를 빼거나 사용자에게 /look 을 부탁하세요:\n" + string.Join("\n", risky.Take(10)));
                 byte[] png = await engine.Look(Work, at, keys, Stop);
                 return Result(new JsonObject { ["type"] = "image", ["data"] = Convert.ToBase64String(png), ["mimeType"] = "image/png" }, false);
             }

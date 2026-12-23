@@ -1,11 +1,13 @@
 // Mika Engine 편집기.   실행: mika src/main.mika   (엔진 폴더에서)
 //   인자: 프로젝트 폴더,  --test 파일 (자동 시험)
 //         --new, --sync, --run (창 없이 쓰는 명령. editor/outside.mika)
+//         --risks 폴더 (컴퓨터의 파일이나 프로그램을 다루는 코드 찾기)
 //         --guide (프로젝트 형식과 블록 설명 출력),  --check 폴더 (프로젝트 검사)
 import graphics
 import core.model
 import core.blocks
 import core.store
+import core.guard
 import editor.ai
 import editor.editor
 import editor.outside
@@ -27,6 +29,11 @@ if (args.len() > 1 && args[0] == "--check") {
     for s in problems { print(s) }
     if (problems.len() == 0) { print("문제 없음") }
     os.exit(problems.len() > 0 ? 1 : 0)
+}
+if (args.len() > 1 && args[0] == "--risks") {
+    list<string> found = guard.risksIn(args[1].replace("\\", "/"))
+    for s in found { print(s) }
+    os.exit(found.len() > 0 ? 1 : 0)
 }
 if (args.len() > 2 && args[0] == "--new") {
     bool made = outside.make(args[1].replace("\\", "/"), args[2]) else false

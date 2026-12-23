@@ -10,8 +10,10 @@ import core.code
 import core.expr
 import core.trial
 import core.sources
+import core.guard
+import editor.files
 import editor.keymap
-from core.model import Project, Obj
+from core.model import Project, Scene, Obj
 from core.runtime import Runner
 
 class T {
@@ -440,6 +442,72 @@ function imageFlaws(string body) -> string {
 }
 t.ok("로드 안 한 소스는 오류", "로드하지 않았어요" in imageFlaws("") && "로드하지 않았어요" in imageFlaws("{\"op\":\"load_source\",\"args\":[\"다른 것\"]}"))
 t.same("로드한 소스", imageFlaws("{\"op\":\"load_source\",\"args\":[\"몬스터\"]}") + imageFlaws("{\"op\":\"load_all\",\"args\":[]}"), "")
+
+// 이름이 비슷한 장면과 대소문자만 바꾼 이름도 잃어버리지 않는다
+Project tw = Project("t")
+for n in ["1.1", "1_1", "A", "a"] {
+    Scene ts = Scene(n)
+    ts.objects.push(Obj("Of" + n, "rect"))
+    tw.scenes.push(ts)
+}
+dict<string:string> twDisk = {}
+function reread(Project tw, dict<string:string> twDisk) -> string {
+    if (!file.isDir(".mika/twins")) { file.mkdir(".mika/twins") else false }
+    store.save(".mika/twins", store.filesOf(tw, blocks.Catalog()), twDisk) else false
+    var got = store.loadFolder(".mika/twins", blocks.Catalog())
+    if (got is error) { return got.message }
+    Project g = got
+    string out = ""
+    for s in g.scenes { out += "${s.name}:${s.objects[0].name}${s.objects[0].broken} " }
+    return out
+}
+t.same("이름이 비슷한 장면", reread(tw, twDisk), "1.1:Of1.1 1_1:Of1_1 A:OfA a:Ofa ")
+tw.scenes[2].objects[0].name = "ofa"
+t.same("대소문자만 바꾼 이름", reread(tw, twDisk), "1.1:Of1.1 1_1:Of1_1 A:ofa a:Ofa ")
+tw.scenes.pop()
+tw.scenes[2].name = "a"
+t.same("대소문자만 바꾼 장면", reread(tw, twDisk), "1.1:Of1.1 1_1:Of1_1 a:ofa ")
+
+// 남이 만든 게임이 명령을 끼워 넣거나 폴더 밖을 건드리지 못한다
+function gone(string path) -> void { if (file.exists(path)) { file.remove(path) else false } }
+gone(".mika/hit.txt")
+file.write(".mika/shelf/sources/index.txt", "next\t5\n1\tx\ta.png\" & echo hit> .mika\\hit.txt & rem \"\n2\ty\t..\n3\tz\tC:a.png\n4\t좋은 것\t그림 1%.png\n") else false
+sources.Shelf bad = sources.Shelf(".mika/shelf")
+t.same("이상한 파일 이름의 소스는 읽지 않는다", "${bad.all.len()} ${bad.all[0].file}", "1 그림 1%.png")
+files.same("x.png", "a.png\" & echo hit> .mika\\hit.txt & rem \"")
+files.same("x.png", "a.png\necho hit> .mika\\hit.txt\nrem ")
+t.ok("경로로 명령을 실행하지 못한다", !file.exists(".mika/hit.txt"))
+t.same("파일 이름", files.safeName("a\nb") + files.safeName(" ") + store.safe("..") + store.safe("Con") + store.safe("com1") + store.safe("coma"), "a_b새 게임__Con_com1_coma")
+
+for d in ["evil", "evil/scenes", "evil/scenes/s"] { if (!file.isDir(".mika/" + d)) { file.mkdir(".mika/" + d) else false } }
+file.write(".mika/victim.mika", "keep") else false
+file.write(".mika/evil/project.mika", store.projectCode(Project("e"))) else false
+file.write(".mika/evil/main.mika", "import \"scenes/../../_scene.mika\" as scene1\nimport \"scenes/s/_scene.mika\" as scene2\nif (name == \"s\") {\nscene2.build()\n") else false
+file.write(".mika/evil/scenes/s/_scene.mika", "import MikaEngine\nimport \"../../../victim.mika\" as o1\nfunction build() -> void {\n    game.add(function() -> MikaEngine.GameObject { return o1.A(vars) })\n}\n") else false
+var evil = store.loadFolder(".mika/evil", blocks.Catalog())
+if (evil is error) { t.ok("이상한 장면을 읽는다: ${evil.message}", false) } else {
+    Project e = evil
+    t.same("폴더 밖의 장면은 읽지 않는다", "${e.scenes.len()} ${e.scenes[0].name}", "1 s")
+    e.scenes[0].objects[0].file = "../../../victim.mika"
+    dict<string:string> none = {}
+    store.save(".mika/evil", store.filesOf(e, blocks.Catalog()), none) else false
+}
+t.same("폴더 밖의 파일을 덮어쓰지 않는다", file.read(".mika/victim.mika") else "", "keep")
+
+file.write(".mika/evil/mika.bat", "@echo hit> \"%~dp0..\\hit.txt\"\r\n") else false
+file.write(".mika/evil/main.mika", "print(1)\n") else false
+files.tryBuild(".mika/evil", "eviltest")
+t.ok("게임 폴더의 가짜 컴파일러를 실행하지 않는다", !file.exists(".mika/hit.txt"))
+t.ok("진짜 컴파일러로 만든다", file.exists(".mika/eviltest.exe"))
+gone(".mika/evil/mika.bat")
+gone(".mika/eviltest.exe")
+
+function risky(string text) -> string { return "; ".join(guard.risks(text)) }
+t.same("위험한 코드", risky("os.run(\"calc\")\nstring a = \"$" + "{file.read(\"x\")}\"\nos ///x/// .run(a)\nos // y\n .run(a)\nextern function WinExec(string, int) -> int"), "1번째 줄: os; 2번째 줄: file; 3번째 줄: os; 4번째 줄: os; 6번째 줄: extern")
+t.same("밖의 코드", risky("import http\nimport core.store\nfrom \"../x.mika\" import A\nimport \"C:/x.mika\" as x"), "1번째 줄: import; 2번째 줄: import; 3번째 줄: from; 4번째 줄: import")
+t.same("감춘 코드", risky("(os).run(1)\nint a = 1 import http\nimport\nfrom project import Vars import net\n/// c\n/// import http"), "1번째 줄: os; 2번째 줄: import; 3번째 줄: import; 4번째 줄: import; 4번째 줄: net; 6번째 줄: import")
+t.same("보통 코드", risky("import MikaEngine\nfrom project import Vars\nimport \"별.mika\" as o1\nthis.file.x = 1\nint os = 3\nthis.say(\"파일 file, os from me\") // from here\n// import http"), "")
+for name in file.list("samples") else [] { t.same("예제에는 위험한 코드가 없다: " + name, "; ".join(guard.risksIn("samples/" + name)), "") }
 
 print("통과 ${t.pass}, 실패 ${t.fail}")
 os.exit(t.fail == 0 ? 0 : 1)

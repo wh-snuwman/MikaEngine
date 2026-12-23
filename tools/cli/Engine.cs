@@ -64,6 +64,13 @@ sealed class Engine
         w.Dirty = false;
         return code == 0 ? [] : [.. text.Split('\n').Where(l => l.Trim() != "")];
     }
+    /// 컴퓨터의 파일이나 프로그램을 다룰 수 있는 코드가 있는 곳. 게임을 켜기 전에 사람에게 묻는 데 쓴다
+    public async Task<List<string>> Risks(Workspace w, CancellationToken stop)
+    {
+        var (code, text) = await Run(exe, Root, 20, stop, null, "--risks", w.Folder);
+        // 살펴보지 못했으면 안전하다고 하지 않는다
+        return code == 0 ? [] : text == "" ? ["코드를 살펴보지 못했어요"] : [.. text.Split('\n')];
+    }
     public async Task<string> Simulate(Workspace w, int seconds, string input, CancellationToken stop)
     {
         var (code, text) = await Run(exe, Root, 60, stop, null, "--run", w.Folder, seconds.ToString(), input);
@@ -150,7 +157,7 @@ sealed class Engine
     {
         var bad = await Check(w, stop);
         if (bad.Count > 0) throw new ToolError(string.Join("\n", bad));
-        var (code, text) = await Run(Mika, w.Folder, 200, stop, new() { ["MIKA_PATH"] = Path.Combine(Root, "src"), ["CCC_OVERRIDE_OPTIONS"] = "" }, "build", "main.mika", "-o", to);
+        var (code, text) = await Run(Mika, w.Folder, 200, stop, new() { ["MIKA_PATH"] = Path.Combine(Root, "src"), ["CCC_OVERRIDE_OPTIONS"] = "", ["NoDefaultCurrentDirectoryInExePath"] = "1" }, "build", "main.mika", "-o", to);
         File.Delete(Path.Combine(w.Folder, "main.o"));
         if (code != 0) throw new ToolError(text);
         // 콘솔 창 없이 열리는 프로그램으로 바꾼다

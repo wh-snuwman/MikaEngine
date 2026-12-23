@@ -1,4 +1,6 @@
 // 파일과 프로젝트 폴더 다루기
+import core.store
+
 extern function WinExec(string, int) -> int
 
 // 창을 띄우지 않고 프로그램을 시작한다
@@ -11,14 +13,7 @@ function work() -> string {
     return ".mika"
 }
 function safeName(string name) -> string {
-    string out = ""
-    for i in (0..name.len() - 1) {
-        if (i < name.len()) {
-            out += "\\/:*?\"<>|%.".indexOf(name[i]) >= 0 ? "_" : name[i]
-        }
-    }
-    out = out.trim()
-    return out == "" ? "새 게임" : out
+    return name.trim() == "" ? "새 게임" : store.safe(name)
 }
 function freeFolder(string base, string name) -> string {
     string path = base + "/" + safeName(name)
@@ -55,7 +50,9 @@ function shell(string commands) -> bool {
     }
     return false
 }
-function quoted(string path) -> string { return "\"" + path.replace("/", "\\").replace("%", "%%") + "\"" }
+// 배치 파일에 넣을 경로. 따옴표와 줄바꿈은 경로에 올 수 없고, 두면 뒤가 명령으로 실행된다
+function inBatch(string path) -> string { return path.replace("\"", "").replace("\r", "").replace("\n", "").replace("%", "%%") }
+function quoted(string path) -> string { return "\"" + inBatch(path).replace("/", "\\") + "\"" }
 function copy(string source, string target) -> bool { return shell("copy /y ${quoted(source)} ${quoted(target)} >nul") }
 function copyFolder(string source, string target) -> bool {
     return shell("xcopy /e /i /y /q ${quoted(source)} ${quoted(target)} >nul")
@@ -114,8 +111,9 @@ function finished(string done) -> string {
 // 게임 폴더를 exe로 만드는 명령. 경로는 모두 엔진 폴더 기준이다
 function buildCommands(string folder, string exe, string log) -> string {
     string w = "%~dp0..\\"
-    string f = folder.replace("/", "\\").replace("%", "%%")
-    return "set CCC_OVERRIDE_OPTIONS=\r\nset \"MIKA_PATH=${w}src\"\r\ncd /d \"${w}${f}\"\r\nmika build main.mika -o \"${w}${exe.replace("/", "\\").replace("%", "%%")}\" > \"${w}${log.replace("/", "\\")}\" 2>&1\r\nset R=%errorlevel%\r\nif exist main.o del main.o\r\ncmd /c exit %R%"
+    string f = inBatch(folder).replace("/", "\\")
+    // 게임 폴더에 든 mika.bat 같은 것이 진짜 컴파일러 대신 실행되지 않게 한다
+    return "set NoDefaultCurrentDirectoryInExePath=1\r\nset CCC_OVERRIDE_OPTIONS=\r\nset \"MIKA_PATH=${w}src\"\r\ncd /d \"${w}${f}\"\r\nmika build main.mika -o \"${w}${inBatch(exe).replace("/", "\\")}\" > \"${w}${log.replace("/", "\\")}\" 2>&1\r\nset R=%errorlevel%\r\nif exist main.o del main.o\r\ncmd /c exit %R%"
 }
 // 컴파일이 되는지만 본다. 문제가 없으면 ""
 function tryBuild(string folder, string name) -> string {

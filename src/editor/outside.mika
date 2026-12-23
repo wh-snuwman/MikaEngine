@@ -34,7 +34,7 @@ function adopt(string folder, Catalog cat) -> Project {
         if (names.len() == 0) { continue }
         names.sort()
         bool fresh = true
-        for s in p.scenes { fresh = fresh && s.name != dir && store.safe(s.name) != dir }
+        for s in p.scenes { fresh = fresh && s.name != dir && store.sceneDir(p, s).lower() != dir.lower() }
         Scene s = ai.sceneFor(p, dir)
         if (fresh && "_scene.mika" in names) {
             store.readScene(s, "scenes/${dir}/", function(string path) -> string { return (file.read(folder + "/" + path) else "").replace("\r", "") }, types, cat)
@@ -50,7 +50,7 @@ function adopt(string folder, Catalog cat) -> Project {
         }
         model.tidyGroups(s)
     }
-    list<Scene> left = p.scenes.filter(function(Scene s) -> bool { return file.exists("${folder}/scenes/${store.safe(s.name)}/_scene.mika") || s.objects.len() > 0 })
+    list<Scene> left = p.scenes.filter(function(Scene s) -> bool { return file.exists("${folder}/scenes/${store.sceneDir(p, s)}/_scene.mika") || s.objects.len() > 0 })
     if (left.len() > 0) { p.scenes = left }
     return p
 }
