@@ -10,6 +10,8 @@ until sees:42 yes
 type ls
 key 257
 until sees:project.mika yes
+expect sees:폴더:_ yes
+expect sees:PSParentPath no
 wait 20
 shot 15_terminal
 tap dock:AI

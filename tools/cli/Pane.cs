@@ -100,7 +100,7 @@ static class Pane
         <?xml version="1.0" encoding="utf-8"?>
         <Configuration><ViewDefinitions><View><Name>children</Name>
         <ViewSelectedBy><TypeName>System.IO.DirectoryInfo</TypeName><TypeName>System.IO.FileInfo</TypeName></ViewSelectedBy>
-        <GroupBy><PropertyName>PSParentPath</PropertyName></GroupBy>
+        <GroupBy><ScriptBlock>Split-Path $_.FullName</ScriptBlock><Label>폴더</Label></GroupBy>
         <TableControl><TableHeaders>
         <TableColumnHeader><Label>Mode</Label><Width>7</Width></TableColumnHeader>
         <TableColumnHeader><Label>LastWriteTime</Label><Width>18</Width><Alignment>right</Alignment></TableColumnHeader>
