@@ -15,26 +15,27 @@ function pasteText() -> string { return glfwGetClipboardString("") }
 
 class Theme {
     function init() {
-        string this.bg = "#0d0f14"          // 가장 깊은 바탕
-        string this.panel = "#13161d"       // 패널
-        string this.edit = "#171b23"        // 블록과 코드를 쓰는 곳
-        string this.soft = "#222734"        // 칸, 마우스가 올라간 줄
-        string this.line = "#232936"
-        string this.ink = "#eef1f6"
-        string this.dim = "#9aa4b5"
-        string this.faint = "#6c7689"
-        string this.main = "#5b7cfa"
-        string this.pick = "#26325c"        // 고른 줄
-        string this.go = "#22b07d"
-        string this.stop = "#f0616d"
-        string this.warn = "#dfa53a"
+        string this.bg = "#111217"          // 가장 깊은 바탕
+        string this.panel = "#17191f"       // 패널
+        string this.edit = "#13151b"        // 블록과 코드를 쓰는 곳
+        string this.soft = "#262832"        // 칸, 마우스가 올라간 줄
+        string this.line = "#343641"
+        string this.ink = "#ececf4"
+        string this.dim = "#b6b8c8"
+        string this.faint = "#9599ad"
+        string this.main = "#c396ff"
+        string this.selection = "#51406e"
+        string this.pick = "#392f50"        // 고른 줄
+        string this.go = "#10d1df"
+        string this.stop = "#ff7589"
+        string this.warn = "#f4bc69"
         // 구문 색
-        string this.word = "#c792ea"
-        string this.call = "#66bfff"
-        string this.kind = "#f0cb6b"
-        string this.str = "#a5d48a"
-        string this.num = "#f5a271"
-        string this.note = "#647184"
+        string this.word = "#dc98ff"
+        string this.call = "#78cfff"
+        string this.kind = "#5ae0dc"
+        string this.str = "#f4c889"
+        string this.num = "#b1de87"
+        string this.note = "#919caf"
     }
 }
 
@@ -280,9 +281,10 @@ class UI {
     function iconButton(float x, float y, float w, float h, string icon, string label, string kind) -> bool {
         bool hot = this.over(x, y, w, h) && kind != "off"
         this.spot(label, x, y, w, h)
-        string fill = kind == "main" ? this.t.main : (kind == "go" ? this.t.go : (kind == "stop" ? "#b83a45" : (kind == "pick" ? this.t.pick : this.t.soft)))
-        if (kind != "ghost" && kind != "off" || hot) { this.g.rect(x, y, w, h, 8.0, fill) }
-        if (hot && kind != "ghost") { this.g.rectAlpha(x, y, w, h, 8.0, "#ffffff", 0.08) }
+        string fill = kind == "main" ? this.t.main : (kind == "go" ? "#006b78" : (kind == "stop" ? "#b83a45" : (kind == "pick" ? this.t.pick : this.t.soft)))
+        if (kind != "ghost" && kind != "off" || hot) { this.g.rect(x, y, w, h, 4.0, fill) }
+        if (kind == "main") { this.g.rectAlpha(x, y, w, h, 4.0, "#000000", 0.42) }
+        if (hot && kind != "ghost") { this.g.rectAlpha(x, y, w, h, 4.0, "#ffffff", 0.08) }
         string ink = kind == "off" ? this.t.faint : (kind == "main" || kind == "go" || kind == "stop" || kind == "pick" ? "#ffffff" : (kind == "ghost" && !hot ? this.t.dim : this.t.ink))
         bool bold = kind == "main" || kind == "go" || kind == "stop"
         if (icon == "") {
@@ -296,14 +298,15 @@ class UI {
     }
     // 여러 개 중 하나 고르기. 고른 번호
     function segments(float x, float y, float w, float h, list<string> labels, int on) -> int {
-        this.g.frame(x, y, w, h, 9.0, this.t.bg, this.t.line, 1.0)
+        // 탭의 클릭 영역은 유지하고 활성 상태를 밑줄로 표시한다.
         float each = w / float(labels.len())
         for i in (0..labels.len() - 1) {
             float cx = x + each * float(i)
             bool hot = this.over(cx, y, each, h)
             this.spot(labels[i], cx, y, each, h)
-            if (i == on) { this.g.rect(cx + 3.0, y + 3.0, each - 6.0, h - 6.0, 7.0, this.t.soft) }
-            this.g.textCenter(labels[i], cx, y, each, h, 13.0, false, i == on || hot ? this.t.ink : this.t.dim)
+            if (hot) { this.g.rect(cx, y, each, h, 3.0, this.t.soft) }
+            if (i == on) { this.g.rect(cx + 5.0, y + h - 2.0, each - 10.0, 2.0, 0.0, this.t.main) }
+            this.g.textCenter(labels[i], cx, y, each, h, 13.0, false, i == on ? this.t.main : (hot ? this.t.ink : this.t.dim))
             if (hot && this.pressed) { on = i }
         }
         return on
@@ -315,11 +318,11 @@ class UI {
         float w = 22.0 + this.g.textWidth(label, 13.0, false)
         bool hot = this.over(x, y, w, 22.0)
         this.spot(label, x, y, w, 22.0)
-        this.g.frame(x, y + 3.0, 15.0, 15.0, 5.0, on ? this.t.main : this.t.soft, on ? this.t.main : this.t.faint, 1.0)
+        this.g.frame(x, y + 3.0, 15.0, 15.0, 3.0, on ? this.t.main : this.t.soft, on ? this.t.main : this.t.faint, 1.0)
         if (on) {
-            Color white = this.g.color("#ffffff")
-            this.g.shapeAt(0, x + 5.4, y + 11.6, 5.0, 1.8, -45.0, white, 1.0, 1.0, white, 0.0)
-            this.g.shapeAt(0, x + 9.2, y + 10.2, 8.4, 1.8, 45.0, white, 1.0, 1.0, white, 0.0)
+            Color mark = this.g.color(this.t.bg)
+            this.g.shapeAt(0, x + 5.4, y + 11.6, 5.0, 1.8, -45.0, mark, 1.0, 1.0, mark, 0.0)
+            this.g.shapeAt(0, x + 9.2, y + 10.2, 8.4, 1.8, 45.0, mark, 1.0, 1.0, mark, 0.0)
         }
         this.g.text(label, x + 22.0, y + 3.0, 13.0, hot ? this.t.ink : this.t.dim)
         return hot && this.pressed ? !on : on
@@ -415,7 +418,7 @@ class UI {
             }
             shown = this.buffer[0:this.caret] + mark + this.buffer[this.caret:]
         }
-        this.g.frame(x, y, w, h, 7.0, on ? this.t.bg : this.t.soft, on ? this.t.main : (hot ? this.t.faint : this.t.soft), 1.0)
+        this.g.frame(x, y, w, h, 4.0, on ? this.t.bg : this.t.soft, on ? this.t.main : (hot ? this.t.faint : this.t.soft), 1.0)
         this.g.clip(x + 3.0, y, w - 6.0, h)
         float ty = y + (h - size) / 2.0 - 1.0
         float shift = 0.0
@@ -428,7 +431,7 @@ class UI {
                 this.ime.place(int((x + 7.0 + cw - mw - shift) * this.g.scale), int((y + h) * this.g.scale))
             }
             if (this.all && shown != "") {
-                this.g.rect(x + 6.0 - shift, y + 4.0, this.g.monoWidth(shown, size) + 2.0, h - 8.0, 2.0, "#2b4f96")
+                this.g.rect(x + 6.0 - shift, y + 4.0, this.g.monoWidth(shown, size) + 2.0, h - 8.0, 2.0, this.t.selection)
             } else if (mark != "" || int(time.now() * 2.0) % 2 == 0) {
                 this.g.rect(x + 7.0 + cw - shift, y + 5.0, 1.5, h - 10.0, 0.0, "#ffffff")
             }
