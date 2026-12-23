@@ -131,7 +131,7 @@ class Star : MikaEngine.GameObject {
 - this.particles(string, float): 조각이 터진다
 - this.emitParticles(string, float, float, float, float, float, float, float): 방향과 수명을 정한다. 불꽃, 연기, 먼지
 - this.playSound(string): jump coin hit win lose click laser powerup 또는 로드한 소리 소스(wav, mp3). 여러 번 부르면 겹쳐 난다
-- this.playMusic(string): 로드한 소리 소스를 끝없이 되풀이한다. 한 번에 하나, 장면이 바뀌어도 이어진다
+- this.playMusic(string): 로드한 소리 소스를 끝없이 되풀이한다. 한 번에 하나, 장면이 바뀌거나 같은 곡을 다시 틀어도 이어진다
 - this.stopMusic(): 배경음악만 끈다
 - this.stopSounds(): 소리 파일의 효과음과 배경음악을 끄고 크기를 100%로 되돌린다
 - this.setVolume(float): 소리 파일의 효과음 크기. 0~100

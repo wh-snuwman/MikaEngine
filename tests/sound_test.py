@@ -67,6 +67,10 @@ while time.time() - seen < 6 and turns < 2:
     last = at
     time.sleep(0.02)
 ok("배경음악은 되풀이된다", turns == 2, (turns, last))
+say("endmusic", "music\t" + long)
+until(lambda n: n[1] > 300)
+say("music\t" + long)
+ok("틀고 있던 곡은 끊지 않는다", state()[1] > 300)
 say("volume\t30", "musicvolume\t250")
 ok("크기는 0~100이다", state()[2:4] == [30, 100], state())
 say("play\t한글 폴더/bad.wav", "play\t없는 것.wav", "music\t없는 것.wav", 'load\ta" alias x wait', "헛말", "")
