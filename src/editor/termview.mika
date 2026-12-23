@@ -49,6 +49,8 @@ function poll(Session app) -> void {
             p.wants = ""
             if (to != app.folder) {
                 p.folder = to
+                // 이름을 바꾼 게임이면 옛 폴더가 없다. 거기에 저장하면 옛 폴더가 다시 생긴다
+                if (!file.exists(app.folder + "/project.mika") && file.exists(to + "/project.mika")) { app.folder = to }
                 keep(app)
                 project.open(app, to)
             }

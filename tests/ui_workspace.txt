@@ -10,7 +10,7 @@ wait 4
 expect picked 플레이어
 shot ide_code
 tap dock:AI
-until sees:/help yes
+until sees:/도움말 yes
 shot ide_ai
 tap dock:AI
 wait 4

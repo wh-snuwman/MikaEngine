@@ -10,7 +10,7 @@ until sees:42 yes
 shot 15_terminal
 tap dock:AI
 until sees:Mika_언어 no
-until sees:/help yes
+until sees:/도움말 yes
 expect focus term:AI
 type /끝없는말
 wait 20
@@ -44,3 +44,14 @@ expect focus term:AI
 press C+S+A
 wait 3
 expect focus 
+# 이름을 바꾸면 편집기도 새 폴더를 따라간다. 터미널 탭이 폴더를 잡고 있으면 옮길 수 없어서 먼저 끝낸다
+tap dock:터미널
+type exit
+key 257
+until term over
+ask /이름바꾸기 별_모으기
+until folder projects/별_모으기
+expect name 별_모으기
+expect objects 17
+expect saved yes
+until sees:이름을_바꿨어요 yes
