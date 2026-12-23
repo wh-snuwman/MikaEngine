@@ -81,7 +81,7 @@ ctrl 82
 expect set:key.save C+82
 tap key:build
 ctrl 68
-expect set:key.build C+66
+expect set:key.build CS+66
 key 256
 expect popup settings
 tap tab:일반

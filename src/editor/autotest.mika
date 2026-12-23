@@ -3,6 +3,7 @@
 //   press A+F (단축키) | allkeys (단축키 표의 동작이 모두 있는지)
 //   code 줄 글 (그 줄을 바꿔 쓴다) | click x y | right x y | drag x1 y1 x2 y2 | type 글 | key 코드 | ctrl 코드 | hold 키이름 | release
 //   bring 파일 (불러오기) | exportto 파일 (내보내기)
+//   space on/off (스페이스를 누르고 있기) | aim 이름 (마우스만 올리기)
 //   wait 프레임 | wheel x y 양 | shot 이름 | pick 오브젝트 | play | big (크게 보기) | stop | expect 항목 값
 import core.model
 from core.model import Block
@@ -73,6 +74,10 @@ class Script {
             return "yes"
         }
         if (what == "side") { return e.canvas.side > 0.0 ? "yes" : "no" }
+        if (what == "tree") { return e.treeOpen() ? "open" : "closed" }
+        if (what.startsWith("zone:")) { return string(int(e.zoneOf(what[5:].replace("_", " ")) * 100.0 + 0.5)) }
+        if (what == "roamed") { return "${int(e.canvas.side)} ${int(e.ui.scrolls.get("scripts", 0.0))}" }
+        if (what == "roams") { return e.canvas.side > 0.0 || e.ui.scrolls.get("scripts", 0.0) > 0.0 ? "yes" : "no" }
         if (what == "carried") { return string(e.canvas.drag.len()) }
         if (what == "objects") { return string(e.scene().objects.len()) }
         if (what == "scripts") { return e.obj() == null ? "0" : string(e.obj().scripts.len()) }
@@ -351,6 +356,15 @@ store.Files want = store.filesOf(e.p, e.cat)
         } else if (op == "caret") {
             e.code.goLine(int(w[1]) else 1)
             e.code.moved = true
+        } else if (op == "space") {
+            u.fakeSpace = w[1] == "on"
+        } else if (op == "aim") {
+            // aim 이름: 누르지 않고 마우스만 올린다
+            gfx.Rect r = this.spot(e, w[1])
+            if (r == null) { this.check("자리", "없음: " + w[1], "있음") } else {
+                u.fakeX = r.x + r.w / 2.0
+                u.fakeY = r.y + r.h / 2.0
+            }
         } else if (op == "hold") {
             e.held.push(w[1])
         } else if (op == "release") {

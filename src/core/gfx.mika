@@ -406,7 +406,7 @@ void main() {
             this.used[key] = this.uses
             return this.fonts[key]
         }
-        if (this.fonts.len() >= 16) {
+        if (this.fonts.len() >= 32) {
             int oldest = key
             int least = this.uses
             for k in this.used {
@@ -461,7 +461,7 @@ void main() {
         return out
     }
     function cell(float size) -> float {
-        int key = int(this.sized(size) * 10.0)
+        int key = int(this.sized(size) * 10.0) * 10000 + int(this.scale * 100.0)     // 영역마다 배율이 다르다
         if (!(key in this.cells)) { this.cells[key] = graphics.textWidth(this.fontOf(size, 2), "0000000000") / 10.0 / this.scale }
         return this.cells[key]
     }

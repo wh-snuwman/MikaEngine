@@ -164,7 +164,8 @@ class Canvas {
         bool this.hover = true          // 겹친 묶음 가운데 맨 위의 것만 마우스에 반응한다
         float this.viewX = 0.0
         float this.viewY = 0.0
-        bool this.pan = false           // 빈 곳을 끌어 화면을 옮기는 중
+        bool this.pan = false           // 빈 곳이나 스페이스로 끌어 화면을 옮기는 중
+        bool this.roam = false          // 화면을 옮겼다. 손을 놓아도 넓은 자리를 그대로 둔다
         bool this.slide = false         // 가로 스크롤 막대를 끄는 중
         float this.lastX = 0.0
         float this.lastY = 0.0
@@ -300,7 +301,7 @@ class Canvas {
     }
     function nodeOf(string raw, string mode, string want) -> reporter.Node {
         dict<string:list<string>> funcs = this.funcs(raw)
-        string key = "${mode} ${want} ${raw}"
+        string key = "${int(this.g.scale * 100.0)} ${mode} ${want} ${raw}"
         for name in funcs { key += "|${name} ${" ".join(funcs[name])}" }
         if (key in this.nodes) { return this.nodes[key] }
         Expr e = reporter.read(raw, mode, this.names)
@@ -1587,13 +1588,14 @@ class Canvas {
         if (this.shown != this.obj.name) {
             this.shown = this.obj.name
             this.side = 0.0
+            this.roam = false
             this.ui.scrolls["scripts"] = 0.0
         }
         this.ui.spot("scripts", x, y, w, h)
         this.ui.spot("blank", x + 20.0, y + h - 40.0, 8.0, 8.0)
         this.layout()
         bool dragging = this.drag.len() > 0
-        bool roomy = dragging || this.pan || this.placed()
+        bool roomy = dragging || this.roam || this.placed()
         float content = 16.0
         for u in this.units { content = maxFloat(content, u.y + u.h) }
         content += roomy ? maxFloat(h * 0.6, 180.0) : 180.0
@@ -1621,7 +1623,12 @@ class Canvas {
             this.pan = false
             this.slide = false
         }
-        if (this.pan) {
+        // 스페이스를 누르면 블록 위에서 끌어도 화면이 움직인다
+        if (this.ui.space && this.ui.pressed && !dragging && this.ui.over(x, y, w, h)) {
+            this.pan = true
+            this.ui.pressed = false
+        } else if (this.pan) {
+            if (this.ui.mx != this.lastX || this.ui.my != this.lastY) { this.roam = true }
             this.side -= this.ui.mx - this.lastX
             this.ui.scrolls["scripts"] = this.ui.scrolls.get("scripts", 0.0) - (this.ui.my - this.lastY)
         }
@@ -1811,6 +1818,10 @@ class Canvas {
         this.dropFree(x - skin.HATINSET(), y)
         this.obj.scripts = this.obj.scripts.filter(function(Block b) -> bool { return b.id != to.owner })
     }
+    // 목록보다 긴 블록을 끝까지 보여 준다. 목록의 배율로 그린다
+    function peeking() -> void {
+        if (this.peek != null && this.drag.len() == 0 && this.held == null && this.pull == null && this.carried == null) { this.block(this.peek, this.peekX, this.peekY, false) }
+    }
     // 끌기 처리와 끌려가는 블록. 모든 것을 그린 뒤에 부른다
     function dragging(float px, float pw, float x, float y, float w, float h) -> void {
         this.applyArms()
@@ -1829,7 +1840,6 @@ class Canvas {
             return
         }
         if (this.drag.len() == 0) {
-            if (this.peek != null) { this.block(this.peek, this.peekX, this.peekY, false) }
             return
         }
         float bx = this.ui.mx - this.grabX

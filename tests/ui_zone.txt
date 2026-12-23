@@ -1,0 +1,101 @@
+# 스페이스+끌기, 영역마다의 확대와 축소, 계층 창 여닫기
+wait 10
+pick 플레이어
+wait 5
+expect tree open
+# Ctrl+B로 닫고 연다. 닫힌 동안의 단추로도 연다
+press C+B
+wait 3
+expect tree closed
+expect kept:tree off
+tap 계층_열기
+wait 3
+expect tree open
+tap 계층_닫기
+wait 3
+expect tree closed
+press C+B
+wait 3
+expect tree open
+# 마우스가 있는 영역만 커진다
+aim blank
+press C+EQUAL
+wait 2
+press C+EQUAL
+wait 2
+expect zone:블록 125
+expect zone:블록_목록 100
+expect zone:속성 100
+expect zoom 100
+expect kept:zone.블록 125
+press C+0
+wait 2
+expect zone:블록 100
+press C+MINUS
+wait 2
+expect zone:블록 90
+aim object:플레이어
+press C+EQUAL
+wait 2
+expect zone:계층 110
+aim field:find
+press C+EQUAL
+wait 2
+press C+EQUAL
+wait 2
+expect zone:블록_목록 125
+aim field:name:플레이어
+press C+EQUAL
+wait 2
+expect zone:속성 110
+aim code
+press C+EQUAL
+wait 2
+expect zone:코드 110
+aim dock:콘솔
+press C+EQUAL
+wait 2
+expect zone:콘솔 110
+aim stage
+press C+EQUAL
+wait 2
+press C+EQUAL
+wait 2
+expect zone:무대 125
+expect zoom 100
+wait 5
+shot zones
+# 배율이 달라도 누르기와 끌기가 맞는다
+tap object:별
+wait 3
+expect picked 별
+expect blocks on_touch(add_var[score,1]sound[coin]particles[#ffd43b,16]delete[])
+tap cat:표시
+wait 3
+moveto add:hide 200 230
+wait 5
+expect spots 16,16 216,240
+expect blocks on_touch(add_var[score,1]sound[coin]particles[#ffd43b,16]delete[])loose(hide[])
+expect synced yes
+ctrl 90
+wait 5
+expect blocks on_touch(add_var[score,1]sound[coin]particles[#ffd43b,16]delete[])
+# 스페이스를 누르고 끌면 블록 위에서도 블록은 그대로고 화면만 움직인다
+expect roamed 0 0
+space on
+moveto block:sound 10 10
+space off
+wait 3
+expect roams yes
+expect blocks on_touch(add_var[score,1]sound[coin]particles[#ffd43b,16]delete[])
+expect problems 0
+shot roamed
+# 장면이 여럿이면 고른 장면 아래에만 오브젝트가 보인다
+tap 장면_추가
+wait 3
+expect objects 0
+shot scenes
+tap scene:게임
+wait 3
+expect scene 게임
+expect objects 17

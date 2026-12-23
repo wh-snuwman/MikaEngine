@@ -40,7 +40,8 @@ class Theme {
 
 // 화면에 그린 스크롤 막대. 다음 프레임에 끌 수 있다
 class Bar {
-    function init(string id, float x, float y, float h, float content) {
+    function init(string id, float x, float y, float h, float content, float k) {
+        float this.k = k                // 그린 영역의 배율
         string this.id = id
         float this.x = x
         float this.y = y
@@ -75,6 +76,13 @@ class UI {
         float this.lastPress = 0.0
         float this.lastX = 0.0
         float this.lastY = 0.0
+        float this.k = 1.0              // 지금 그리는 영역의 배율. enter와 leave 사이에서만 1이 아니다
+        float this.outX = 0.0
+        float this.outY = 0.0
+        float this.outScale = 1.0
+        bool this.space = false         // 글을 쓰지 않을 때 누르고 있는 스페이스. 화면을 끌어 옮긴다
+        bool this.spaceUsed = false
+        bool this.fakeSpace = false
         dict<string:Rect> this.spots = {}   // 자동 시험이 이름으로 찾는 자리
         bool this.live = true           // false면 뒤에 깔린 화면이라 입력을 받지 않는다
         string this.focus = ""          // 글을 쓰고 있는 칸
@@ -107,6 +115,23 @@ class UI {
         float this.fakeWheel = 0.0
     }
 
+    // 영역 하나를 k배로 그린다. 사이에서는 그리기, 마우스, 크기가 모두 그 영역의 좌표다
+    function enter(float k) -> void {
+        this.outX = this.mx
+        this.outY = this.my
+        this.outScale = this.g.scale
+        this.k = k
+        this.mx /= k
+        this.my /= k
+        this.g.scale *= k
+    }
+    function leave() -> void {
+        this.mx = this.outX
+        this.my = this.outY
+        this.g.scale = this.outScale
+        this.k = 1.0
+    }
+
     function begin() -> void {
         bool was = this.down
         bool right = false
@@ -124,6 +149,7 @@ class UI {
             this.shift = this.fakeShift
             this.alt = this.fakeAlt
             this.wheel = this.fakeWheel
+            this.space = this.fakeSpace && this.focus == ""
             this.fakeText = ""
             this.fakeKeys = []
             this.fakeWheel = 0.0
@@ -144,6 +170,14 @@ class UI {
             float now = time.now()
             // Esc Enter Tab Back Del → ← ↓ ↑ PgUp PgDn Home End F5 / A C D S V X Y Z B / 빗금 쉼표
             for k in this.codes {
+                if (k == 32 && this.focus == "" && !this.ctrl && !this.shift && !this.alt && !this.capture) {
+                    // 스페이스만 눌렀다 떼면 단축키, 누른 채 끌면 화면 옮기기다
+                    if (graphics.keyJustPressed(k)) {
+                        this.space = true
+                        this.spaceUsed = false
+                    }
+                    continue
+                }
                 if (graphics.keyJustPressed(k)) {
                     this.keys.push(k)
                     this.repeatAt[k] = now + 0.42
@@ -154,6 +188,15 @@ class UI {
                         this.repeatAt[k] = now + 0.035
                     }
                 }
+            }
+        }
+        if (!this.fake && this.space) {
+            if (this.down) { this.spaceUsed = true }
+            if (this.focus != "") {
+                this.space = false
+            } else if (!graphics.keyPressed(32)) {
+                this.space = false
+                if (!this.spaceUsed) { this.keys.push(32) }
             }
         }
         this.pressed = this.down && !was
@@ -196,17 +239,19 @@ class UI {
     function dragBar() -> void {
         if (!this.down) { this.grabbed = null }
         for b in this.bars {
-            if (this.pressed && this.mx >= b.x - 3.0 && this.mx < b.x + 9.0 && this.my >= b.y && this.my < b.y + b.h) {
+            float mx = this.mx / b.k
+            float my = this.my / b.k
+            if (this.pressed && mx >= b.x - 3.0 && mx < b.x + 9.0 && my >= b.y && my < b.y + b.h) {
                 float bar = maxFloat(b.h * b.h / b.content, 24.0)
                 float top = b.y + (b.h - bar) * this.scrolls.get(b.id, 0.0) / (b.content - b.h)
-                this.grabAt = this.my >= top && this.my < top + bar ? this.my - top : bar / 2.0
+                this.grabAt = my >= top && my < top + bar ? my - top : bar / 2.0
                 this.grabbed = b
             }
         }
         if (this.grabbed != null) {
             Bar b = this.grabbed
             float bar = maxFloat(b.h * b.h / b.content, 24.0)
-            this.scrolls[b.id] = maxFloat(minFloat((this.my - this.grabAt - b.y) / (b.h - bar), 1.0), 0.0) * (b.content - b.h)
+            this.scrolls[b.id] = maxFloat(minFloat((this.my / b.k - this.grabAt - b.y) / (b.h - bar), 1.0), 0.0) * (b.content - b.h)
             this.pressed = false
         }
         this.bars = []
@@ -223,7 +268,7 @@ class UI {
         return true
     }
     function spot(string name, float x, float y, float w, float h) -> void {
-        if (this.fake && !(name in this.spots)) { this.spots[name] = Rect(x, y, w, h) }
+        if (this.fake && !(name in this.spots)) { this.spots[name] = Rect(x * this.k, y * this.k, w * this.k, h * this.k) }
     }
     function clicked(float x, float y, float w, float h) -> bool { return this.pressed && this.over(x, y, w, h) }
 
@@ -415,7 +460,7 @@ class UI {
     }
     function scrollBar(string id, float x, float y, float h, float at, float content) -> void {
         if (content > h) {
-            if (this.live) { this.bars.push(Bar(id, x, y, h, content)) }
+            if (this.live) { this.bars.push(Bar(id, x, y, h, content, this.k)) }
             float bar = maxFloat(h * h / content, 24.0)
             this.g.rectAlpha(x, y + (h - bar) * at / (content - h), 5.0, bar, 2.0, "#8d99a9", this.grabbed != null && this.grabbed.id == id ? 0.7 : 0.35)
         }

@@ -194,6 +194,12 @@ class Editor {
         bool this.dockOpen = true
         float this.dockHigh = 176.0
         float this.split = 0.5
+        dict<string:gfx.Rect> this.areas = {}   // 영역의 이름과 자리. Ctrl++, Ctrl+-는 마우스가 있는 영역만 키운다
+        float this.panX = 0.0           // 키운 무대를 옮긴 만큼
+        float this.panY = 0.0
+        bool this.panning = false
+        float this.panFromX = 0.0
+        float this.panFromY = 0.0
         float this.center = 0.0         // 무대와 속성의 폭. 0이면 창 크기에 맞춘다
         float this.midX = 236.0
         float this.midW = 438.0
@@ -1564,6 +1570,8 @@ class Editor {
     // ---- 화면 ----
 
     function openPopup(string kind, float x, float y) -> void {
+        x *= this.ui.k
+        y *= this.ui.k
         this.popup = kind
         this.popX = x
         this.popY = y
@@ -1664,14 +1672,34 @@ class Editor {
     function stage(float x, float y, float w, float h) -> void {
         UI u = this.ui
         float s = maxFloat(minFloat(w / float(this.p.width), h / float(this.p.height)), 0.01)
+        // 편집할 때만 키우고 옮긴다. 게임은 언제나 화면에 맞춘다
+        float k = this.running() ? 1.0 : this.zoneOf("무대")
+        s *= k
         this.sw = float(this.p.width) * s
         this.sh = float(this.p.height) * s
-        this.sx = x + (w - this.sw) / 2.0
-        this.sy = y + (h - this.sh) / 2.0
+        float farX = maxFloat((this.sw - w) / 2.0, 0.0)
+        float farY = maxFloat((this.sh - h) / 2.0, 0.0)
+        if (!u.down) { this.panning = false }
+        if (u.space && u.pressed && !this.running() && u.over(x, y, w, h)) {
+            this.panning = true
+            this.panFromX = u.mx - this.panX
+            this.panFromY = u.my - this.panY
+            u.pressed = false
+        }
+        if (this.panning) {
+            this.panX = u.mx - this.panFromX
+            this.panY = u.my - this.panFromY
+        }
+        if (!this.running()) {
+            this.panX = maxFloat(minFloat(this.panX, farX), 0.0 - farX)
+            this.panY = maxFloat(minFloat(this.panY, farY), 0.0 - farY)
+        }
+        this.sx = x + (w - this.sw) / 2.0 + (k == 1.0 ? 0.0 : this.panX)
+        this.sy = y + (h - this.sh) / 2.0 + (k == 1.0 ? 0.0 : this.panY)
         this.g.rect(x, y, w, h, 0.0, "#0b0e12")
         float wx = (u.mx - this.sx - this.sw / 2.0) / s
         float wy = (this.sy + this.sh / 2.0 - u.my) / s
-        bool over = u.over(this.sx, this.sy, this.sw, this.sh)
+        bool over = u.over(this.sx, this.sy, this.sw, this.sh) && u.over(x, y, w, h)
         u.spot("stage", this.sx + this.sw / 2.0 - 2.0, this.sy + this.sh / 2.0 - 2.0, 4.0, 4.0)
         if (this.world != null) {
             Runner run = this.world
@@ -1693,7 +1721,9 @@ class Editor {
         }
         this.refreshPreview()
         this.g.bump = 0.0
+        this.g.clip(x, y, w, h)
         this.preview.draw(this.g, this.sx, this.sy, this.sw, this.sh)
+        this.g.unclip()
         this.g.bump = 2.0
         if (this.running()) {
             this.g.rectAlpha(this.sx, this.sy, this.sw, this.sh, 0.0, "#0b0e12", 0.72)
@@ -1702,6 +1732,7 @@ class Editor {
             return
         }
         Obj o = this.obj()
+        this.g.clip(x, y, w, h)
         this.g.clip(this.sx, this.sy, this.sw, this.sh)
         float gap = this.set.num("showGrid")
         if (gap > 0.0) {
@@ -1732,6 +1763,7 @@ class Editor {
                 u.stopEdit()
             }
         }
+        this.g.unclip()
         this.g.unclip()
         if (u.pressed && over && this.dragKind == "") {
             u.stopEdit()
@@ -1786,8 +1818,10 @@ class Editor {
         if (over && this.set.on("coords")) {
             string at = "${int(floor(wx))}, ${int(floor(wy))}"
             float tw = this.g.monoWidth(at, 11.0)
-            this.g.rectAlpha(this.sx + this.sw - tw - 14.0, this.sy + this.sh - 20.0, tw + 10.0, 16.0, 3.0, "#0b0e12", 0.7)
-            this.g.mono(at, this.sx + this.sw - tw - 9.0, this.sy + this.sh - 18.0, 11.0, this.t.dim)
+            float right = minFloat(this.sx + this.sw, x + w)
+            float low = minFloat(this.sy + this.sh, y + h)
+            this.g.rectAlpha(right - tw - 14.0, low - 20.0, tw + 10.0, 16.0, 3.0, "#0b0e12", 0.7)
+            this.g.mono(at, right - tw - 9.0, low - 18.0, 11.0, this.t.dim)
         }
     }
 
@@ -1814,15 +1848,18 @@ class Editor {
     }
     function heading(string text, float x, float y, float w, string tip) -> bool {
         this.g.text(text, x + 12.0, y + 7.0, 12.0, this.t.faint)
-        bool hit = this.ui.over(x + w - 32.0, y + 2.0, 24.0, 24.0)
-        this.ui.spot(tip, x + w - 32.0, y + 2.0, 24.0, 24.0)
+        return this.plus(tip, x + w - 32.0, y + 2.0)
+    }
+    function plus(string tip, float x, float y) -> bool {
+        bool hit = this.ui.over(x, y, 24.0, 24.0)
+        this.ui.spot(tip, x, y, 24.0, 24.0)
         if (hit) {
-            this.g.rect(x + w - 32.0, y + 2.0, 24.0, 24.0, 3.0, this.t.soft)
+            this.g.rect(x, y, 24.0, 24.0, 3.0, this.t.soft)
             this.ui.tip = tip
         }
         Color c = this.g.color(hit ? this.t.ink : this.t.dim)
-        this.g.shapeAt(0, x + w - 20.0, y + 14.0, 11.0, 1.5, 0.0, c, 1.0, 0.0, c, 0.0)
-        this.g.shapeAt(0, x + w - 20.0, y + 14.0, 1.5, 11.0, 0.0, c, 1.0, 0.0, c, 0.0)
+        this.g.shapeAt(0, x + 12.0, y + 12.0, 11.0, 1.5, 0.0, c, 1.0, 0.0, c, 0.0)
+        this.g.shapeAt(0, x + 12.0, y + 12.0, 1.5, 11.0, 0.0, c, 1.0, 0.0, c, 0.0)
         return hit && this.ui.pressed
     }
 
@@ -1987,6 +2024,7 @@ class Editor {
         return hit
     }
 
+    function listHeight() -> float { return float(outline.rows(this.scene(), this.folded).len()) * 28.0 + 24.0 }
     function objectList(float x, float y, float w, float h) -> void {
         UI u = this.ui
         Scene s = this.scene()
@@ -1997,7 +2035,7 @@ class Editor {
             if (u.my < y + 20.0) { u.scrolls["objects"] = u.scrolls.get("objects", 0.0) - 7.0 }
             if (u.my > y + h - 20.0) { u.scrolls["objects"] = u.scrolls.get("objects", 0.0) + 7.0 }
         }
-        float content = float(rows.len()) * 28.0 + 24.0
+        float content = this.listHeight()
         float at = u.scroll("objects", x, y, w, h, content)
         this.g.clip(x, y, w, h)
         bool whole = this.rowHeld.startsWith("group:")
@@ -2120,7 +2158,116 @@ class Editor {
         this.rowPlain = false
     }
 
-    // 왼쪽: 장면, 오브젝트, 게임 변수
+    // ---- 영역마다의 배율 ----
+
+    function zoneOf(string name) -> float {
+        float k = this.set.num("zone." + name) / 100.0
+        return k <= 0.0 ? 1.0 : k
+    }
+    function area(string name, float x, float y, float w, float h) -> void { this.areas[name] = gfx.Rect(x, y, w, h) }
+    // 마우스가 있는 영역. 없으면 ""
+    function areaHere() -> string {
+        for name in this.areas {
+            if (this.areas[name].has(this.ui.mx, this.ui.my)) { return name }
+        }
+        return ""
+    }
+    // by: 1 키우기, -1 줄이기, 0 처음대로. 영역 밖이면 화면 전체를 바꾼다
+    function zoomArea(int by) -> void {
+        string name = this.areaHere()
+        if (name == "") {
+            settings.Option o = this.set.find("zoom")
+            int at = 0
+            for i in (0..o.values.len() - 1) {
+                if (o.values[i] == this.set.text("zoom")) { at = i }
+            }
+            this.set.set("zoom", by == 0 ? "100" : o.values[minInt(maxInt(at + by, 0), o.values.len() - 1)])
+            this.apply()
+            this.say("화면 전체 ${this.set.text("zoom")}%")
+            return
+        }
+        list<int> steps = [60, 70, 80, 90, 100, 110, 125, 150, 175, 200]
+        float was = this.zoneOf(name)
+        int now = int(was * 100.0 + 0.5)
+        int next = 100
+        if (by > 0) {
+            next = 200
+            for i in (0..steps.len() - 1) {
+                if (steps[steps.len() - 1 - i] > now) { next = steps[steps.len() - 1 - i] }
+            }
+        } else if (by < 0) {
+            next = 60
+            for one in steps {
+                if (one < now) { next = one }
+            }
+        }
+        this.set.set("zone." + name, "${next}")
+        float k = float(next) / 100.0
+        // 마우스 아래에 있던 것이 그 자리에 남는다
+        gfx.Rect r = this.areas[name]
+        float dx = this.ui.mx - r.x
+        float dy = this.ui.my - r.y
+        if (name == "블록") {
+            this.canvas.side += dx / was - dx / k
+            this.ui.scrolls["scripts"] = this.ui.scrolls.get("scripts", 0.0) + dy / was - dy / k
+        } else if (name == "무대") {
+            this.panX = dx - r.w / 2.0 - (dx - r.w / 2.0 - this.panX) * k / was
+            this.panY = dy - r.h / 2.0 - (dy - r.h / 2.0 - this.panY) * k / was
+        }
+        this.say("${name} ${next}%")
+    }
+
+    function treeOpen() -> bool { return this.set.text("tree") != "off" }
+    function toggleTree() -> void {
+        this.ui.stopEdit()
+        this.rowHeld = ""
+        this.rowDrag = false
+        this.set.set("tree", this.treeOpen() ? "off" : "on")
+    }
+    // 여닫는 단추의 화살표. 왼쪽을 보면 닫기, 오른쪽을 보면 열기
+    function sideButton(float x, float y, bool open) -> bool {
+        UI u = this.ui
+        bool hot = u.over(x, y, 24.0, 24.0)
+        string tip = open ? "계층 닫기" : "계층 열기"
+        u.spot(tip, x, y, 24.0, 24.0)
+        if (hot) {
+            this.g.rect(x, y, 24.0, 24.0, 3.0, this.t.soft)
+            u.tip = "${tip} (${this.keyHint("side")})"
+        }
+        Color c = this.g.color(hot ? this.t.ink : this.t.dim)
+        this.g.shapeAt(2, x + 12.0, y + 12.0, 9.0, 6.0, open ? 90.0 : -90.0, c, 1.0, 0.0, c, 0.0)
+        return hot && u.pressed
+    }
+    // 장면 한 줄. 고른 장면 아래에 그 장면의 오브젝트가 들어간다
+    function sceneRow(int i, float x, float cy, float w) -> void {
+        UI u = this.ui
+        Scene each = this.p.scenes[i]
+        bool on = i == this.sceneAt
+        bool plus = on && u.over(x + w - 32.0, cy + 2.0, 24.0, 24.0)
+        bool hot = u.over(x, cy, w - 1.0, 28.0) && !plus
+        if (on || hot) { this.g.rect(x, cy, w - 1.0, 28.0, 0.0, on ? this.t.edit : this.t.soft) }
+        Color c = this.g.color(on ? this.t.ink : this.t.dim)
+        this.g.shapeAt(2, x + 13.0, cy + 14.0, 8.0, 5.5, on ? 180.0 : -90.0, c, 1.0, 0.0, c, 0.0)
+        this.g.frame(x + 24.0, cy + 7.0, 18.0, 13.0, 2.0, each.background, this.t.faint, 1.0)
+        string shown = this.g.fit(each.name, 13.0, on, w - 88.0)
+        if (on) { this.g.bold(shown, x + 50.0, cy + 6.0, 13.0, this.t.ink) } else { this.g.text(shown, x + 50.0, cy + 6.0, 13.0, this.t.dim) }
+        u.spot("scene:" + each.name, x + 50.0, cy, 40.0, 28.0)
+        if (hot && u.pressed && !on) {
+            this.sceneAt = i
+            this.stale = true
+            this.pickFirst()
+            this.canvas.selected = 0
+        }
+        if (hot && u.rightPressed) {
+            this.sceneAt = i
+            this.stale = true
+            if (this.obj() == null) { this.pickFirst() }
+            this.openPopup("scene", u.mx, u.my)
+        }
+        if (on && this.plus("오브젝트 추가", x + w - 32.0, cy + 2.0)) { this.openObjects() }
+    }
+
+    // 왼쪽: 계층(장면과 그 안의 오브젝트), 게임 변수
     function explorer(float x, float y, float w, float h) -> void {
         UI u = this.ui
         this.refreshPreview()
@@ -2128,46 +2275,35 @@ class Editor {
         this.g.rect(x + w - 1.0, y, 1.0, h, 0.0, this.t.line)
         Scene s = this.scene()
         float cy = y + 4.0
-        if (this.heading("장면", x, cy, w, "장면 추가")) {
-            int k = this.p.scenes.len() + 1
-            while (this.p.scene("장면${k}") != null) { k += 1 }
-            this.p.scenes.push(Scene("장면${k}"))
-            this.sceneAt = this.p.scenes.len() - 1
-            this.picked = ""
-            this.changed()
+        if (this.sideButton(x + w - 58.0, cy + 2.0, true)) {
+            this.toggleTree()
             return
         }
-        cy += 28.0
-        for i in (0..minInt(this.p.scenes.len(), 6) - 1) {
-            Scene each = this.p.scenes[i]
-            bool on = i == this.sceneAt
-            bool hot = u.over(x, cy, w - 1.0, 26.0)
-            if (on || hot) { this.g.rect(x, cy, w - 1.0, 26.0, 0.0, on ? this.t.pick : this.t.soft) }
-            this.g.frame(x + 13.0, cy + 6.0, 18.0, 13.0, 2.0, each.background, this.t.faint, 1.0)
-            this.g.text(this.g.fit(each.name, 13.0, false, w - 74.0), x + 40.0, cy + 5.0, 13.0, on ? "#ffffff" : this.t.ink)
-            u.spot("scene:" + each.name, x + 40.0, cy, 40.0, 26.0)
-            if (hot && u.pressed && !on) {
-                this.sceneAt = i
-                this.stale = true
-                this.pickFirst()
-                this.canvas.selected = 0
-            }
-            if (hot && u.rightPressed) {
-                this.sceneAt = i
-                this.stale = true
-                if (this.obj() == null) { this.pickFirst() }
-                this.openPopup("scene", u.mx, u.my)
-            }
-            cy += 26.0
+        if (this.heading("계층", x, cy, w, "장면 추가")) {
+            this.addScene()
+            return
         }
-        cy += 6.0
-        this.g.rect(x + 12.0, cy, w - 24.0, 1.0, 0.0, this.t.line)
-        cy += 4.0
-        if (this.heading("오브젝트", x, cy, w, "오브젝트 추가")) { this.openObjects() }
-        cy += 28.0
+        cy += 30.0
+        // 장면이 많으면 지금 장면 앞뒤만 보인다
+        int count = this.p.scenes.len()
+        int from_ = maxInt(minInt(this.sceneAt - 3, count - 8), 0)
+        int last = minInt(from_ + 7, count - 1)
+        for i in (from_..this.sceneAt) {
+            this.sceneRow(i, x, cy, w)
+            cy += 28.0
+        }
+        int below = last - this.sceneAt
         float vars = minFloat(34.0 + float(this.p.varNames.len()) * 30.0, h * 0.34)
-        float vh = y + h - vars - 8.0 - cy
-        this.objectList(x, cy, w, vh)
+        float room = maxFloat(y + h - vars - 8.0 - cy - float(below) * 28.0, 56.0)
+        float vh = below > 0 ? minFloat(room, this.listHeight()) : room
+        this.g.rect(x + 13.0, cy, 1.0, minFloat(vh, this.listHeight() - 24.0), 0.0, this.t.line)
+        this.objectList(x + 14.0, cy, w - 14.0, vh)
+        cy += vh
+        for i in (1..below) {
+            if (i > below) { break }
+            this.sceneRow(this.sceneAt + i, x, cy, w)
+            cy += 28.0
+        }
         cy = y + h - vars - 4.0
         this.g.rect(x + 12.0, cy - 4.0, w - 24.0, 1.0, 0.0, this.t.line)
         if (this.heading("게임 변수", x, cy, w, "변수 추가")) {
@@ -2343,12 +2479,28 @@ class Editor {
         float cw = w
         float cy = top
         float eh = ch
+        // 목록은 배율만큼 넓어지되 반을 넘지 않는다
+        float fk = this.zoneOf("블록")
+        float pk = this.zoneOf("블록 목록")
         float pw = w < 560.0 ? floor(w * 0.5) : 252.0
+        if (pk != 1.0) {
+            pw = minFloat(floor(252.0 * pk), floor(w * 0.5))
+            pk = minFloat(pk, maxFloat(pw / 252.0, 0.6))
+        }
         float bx = x + pw
         float bw = w - pw
         float bh = ch
         if (this.view < 2) {
-            this.canvas.palette(x, top, pw, ch)
+            bool empty = this.canvas.held == null && this.canvas.pull == null
+            this.area("블록 목록", x, top, pw, ch)
+            u.enter(pk)
+            this.canvas.palette(x / pk, top / pk, pw / pk, ch / pk)
+            u.leave()
+            // 목록에서 집은 자리를 블록 필드의 좌표로 바꾼다
+            if (empty && (this.canvas.held != null || this.canvas.pull != null)) {
+                this.canvas.pressX *= pk / fk
+                this.canvas.pressY *= pk / fk
+            }
             // 폭이 넉넉하면 나란히, 좁으면 위아래로 나눈다
             bool tall = this.view == 1 && bw < 440.0
             if (this.view == 1 && !tall) { bw = floor((w - pw) * this.split) }
@@ -2359,7 +2511,10 @@ class Editor {
                 u.pressed = false
             }
             if (this.grip == "split") { this.split = maxFloat(minFloat(tall ? (u.my - top) / ch : (u.mx - bx) / (w - pw), 0.8), 0.2) }
-            this.canvas.scripts(bx, top, bw, bh)
+            this.area("블록", bx, top, bw, bh)
+            u.enter(fk)
+            this.canvas.scripts(bx / fk, top / fk, bw / fk, bh / fk)
+            u.leave()
             px = tall ? bx : bx + bw
             cw = x + w - px
             if (tall) {
@@ -2372,7 +2527,11 @@ class Editor {
         }
         if (this.view > 0 && o != null) {
             this.g.rect(px, cy, 1.0, eh, 0.0, this.t.line)
-            this.code.draw(px + 1.0, cy, cw - 1.0, eh)
+            float ck = this.zoneOf("코드")
+            this.area("코드", px, cy, cw, eh)
+            u.enter(ck)
+            this.code.draw((px + 1.0) / ck, cy / ck, (cw - 1.0) / ck, eh / ck)
+            u.leave()
             if (this.code.changed) {
                 this.code.changed = false
                 this.parseAt = time.now() + 0.18
@@ -2394,7 +2553,14 @@ class Editor {
                 if (this.blockIds[i] == id) { this.code.goLine(this.blockFrom[i]) }
             }
         }
-        if (this.view < 2) { this.canvas.dragging(x, pw, bx, top, bw, bh) }
+        if (this.view < 2) {
+            u.enter(fk)
+            this.canvas.dragging(x / fk, pw / fk, bx / fk, top / fk, bw / fk, bh / fk)
+            u.leave()
+            u.enter(pk)
+            this.canvas.peeking()
+            u.leave()
+        }
         if (this.canvas.changed) {
             this.canvas.changed = false
             this.changed()
@@ -2413,7 +2579,7 @@ class Editor {
                 this.canvas.codeBlock = this.editBlock
                 return
             }
-            this.openPopup("arg", this.canvas.askX, this.canvas.askY + 4.0)
+            this.openPopup("arg", this.canvas.askX * fk, this.canvas.askY * fk + 4.0)
             if (this.typedKind(this.editKind)) { u.startEdit(this.argId(), this.argValue()) }
         }
         if (this.canvas.menuBlock != null) {
@@ -2439,7 +2605,7 @@ class Editor {
             this.grip = "dock"
             u.pressed = false
         }
-        if (this.grip == "dock") { this.dockHigh = maxFloat(minFloat(this.g.height() - u.my, this.g.height() - 260.0), 90.0) }
+        if (this.grip == "dock") { this.dockHigh = maxFloat(minFloat((this.g.height() - u.my) * u.k, this.g.height() * u.k - 260.0), 90.0) }
         this.g.rect(x, y, w, h, 0.0, this.t.bg)
         this.g.rect(x, y, w, 1.0, 0.0, this.grip == "dock" ? this.t.main : this.t.line)
         list<string> names = ["콘솔", "문제", "AI"]
@@ -3560,6 +3726,7 @@ class Editor {
         if (u.focus == "" || u.focus == "code") {
             if (this.hit("undo")) { this.undo(true) } else if (this.hit("redo")) { this.undo(false) }
             if (this.hit("build")) { this.export() }
+            if (this.hit("side")) { this.toggleTree() }
             if (this.hit("save")) { this.saveNow() }
         }
         bool free = u.focus == "" && !this.running()
@@ -3673,16 +3840,9 @@ class Editor {
         } else if (what == "tidy") {
             if (this.obj() != null) { this.canvas.tidy() }
         } else if (what == "zoomIn" || what == "zoomOut") {
-            settings.Option o = this.set.find("zoom")
-            int at = 0
-            for i in (0..o.values.len() - 1) {
-                if (o.values[i] == this.set.text("zoom")) { at = i }
-            }
-            this.set.set("zoom", o.values[minInt(maxInt(at + (what == "zoomIn" ? 1 : -1), 0), o.values.len() - 1)])
-            this.apply()
+            this.zoomArea(what == "zoomIn" ? 1 : -1)
         } else if (what == "zoomReset") {
-            this.set.set("zoom", "100")
-            this.apply()
+            this.zoomArea(0)
         } else if (what == "toggleGrid" || what == "toggleSnap" || what == "toggleSound" || what == "nextTheme") {
             if (what == "toggleGrid") { this.set.set("showGrid", this.set.text("showGrid") == "0" ? "40" : "0") }
             if (what == "toggleSnap") { this.set.set("snap", this.set.text("snap") == "1" ? "10" : "1") }
@@ -4061,32 +4221,52 @@ class Editor {
         u.live = this.popup == ""
         string wasPicked = this.picked
         if (this.big && this.running()) {
+            this.areas = {}
             this.stage(0.0, 48.0, w, h - 48.0 - PLAYBAR())
             this.topBar(w)
             this.playBar(0.0, h - PLAYBAR(), w)
         } else {
             this.big = false
             // 왼쪽 목록, 가운데 무대와 속성, 오른쪽 블록과 코드
-            float left = w < 1100.0 ? 216.0 : 256.0
+            this.areas = {}
+            bool tree = this.treeOpen()
+            float base = w < 1100.0 ? 216.0 : 256.0
+            float tk = minFloat(this.zoneOf("계층"), maxFloat(w * 0.32 / base, 1.0))
+            float left = tree ? floor(base * tk) : 30.0
             float most = maxFloat(w - left - 420.0, 260.0)
             if (u.pressed && u.over(this.midX + this.midW - 3.0, 48.0, 6.0, h - 48.0)) {
                 this.grip = "center"
                 u.pressed = false
             }
             if (this.grip == "center") { this.center = u.mx - left }
-            float mid = minFloat(maxFloat(this.center > 0.0 ? this.center : floor(w * 0.3), 260.0), most)
+            float mid = minFloat(maxFloat(this.center > 0.0 ? this.center : floor(w * 0.3), 260.0 * maxFloat(this.zoneOf("속성"), 1.0)), most)
+            float ik = minFloat(this.zoneOf("속성"), maxFloat(mid / 260.0, 1.0))
+            float dk = this.zoneOf("콘솔")
             this.midX = left
             this.midW = mid
-            float dock = this.dockOpen ? this.dockHigh : 32.0
+            float dock = this.dockOpen ? this.dockHigh : floor(32.0 * dk)
             float top = 48.0
             float rx = left + mid
             float rw = w - rx
-            this.explorer(0.0, top, left, h - top)
+            if (tree) {
+                this.area("계층", 0.0, top, left, h - top)
+                u.enter(tk)
+                this.explorer(0.0, top / tk, left / tk, (h - top) / tk)
+                u.leave()
+            } else {
+                this.g.rect(0.0, top, left, h - top, 0.0, this.t.panel)
+                this.g.rect(left - 1.0, top, 1.0, h - top, 0.0, this.t.line)
+                if (this.sideButton(3.0, top + 6.0, false)) { this.toggleTree() }
+            }
             float sh = floor((mid - 1.0) * float(this.p.height) / float(this.p.width))
             sh = minFloat(sh, floor((h - top) * 0.5))
+            this.area("무대", left, top, mid - 1.0, sh)
             this.stage(left, top, mid - 1.0, sh)
             float under = top + sh + PLAYBAR()
-            this.inspector(left, under, mid - 1.0, h - under)
+            this.area("속성", left, under, mid - 1.0, h - under)
+            u.enter(ik)
+            this.inspector(left / ik, under / ik, (mid - 1.0) / ik, (h - under) / ik)
+            u.leave()
             this.g.rect(rx - 1.0, top, 1.0, h - top, 0.0, this.grip == "center" ? this.t.main : this.t.line)
             // 이름 칸을 다 썼으면 이름을 바꾼다
             if (u.focus.startsWith("name:") && u.submitted) { u.stopEdit() }
@@ -4100,7 +4280,10 @@ class Editor {
                 this.canvas.selected = 0
                 if (!(next in this.also)) { this.also = [] }
             }
-            this.bottom(rx, h - dock, rw, dock)
+            this.area("콘솔", rx, h - dock, rw, dock)
+            u.enter(dk)
+            this.bottom(rx / dk, (h - dock) / dk, rw / dk, dock / dk)
+            u.leave()
             this.work(rx, top, rw, h - top - dock)
             this.topBar(w)
             this.playBar(left, top + sh, mid - 1.0)

@@ -9,7 +9,7 @@ sealed record Case(string Id, string Name, string? Script, string Sample, string
     {
         ["basic"] = "편집기 기본", ["code"] = "블록과 코드", ["more"] = "고치기와 빌드", ["hangul"] = "한글 조합", ["tree"] = "그룹과 블록 끌기",
         ["embed"] = "무대에 끼워 실행", ["free"] = "블록 자유 배치", ["toss"] = "블록 마구 끌기", ["menu"] = "메뉴와 설정", ["import"] = "오브젝트 가져오기",
-        ["keys"] = "단축키와 소스", ["value"] = "값 블록과 함수", ["mika"] = "Mika 문법 블록", ["ai"] = "AI",
+        ["keys"] = "단축키와 소스", ["value"] = "값 블록과 함수", ["mika"] = "Mika 문법 블록", ["ai"] = "AI", ["again"] = "다시 실행", ["zone"] = "영역 확대와 계층",
     };
 
     /// 여러 번 돌릴 때 두 번째부터는 화면 시험만 한다. 컴파일 시험은 같은 중간 파일을 써서 겹치면 안 된다

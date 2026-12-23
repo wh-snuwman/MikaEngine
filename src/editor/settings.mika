@@ -41,7 +41,7 @@ class Settings {
         dict<string:string> this.values = {}
         list<Option> this.all = []
         list<Key> this.keys = [
-            Key("run", "실행 / 정지", "294"), Key("runHere", "지금 장면부터 실행", "S+294"), Key("build", "exe 빌드", "C+66"),
+            Key("run", "실행 / 정지", "294"), Key("runHere", "지금 장면부터 실행", "S+294"), Key("build", "exe 빌드", "CS+66"), Key("side", "계층 창 여닫기", "C+66"),
             Key("save", "저장", "C+83"), Key("undo", "되돌리기", "C+90"), Key("redo", "다시 하기", "C+89"),
             Key("duplicate", "복제", "C+68"), Key("group", "그룹으로 묶기", "C+71"), Key("ungroup", "그룹에서 꺼내기", "CS+71")
         ]
@@ -78,6 +78,8 @@ class Settings {
         this.pick("AI", "aiModel", "step", "모델", "", "", " claude-fable-5-2 claude-opus-5-6 claude-sonnet-5-6 claude-haiku-5-5", "기본|Fable 5.2|Opus 5.6|Sonnet 5.6|Haiku 5.5")
         this.pick("AI", "aiEffort", "pick", "생각하는 정도", "medium", "높을수록 느리고 꼼꼼하다", "low medium high", "가볍게|보통|깊게")
         this.pick("AI", "aiTries", "pick", "스스로 고치는 횟수", "3", "문제가 있으면 다시 시키는 최대 횟수", "1 2 3 5", "1|2|3|5")
+        // 설정 화면에는 없지만 함께 저장하는 값: 영역마다의 배율과 계층 창
+        list<string> this.quiet = ["zone.계층", "zone.무대", "zone.속성", "zone.블록 목록", "zone.블록", "zone.코드", "zone.콘솔", "tree"]
         this.load()
     }
     function toggle(string tab, string id, string label, string def, string help) -> void {
@@ -130,10 +132,16 @@ class Settings {
             list<string> allowed = o.kind == "switch" ? ["on", "off"] : o.values
             if (s in allowed) { this.values[o.id] = s }
         }
+        for id in this.quiet {
+            string s = v[id] == null ? "" : model.toText(v[id])
+            if (s != "" && (s == "off" || s == "on" || (float(s) else 0.0) >= 60.0 && (float(s) else 0.0) <= 200.0)) { this.values[id] = s }
+        }
         for k in this.keys {
             string id = "key." + k.id
             if (v[id] != null && !keyLabel(model.toText(v[id])).endsWith("?")) { this.values[id] = model.toText(v[id]) }
         }
+        // Ctrl+B는 계층 창으로 옮겼다. 예전 기본값이 적혀 있으면 새 기본값을 쓴다
+        if (this.text("key.side") == "C+66" && this.text("key.build") == "C+66") { this.values.remove("key.build") }
     }
     function save() -> void {
         dict<string:any> d = {}
