@@ -222,6 +222,7 @@ class Actor {
         bool this.fixed = false
         string this.physics = "none"
         float this.gravity = 1.0
+        string this.hopSound = "jump"   // 조작으로 뛸 때 나는 소리. ""이면 없다
         float this.bounciness = 0.0
         float this.friction = 0.0
         float this.vx = 0.0
@@ -508,6 +509,8 @@ class Actor {
         this.buffer = maxInt(int(early * 60.0), 0) + 1
         this.jumpCut = minFloat(maxFloat(cut, 0.0), 100.0) / 100.0
     }
+    // 플랫포머 조작으로 뛸 때 저절로 나는 소리를 바꾼다. ""이면 소리를 내지 않는다
+    function setJumpSound(string name) -> void { this.hopSound = name }
     function setAirJumps(float n) -> void { this.airJumps = int(n) }
     function setWallJump(float push, float slide) -> void {
         this.wallPush = push
@@ -1306,6 +1309,9 @@ class World {
         for s in this.shelf().all { this.loadSource("${s.id}") }
     }
     // 기본 효과음이거나 로드한 소리 파일. 이름이 같으면 로드한 것이 먼저다
+    function hop(Actor a) -> void {
+        if (a.hopSound == "jump") { this.sound.play("jump") } else if (a.hopSound != "") { this.playSound(a.hopSound) }
+    }
     function playSound(string name) -> void {
         sources.Source s = this.shelf().find(name)
         if (name in blocks.soundNames() && (s == null || !(s.file in this.loaded) || !sources.isSound(s.file))) {
@@ -2304,7 +2310,7 @@ class World {
                 a.vy = a.ctrlJump + maxFloat(minFloat(a.lift, 12.0), 0.0)     // 올라가는 발판의 힘을 받는다
                 a.air = 99
                 a.wantJump = 0
-                this.sound.play("jump")
+                this.hop(a)
             }
         }
     }

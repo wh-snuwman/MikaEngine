@@ -951,6 +951,19 @@ t.ok("뚝 끊기지 않고 천천히 일어난다 ${jolt} ${half}", jolt < 2.5 &
 run(w, 10)
 t.ok("일어난다 ${p.y} ${p.clipName()}", !p.isLimp() && fabs(p.y - 24.0) < 0.3 && p.onGround && p.boneY("head") > 36.0)
 t.ok("뼈가 늘어나지 않는다", fabs(arm - doll.far3(p.boneX("elbow.L") - p.boneX("arm.L"), p.boneY("elbow.L") - p.boneY("arm.L"), p.boneZ("elbow.L") - p.boneZ("arm.L"))) < 0.01)
+// 점프음을 끄면 뛰어도 조용하다
+w.sound.tone = ""
+w.input.pressed = ["space"]
+run(w, 2)
+w.input.pressed = []
+t.ok("뛰면 기본 점프음이 난다 ${w.sound.tone}", w.sound.tone != "" && p.vy > 0.0)
+run(w, 90)
+p.setJumpSound("")
+w.sound.tone = ""
+w.input.pressed = ["space"]
+run(w, 2)
+w.input.pressed = []
+t.ok("점프음을 끄면 조용하다", w.sound.tone == "" && p.vy > 0.0)
 // 비탈에서 두 발의 높이가 다르다
 w = people(`[${ground},{"name":"비탈","shape":"box","y":-10,"w":600,"h":40,"d":400,"angle":25,"physics":"solid"},${person}]`)
 p = named(w, "p")

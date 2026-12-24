@@ -1068,7 +1068,7 @@ class Space3D : Space {
                 a.vy = a.ctrlJump + maxFloat(minFloat(a.lift, 12.0), 0.0)
                 a.air = 99
                 a.wantJump = 0
-                this.world.sound.play("jump")
+                this.world.hop(a)
             }
         }
     }

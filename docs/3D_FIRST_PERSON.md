@@ -82,3 +82,7 @@ this.cameraMouseLock(100)               // 마우스를 움직여 둘러본다
 | `footstep()` | 방금 발이 땅을 디뎠으면 true. 한 걸음에 한 번 |
 | `handhold()` | 벽을 타며 방금 새 곳을 잡았으면 true |
 | `isLunging()` | 벽에서 도약하는 중 |
+
+## 점프 소리
+
+`usePlatformer`로 뛰면 기본 점프음이 저절로 난다. `this.setJumpSound("")`로 끄고, `this.setJumpSound("소스 이름")`으로 바꾼다.
