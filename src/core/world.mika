@@ -10,6 +10,7 @@ from core.sound import Sound
 import core.sources
 import core.solid
 import core.vigor
+import core.menu
 import MikaMath
 import MikaTerrain
 from core.solid import Solid, Eye
@@ -178,6 +179,7 @@ class Space {
     function eyeHeight(float n) -> void {}
     function glowSparks(bool on) -> void {}
     function autoQuality(float fps, float low) -> void {}
+    function fixQuality(float percent) -> void {}
     function quality() -> float { return 1.0 }
     function setDetail(float pixels) -> void {}
     function mouseTurn(float percent) -> void {}
@@ -222,6 +224,7 @@ class Actor {
         bool this.fixed = false
         string this.physics = "none"
         float this.gravity = 1.0
+        list<function(string, float) -> void> this.settingRuns = []
         string this.hopSound = "jump"   // 조작으로 뛸 때 나는 소리. ""이면 없다
         float this.bounciness = 0.0
         float this.friction = 0.0
@@ -1001,6 +1004,14 @@ class Actor {
     // 멀리 있는 모델의 삼각형을 줄인다. 면이 화면에서 pixels만큼 어긋나는 것까지 허락한다(1~3은 거의 안 보인다). 0이면 모두 그린다
     // setAutoQuality를 켜면 1.5로 시작한다
     function setModelDetail(float pixels) -> void { this.world.space.setDetail(pixels) }
+    // 3D 화면을 늘 화면의 percent% 해상도로 그린다. setAutoQuality를 끈다
+    function setRenderScale(float percent) -> void { this.world.space.fixQuality(percent) }
+    // 창을 화면 가득 채운다. 편집기 안에서 돌릴 때는 그대로다
+    function setFullscreen(bool on) -> void { this.world.input.fullscreen(on) }
+    // 오른쪽 위에 초당 장수를 보인다
+    function showFps(bool on) -> void { this.world.menu.meter = on }
+    // 마우스를 위로 밀면 아래를 본다
+    function setLookInverted(bool on) -> void { this.world.input.flip = on }
     // 지금 3D 화면의 해상도 (%)
     function renderQuality() -> float { return this.world.space.quality() * 100.0 }
     // 1인칭 눈의 높이만 바꾼다. 웅크리기
@@ -1030,6 +1041,53 @@ class Actor {
     function showShadows(bool on) -> void { this.world.space.setShadows(on) }
     function cameraZoom(float percent) -> void { this.world.zoom = minFloat(maxFloat(percent, 5.0), 2000.0) / 100.0 }
     function cameraShake(float n) -> void { this.world.shake = maxFloat(this.world.shake, n) }
+
+    // ---- 설정 창 ----
+
+    // key를 누르면 게임을 멈추고 설정 창을 연다. 바뀐 값은 onSetting으로 받는다
+    function useSettings(string title, string key) -> void {
+        this.world.menu.on = true
+        this.world.menu.title = title
+        this.world.menu.key = blocks.keyId(key)
+        this.world.menuOf = this
+    }
+    // 왼쪽에 갈피를 만든다. 이어서 넣는 설정이 여기에 들어간다. 한 갈피에 여섯 개까지 보인다
+    function settingsPage(string title) -> void { this.world.menu.pages.push(title) }
+    function setItem(menu.Item i, float start) -> void {
+        i.first = i.fit(start)
+        i.value = i.fit(this.world.saved("설정." + i.name, i.first))
+        this.world.menu.add(i)
+    }
+    function settingSlider(string name, string label, float low, float high, float start, string unit) -> void {
+        menu.Item i = menu.Item("", "slider", name, label)
+        i.low = low
+        i.high = maxFloat(high, low + 1.0)
+        i.unit = unit
+        this.setItem(i, start)
+    }
+    function settingSwitch(string name, string label, bool start) -> void { this.setItem(menu.Item("", "switch", name, label), start ? 1.0 : 0.0) }
+    // 값은 고른 것의 순서 (0부터)
+    function settingChoice(string name, string label, list<string> options, float start) -> void {
+        menu.Item i = menu.Item("", "choice", name, label)
+        i.options = options
+        i.high = float(maxInt(options.len() - 1, 0))
+        this.setItem(i, start)
+    }
+    function settingButton(string name, string label) -> void { this.world.menu.add(menu.Item("", "button", name, label)) }
+    function setting(string name) -> float {
+        menu.Item i = this.world.menu.find(name)
+        return i == null ? 0.0 : i.value
+    }
+    function openSettings(bool on) -> void { this.world.menu.show(on) }
+    function settingsOpen() -> bool { return this.world.menu.open }
+    // 설정이 바뀔 때, 그리고 onSetting을 부른 바로 그때 저장된 값마다 한 번씩 실행한다. 안에서 wait는 쓸 수 없다
+    function onSetting(function(string, float) -> void run) -> void {
+        this.settingRuns.push(run)
+        for i in this.world.menu.items { if (i.kind != "button") { run(i.name, i.value) } }
+    }
+    function settingChanged(string name, float value) -> void { for run in this.settingRuns { run(name, value) } }
+    // 게임을 끝내고 창을 닫는다
+    function quitGame() -> void { this.world.input.quit = true }
 
     // ---- 소리, 신호, 데이터 ----
 
@@ -1265,6 +1323,8 @@ class World {
         Input this.input = Input()
         Space this.space = Space(this)
         vigor.Bar this.vigor = vigor.Bar()
+        menu.Menu this.menu = menu.Menu()
+        Actor this.menuOf = null        // 설정이 바뀌면 이 오브젝트에게 알린다
         Actor this.vigorOf = null
         Actor this.nobody = Actor("", "rect")
         this.nobody.visible = false
@@ -1473,6 +1533,9 @@ class World {
         this.shake = 0.0
         this.vigor = vigor.Bar()
         this.vigorOf = null
+        this.menu = menu.Menu()
+        this.menuOf = null
+        this.input.free = false
         this.ended = ""
         this.space.reset()
         this.input.lockFor = 0.0
@@ -2528,7 +2591,30 @@ class World {
     // ---- 한 틱 (1/60초) ----
 
     function busy() -> bool { return this.next != "" || this.again || this.ended != "" }
+    // 바뀐 설정을 게임에 알리고, 손을 떼면 저장한다
+    function tellMenu() -> void {
+        menu.Menu m = this.menu
+        list<menu.Item> all = m.changed
+        m.changed = []
+        for i in all { if (this.menuOf != null && !this.menuOf.dead) { this.menuOf.settingChanged(i.name, i.value) } }
+        if (!m.settled) { return }
+        m.settled = false
+        for i in m.items { if (i.kind != "button") { this.store("설정." + i.name, i.value) } }
+    }
     function tick() -> void {
+        // 설정 창이 떠 있는 동안 게임은 멈춘다
+        if (this.menu.on) {
+            if (this.menu.open) { this.menu.step(this.input, float(this.width), float(this.height)) } else if (this.menu.key in this.input.pressed) { this.menu.show(true) } else { this.input.free = false }
+            this.tellMenu()
+            if (this.menu.open) { this.input.free = true }
+            if (this.input.free) {
+                // 창을 닫은 클릭이나 키가 게임으로 넘어가지 않게 한 틱을 버린다
+                this.input.endTick()
+                this.input.asked = false
+                this.between = 1.0
+                return
+            }
+        }
         // 멈칫하는 동안 누른 키는 버리지 않고 끝난 뒤에 쓴다
         if (this.frozen > 0 && this.ended == "") {
             this.frozen -= 1
@@ -2668,7 +2754,7 @@ class World {
             this.tick()
         }
         // 다음 틱까지 얼마나 왔는가. 1인칭 화면을 그 사이로 그린다
-        this.between = this.rest * 60.0
+        if (!this.menu.open) { this.between = this.rest * 60.0 }
         this.space.glance()
     }
 
@@ -2794,6 +2880,7 @@ class World {
                 g.text(a.bubble, bx - tw / 2.0, by + size * 0.28, size, "#212529")
             }
         }
+        this.menu.draw(g, x, y, w, h)
         if (this.ended != "") {
             g.rectAlpha(x, y, w, h, 0.0, "#10151c", 0.55)
             g.textCenter(this.ended, x, y - 20.0 * s, w, h, 56.0 * s, true, "#ffffff")

@@ -1,0 +1,276 @@
+// 설정 창. 게임을 멈추고 화면 가운데에 띄운다. 마우스와 키보드 둘 다로 다루고, 고른 값은 저장된다
+// 자리는 높이 720인 화면에서 잰 것이고 화면 가운데가 (0, 0), 아래쪽이 +이다
+import core.gfx
+from core.gfx import Gfx
+import core.input
+from core.input import Input
+
+function LEFT() -> float { return -390.0 }
+function TOP() -> float { return -270.0 }
+function WIDE() -> float { return 780.0 }
+function TALL() -> float { return 540.0 }
+function SIDE() -> float { return 178.0 }      // 왼쪽 갈피의 폭
+function ROW() -> float { return 56.0 }
+function FIRST() -> float { return 84.0 }      // 첫 줄이 시작하는 곳
+function BAR() -> float { return 250.0 }       // 막대의 길이
+function INK() -> string { return "#ece6cf" }
+function DIM() -> string { return "#93a3a6" }
+function GREEN() -> string { return "#6cb43a" }
+
+class Item {
+    function init(string page, string kind, string name, string label) {
+        string this.page = page
+        string this.kind = kind         // slider switch choice button
+        string this.name = name
+        string this.label = label
+        float this.low = 0.0
+        float this.high = 1.0
+        float this.first = 0.0          // 처음 값
+        float this.value = 0.0
+        string this.unit = ""
+        list<string> this.options = []
+    }
+    // 막대를 한 칸 움직이는 양
+    function notch() -> float { return this.kind == "slider" ? maxFloat(floor((this.high - this.low) / 20.0 + 0.5), 1.0) : 1.0 }
+    function fit(float v) -> float { return minFloat(maxFloat(floor(v + 0.5), this.low), this.high) }
+    function words() -> string {
+        if (this.kind == "slider") { return "${int(this.value)}${this.unit}" }
+        if (this.kind == "switch") { return this.value > 0.5 ? "켬" : "끔" }
+        int i = int(this.value)
+        return i >= 0 && i < this.options.len() ? this.options[i] : ""
+    }
+}
+
+class Menu {
+    function init() {
+        bool this.on = false            // 설정 창을 쓰는 게임이다
+        bool this.open = false
+        string this.title = "설정"
+        string this.key = "escape"
+        list<Item> this.items = []
+        list<string> this.pages = []
+        int this.page = 0
+        int this.at = 0                 // 키보드로 고른 줄. 줄 수와 같으면 '돌아가기'
+        Item this.grab = null           // 끌고 있는 막대
+        list<Item> this.changed = []    // 게임에 알릴 것
+        bool this.settled = false       // 손을 뗐다. 이때 저장한다
+        float this.mx = 0.0
+        float this.my = 0.0
+        int this.held = 0
+        bool this.meter = false         // 초당 장수를 보인다
+        int this.frames = 0
+        float this.since = 0.0
+        int this.rate = 0
+    }
+    function find(string name) -> Item {
+        for i in this.items { if (i.name == name) { return i } }
+        return null
+    }
+    function add(Item i) -> void {
+        if (this.pages.len() == 0) { this.pages.push(this.title) }
+        i.page = this.pages[this.pages.len() - 1]
+        this.items.push(i)
+    }
+    function rows() -> list<Item> {
+        list<Item> out = []
+        for i in this.items { if (this.page < this.pages.len() && i.page == this.pages[this.page]) { out.push(i) } }
+        return out
+    }
+    function show(bool on) -> void {
+        this.open = on && this.on
+        this.grab = null
+        this.at = -1
+        this.held = 0
+    }
+    function mark(Item i) -> void {
+        for c in this.changed { if (c.name == i.name) { return } }
+        this.changed.push(i)
+    }
+    function put(Item i, float v) -> void {
+        float n = i.fit(v)
+        if (n == i.value) { return }
+        i.value = n
+        this.mark(i)
+    }
+    function over(float x, float y, float w, float h) -> bool { return this.mx >= x && this.mx < x + w && this.my >= y && this.my < y + h }
+    function barLeft() -> float { return LEFT() + WIDE() - 28.0 - 66.0 - BAR() }
+    function choiceLeft() -> float { return LEFT() + WIDE() - 28.0 - BAR() }
+    // 줄 하나를 눌렀거나 좌우로 바꿨다
+    function press(Item i, int way) -> void {
+        if (i.kind == "button") {
+            this.mark(i)
+        } else if (i.kind == "switch") {
+            this.put(i, i.value > 0.5 ? 0.0 : 1.0)
+        } else if (i.kind == "choice") {
+            int n = i.options.len()
+            if (n > 0) { this.put(i, float((int(i.value) + way + n) % n)) }
+        } else {
+            this.put(i, i.value + i.notch() * float(way))
+        }
+        this.settled = true
+    }
+    function restore() -> void {
+        for i in this.items { if (i.kind != "button") { this.put(i, i.first) } }
+        this.settled = true
+    }
+    function backLeft() -> float { return LEFT() + WIDE() - 28.0 - 210.0 }
+    function footTop() -> float { return TOP() + TALL() - 66.0 }
+
+    // 한 틱. width, height는 게임 화면의 크기
+    function step(Input k, float width, float height) -> void {
+        this.mx = k.mouseX * 720.0 / height
+        this.my = 0.0 - k.mouseY * 720.0 / height
+        list<Item> rows = this.rows()
+        if (this.key in k.pressed || "escape" in k.pressed) {
+            this.show(false)
+            this.settled = true
+            return
+        }
+        int n = rows.len()
+        if ("tab" in k.pressed && this.pages.len() > 0) {
+            this.page = (this.page + (k.isHeld("shift") ? this.pages.len() - 1 : 1)) % this.pages.len()
+            this.at = 0
+            return
+        }
+        if ("down" in k.pressed) { this.at = this.at >= n ? 0 : this.at + 1 }
+        if ("up" in k.pressed) { this.at = this.at <= 0 ? n : this.at - 1 }
+        if (this.at >= 0 && this.at < n) {
+            Item i = rows[this.at]
+            int way = (k.isHeld("right") ? 1 : 0) - (k.isHeld("left") ? 1 : 0)
+            this.held = way == 0 ? 0 : this.held + 1
+            // 막대는 누르고 있으면 이어서 움직인다
+            bool again = i.kind == "slider" && this.held > 24 && this.held % 4 == 0
+            if (way != 0 && i.kind != "button" && (this.held == 1 || again)) { this.press(i, way) }
+            if ("enter" in k.pressed || "space" in k.pressed) { if (i.kind != "slider") { this.press(i, 1) } }
+        } else if (this.at == n && ("enter" in k.pressed || "space" in k.pressed)) {
+            this.show(false)
+            return
+        }
+        if (k.clicked) { this.click(rows) }
+        if (this.grab != null) {
+            if (k.down || k.clicked) {
+                float t = (this.mx - this.barLeft()) / BAR()
+                this.put(this.grab, this.grab.low + (this.grab.high - this.grab.low) * t)
+            } else {
+                this.grab = null
+                this.settled = true
+            }
+        }
+    }
+    function click(list<Item> rows) -> void {
+        this.at = -1
+        for i in (0..this.pages.len() - 1) {
+            if (this.pages.len() > 0 && this.over(LEFT() + 14.0, TOP() + FIRST() + float(i) * 50.0, SIDE() - 28.0, 44.0)) {
+                this.page = i
+                return
+            }
+        }
+        if (this.over(this.backLeft(), this.footTop(), 210.0, 44.0)) {
+            this.show(false)
+            return
+        }
+        if (this.over(LEFT() + SIDE() + 22.0, this.footTop(), 160.0, 44.0)) {
+            this.restore()
+            return
+        }
+        float y = TOP() + FIRST()
+        for i in rows {
+            if (i.kind == "slider") {
+                if (this.over(this.barLeft() - 12.0, y, BAR() + 24.0, ROW())) { this.grab = i }
+            } else if (i.kind == "choice") {
+                if (this.over(this.choiceLeft(), y, BAR(), ROW())) { this.press(i, this.mx < this.choiceLeft() + BAR() / 2.0 ? -1 : 1) }
+            } else if (this.over(LEFT() + SIDE() + 14.0, y, WIDE() - SIDE() - 28.0, ROW())) {
+                this.press(i, 1)
+            }
+            y += ROW()
+        }
+    }
+
+    // ---- 그리기 ----
+
+    function draw(Gfx g, float x, float y, float w, float h) -> void {
+        float k = h / 720.0
+        if (this.meter) {
+            this.frames += 1
+            float now = time.now()
+            if (now - this.since >= 0.5) {
+                this.rate = int(float(this.frames) / (now - this.since) + 0.5)
+                this.frames = 0
+                this.since = now
+            }
+            string s = "${this.rate} FPS"
+            float tw = g.textWidth(s, 17.0 * k, true)
+            g.rectAlpha(x + w - tw - 32.0 * k, y + 14.0 * k, tw + 18.0 * k, 28.0 * k, 7.0 * k, "#10181c", 0.45)
+            g.bold(s, x + w - tw - 23.0 * k, y + 18.0 * k, 17.0 * k, INK())
+        }
+        if (!this.open) { return }
+        float cx = x + w / 2.0
+        float cy = y + h / 2.0
+        g.rectAlpha(x, y, w, h, 0.0, "#0b1418", 0.5)
+        float l = cx + LEFT() * k
+        float t = cy + TOP() * k
+        g.rectAlpha(l, t, WIDE() * k, TALL() * k, 18.0 * k, "#1b2a32", 0.97)
+        g.rectAlpha(l, t, SIDE() * k, TALL() * k, 18.0 * k, "#142027", 0.9)
+        g.hollow(l, t, WIDE() * k, TALL() * k, 18.0 * k, INK(), 2.5 * k)
+        g.bold(this.title, l + 26.0 * k, t + 26.0 * k, 28.0 * k, INK())
+        for i in (0..this.pages.len() - 1) {
+            if (i >= this.pages.len()) { break }
+            float py = TOP() + FIRST() + float(i) * 50.0
+            bool here = i == this.page
+            bool near = this.over(LEFT() + 14.0, py, SIDE() - 28.0, 44.0)
+            if (here || near) { g.rectAlpha(cx + (LEFT() + 14.0) * k, cy + py * k, (SIDE() - 28.0) * k, 44.0 * k, 9.0 * k, here ? GREEN() : INK(), here ? 1.0 : 0.12) }
+            g.bold(this.pages[i], cx + (LEFT() + 30.0) * k, cy + (py + 11.0) * k, 19.0 * k, here ? "#10200a" : INK())
+        }
+        list<Item> rows = this.rows()
+        if (this.page < this.pages.len()) { g.bold(this.pages[this.page], cx + (LEFT() + SIDE() + 28.0) * k, t + 34.0 * k, 21.0 * k, DIM()) }
+        float ry = TOP() + FIRST()
+        for i in (0..rows.len() - 1) {
+            if (i >= rows.len()) { break }
+            this.row(g, rows[i], i == this.at, cx, cy, ry, k)
+            ry += ROW()
+        }
+        float fy = this.footTop()
+        this.button(g, "기본값으로", cx, cy, LEFT() + SIDE() + 22.0, fy, 160.0, k, false, false)
+        this.button(g, "게임으로 돌아가기", cx, cy, this.backLeft(), fy, 210.0, k, true, this.at == rows.len())
+    }
+    function button(Gfx g, string text, float cx, float cy, float bx, float by, float bw, float k, bool main, bool picked) -> void {
+        bool near = picked || this.over(bx, by, bw, 44.0)
+        g.rectAlpha(cx + bx * k, cy + by * k, bw * k, 44.0 * k, 10.0 * k, main ? GREEN() : INK(), main ? (near ? 1.0 : 0.85) : (near ? 0.24 : 0.1))
+        if (near) { g.hollow(cx + bx * k, cy + by * k, bw * k, 44.0 * k, 10.0 * k, INK(), 2.0 * k) }
+        g.textCenter(text, cx + bx * k, cy + by * k, bw * k, 44.0 * k, 18.0 * k, true, main ? "#10200a" : INK())
+    }
+    function row(Gfx g, Item i, bool picked, float cx, float cy, float y, float k) -> void {
+        float rx = LEFT() + SIDE() + 14.0
+        float rw = WIDE() - SIDE() - 28.0
+        float mid = cy + (y + ROW() / 2.0) * k
+        if (picked || this.over(rx, y, rw, ROW()) || this.grab != null && this.grab.name == i.name) { g.rectAlpha(cx + rx * k, cy + (y + 3.0) * k, rw * k, (ROW() - 6.0) * k, 9.0 * k, INK(), picked ? 0.16 : 0.08) }
+        if (i.kind == "button") {
+            g.bold(i.label, cx + (rx + 14.0) * k, mid - 11.0 * k, 19.0 * k, "#c9ec9a")
+            g.bold(">", cx + (rx + rw - 28.0) * k, mid - 11.0 * k, 19.0 * k, DIM())
+            return
+        }
+        g.bold(i.label, cx + (rx + 14.0) * k, mid - 11.0 * k, 19.0 * k, INK())
+        string s = i.words()
+        if (i.kind == "slider") {
+            float bx = cx + this.barLeft() * k
+            float t = (i.value - i.low) / maxFloat(i.high - i.low, 0.001)
+            g.rect(bx, mid - 5.0 * k, BAR() * k, 10.0 * k, 5.0 * k, "#0d161b")
+            g.rect(bx, mid - 5.0 * k, maxFloat(BAR() * t, 10.0) * k, 10.0 * k, 5.0 * k, GREEN())
+            g.rect(bx + BAR() * t * k - 11.0 * k, mid - 11.0 * k, 22.0 * k, 22.0 * k, 11.0 * k, INK())
+            g.bold(s, cx + (LEFT() + WIDE() - 28.0) * k - g.textWidth(s, 18.0 * k, true), mid - 11.0 * k, 18.0 * k, INK())
+        } else if (i.kind == "switch") {
+            bool on = i.value > 0.5
+            float bx = cx + (LEFT() + WIDE() - 28.0 - 58.0) * k
+            g.rect(bx, mid - 15.0 * k, 58.0 * k, 30.0 * k, 15.0 * k, on ? GREEN() : "#0d161b")
+            g.hollow(bx, mid - 15.0 * k, 58.0 * k, 30.0 * k, 15.0 * k, DIM(), 1.5 * k)
+            g.rect(bx + (on ? 32.0 : 4.0) * k, mid - 11.0 * k, 22.0 * k, 22.0 * k, 11.0 * k, INK())
+            g.bold(s, bx - 14.0 * k - g.textWidth(s, 18.0 * k, true), mid - 11.0 * k, 18.0 * k, on ? INK() : DIM())
+        } else {
+            float bx = cx + this.choiceLeft() * k
+            g.rect(bx, mid - 19.0 * k, BAR() * k, 38.0 * k, 9.0 * k, "#0d161b")
+            g.bold("<", bx + 14.0 * k, mid - 11.0 * k, 19.0 * k, DIM())
+            g.bold(">", bx + (BAR() - 26.0) * k, mid - 11.0 * k, 19.0 * k, DIM())
+            g.textCenter(s, bx, mid - 19.0 * k, BAR() * k, 38.0 * k, 18.0 * k, true, INK())
+        }
+    }
+}

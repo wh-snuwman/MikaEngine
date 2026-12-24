@@ -52,6 +52,10 @@ class Input {
         float this.lastY = 0.0
         float this.lookX = 0.0              // 지난 틱 이후 움직인 픽셀
         float this.lookY = 0.0
+        bool this.free = false              // 설정 창이 떠 있어 포인터를 놓아준다
+        bool this.flip = false              // 위아래를 뒤집어 본다
+        bool this.quit = false              // 게임을 끝내 달라
+        bool this.full = false
         bool this.raw = false               // 창 메시지를 직접 처리하는 중이라 keyJustPressed가 지워지지 않는다
         list<string> this.names = blocks.keyNames()
         for k in this.names {
@@ -92,7 +96,7 @@ class Input {
     }
     // 창이 하나뿐인 게임에서만 붙든다. 다른 창으로 가거나 Esc를 누르면 놓고, 클릭하면 다시 잡는다
     function look() -> void {
-        bool may = this.lockFor > 0.0 && this.window != 0 && GetFocus() != 0 && (this.window == -1 || GetFocus() == this.window)
+        bool may = !this.free && this.lockFor > 0.0 && this.window != 0 && GetFocus() != 0 && (this.window == -1 || GetFocus() == this.window)
         // 편집기 안에 든 창은 포인터를 가둘 수 없어서, 숨기고 늘 가운데로 되돌리며 움직인 양을 잰다
         bool inside = this.window != -1
         float x = graphics.mouseX()
@@ -120,6 +124,11 @@ class Input {
         }
         this.lastX = x
         this.lastY = y
+    }
+    function fullscreen(bool on) -> void {
+        if (this.window != -1 || on == this.full) { return }
+        this.full = on
+        graphics.setFullscreen(on)
     }
     function isHeld(string key) -> bool {
         string id = blocks.keyId(key)

@@ -411,7 +411,7 @@ function run(Game game) -> void {
     while (!graphics.shouldClose()) {
         if (inside) { pump(box) } else { graphics.pollEvents() }
         float now = time.now()
-        if (inside && (graphics.keyJustPressed(294) || graphics.keyJustPressed(256))) { break }
+        if (inside && (graphics.keyJustPressed(294) || graphics.keyJustPressed(256) && !game.menu.on)) { break }
         if (inside && now - look > 0.5) {
             look = now
             fflush(0)   // print로 쓴 글이 편집기 콘솔에 바로 보이게 한다
@@ -440,6 +440,7 @@ function run(Game game) -> void {
         game.input.midY = floor(h / 2.0 * g.scale)
         game.input.look()
         game.advance(now - last)
+        if (game.input.quit) { break }
         game.input.warp(w / 2.0 * g.scale, h / 2.0 * g.scale, s * g.scale)
         last = now
         g.begin("#10151c")

@@ -2695,6 +2695,10 @@ class Space3D : Space {
         this.paceN = 0
         this.detail = fps > 0.0 ? 1.5 : 0.0
     }
+    function fixQuality(float percent) -> void {
+        this.wantFps = 0.0
+        this.fine = maxFloat(minFloat(percent, 100.0), 25.0) / 100.0
+    }
     function setDetail(float pixels) -> void { this.detail = maxFloat(pixels, 0.0) }
     // 그래픽 카드가 한 장에 쓴 시간(ms)을 모아 해상도를 고른다. 자주 바꾸면 어른거리므로 1초에 한 번, 충분히 다를 때만
     function pace(float ms) -> void {
@@ -2732,7 +2736,7 @@ class Space3D : Space {
         Input k = this.world.input
         if (k.lookX == 0.0 && k.lookY == 0.0) { return }
         this.yaw -= k.lookX * 0.1 * k.lockFor
-        this.pitch = maxFloat(minFloat(this.pitch + k.lookY * 0.1 * k.lockFor, 86.0), -86.0)
+        this.pitch = maxFloat(minFloat(this.pitch + (k.flip ? 0.0 - k.lookY : k.lookY) * 0.1 * k.lockFor, 86.0), -86.0)
         k.lookX = 0.0
         k.lookY = 0.0
         // 몸이 코드로 돌아간 것으로 알지 않게 함께 돌린다

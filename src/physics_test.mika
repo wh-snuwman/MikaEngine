@@ -964,6 +964,54 @@ w.input.pressed = ["space"]
 run(w, 2)
 w.input.pressed = []
 t.ok("점프음을 끄면 조용하다", w.sound.tone == "" && p.vy > 0.0)
+// 설정 창: 게임이 멈추고, 바꾼 값이 전해지고 저장된다
+w.savePath = "bin/settings_test.txt"
+file.write(w.savePath, "설정.lens\t70\n") else false
+p.useSettings("설정", "escape")
+p.settingsPage("소리")
+p.settingSlider("loud", "크기", 0.0, 100.0, 40.0, "%")
+p.settingSwitch("flip", "뒤집기", false)
+p.settingChoice("fine", "선명도", ["자동", "높음", "낮음"], 0.0)
+p.settingSlider("lens", "넓이", 50.0, 100.0, 60.0, "")
+list<string> heard = []
+p.onSetting(function(string name, float value) -> void { heard.push("${name}=${int(value)}") })
+t.ok("저장된 값이 처음 값을 이긴다 ${heard}", ",".join(heard) == "loud=40,flip=0,fine=0,lens=70")
+function tapKey(Runner w, string key) -> void {
+    w.input.pressed = [key]
+    w.tick()
+    w.input.pressed = []
+    w.tick()
+}
+heard.clear()
+tapKey(w, "escape")
+float stopAt = w.now
+run(w, 30)
+t.ok("설정 창이 뜨면 게임이 멈추고 포인터를 놓는다", p.settingsOpen() && w.now == stopAt && w.input.free)
+tapKey(w, "down")
+w.input.held["right"] = true
+w.tick()
+w.input.held["right"] = false
+w.tick()
+tapKey(w, "down")
+tapKey(w, "enter")
+tapKey(w, "down")
+tapKey(w, "enter")
+t.ok("키보드로 바꾼 값이 전해진다 ${heard}", ",".join(heard) == "loud=45,flip=1,fine=1" && p.setting("loud") == 45.0)
+w.input.mouseX = 0.0 - 390.0 + 780.0 - 28.0 - 66.0 - 125.0
+w.input.mouseX = w.input.mouseX * float(w.height) / 720.0
+w.input.mouseY = (270.0 - 84.0 - 28.0) * float(w.height) / 720.0
+w.input.clicked = true
+w.input.down = true
+w.tick()
+w.input.down = false
+run(w, 2)
+t.ok("막대를 마우스로 집는다 ${p.setting("loud")}", p.setting("loud") == 50.0)
+string kept = file.read(w.savePath) else ""
+t.ok("손을 떼면 저장한다", "설정.loud\t50" in kept && "설정.flip\t1" in kept && "설정.lens\t70" in kept)
+tapKey(w, "escape")
+run(w, 5)
+t.ok("닫으면 이어서 돈다", !p.settingsOpen() && w.now > stopAt && !w.input.free)
+w.menu.on = false
 // 비탈에서 두 발의 높이가 다르다
 w = people(`[${ground},{"name":"비탈","shape":"box","y":-10,"w":600,"h":40,"d":400,"angle":25,"physics":"solid"},${person}]`)
 p = named(w, "p")
