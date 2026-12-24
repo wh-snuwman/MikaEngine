@@ -1,0 +1,16 @@
+import MikaEngine
+from project import Vars
+
+class Hint : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("안내", "text")
+        Vars this.vars = vars
+        this.place(0, -240, 200, 22)
+        this.setColor("#1c3d5a")
+        this.fixed = true
+    }
+
+    function label() -> string {
+        return "오른쪽 버튼을 누르고 끌면 둘러볼 수 있어요"
+    }
+}

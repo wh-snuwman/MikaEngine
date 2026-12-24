@@ -22,5 +22,5 @@
 
 ## 검증
 
-- 빠른 문법 및 타입 검사는 mika --check src/main.mika로 한다. src/MikaEngine.mika, src/engine_test.mika, src/physics_test.mika도 각각 검사할 수 있다.
+- 빠른 문법 및 타입 검사는 mika --check src/main.mika로 한다. src/MikaEngine.mika, src/engine_test.mika, src/physics_test.mika, src/MikaMath.mika, src/math_test.mika도 각각 검사할 수 있다.
 - PowerShell에서 ./build.ps1 -Test는 실행 파일을 다시 빌드하고 테스트 도구를 실행한다. tests/parity.sh는 Git Bash 환경에서 즉시 실행과 컴파일 실행의 700틱 상태를 비교한다. 상태 출력은 src/core/trial.mika에 정의되어 있어 화면과 오디오 전체의 일치까지 보장하지는 않는다.

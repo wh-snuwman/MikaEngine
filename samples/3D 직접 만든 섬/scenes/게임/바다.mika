@@ -1,0 +1,36 @@
+import MikaEngine
+from project import Vars
+import MikaMath
+// 꼭짓점을 틱마다 움직여 물결을 만든다
+
+class Sea : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("바다", "box")
+        Vars this.vars = vars
+        this.place(0, -6, 60, 60)
+        this.setColor("#339af0")
+        float this.clock = 0
+        MikaMath.MeshData this.water = null
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.water = MikaMath.sheet(1600.0, 1600.0, 48, 48, function(float x, float z) -> float { return 0.0 })
+            this.setMesh(this.water)
+            this.setGloss(70)
+        })
+
+        this.onUpdate(function() -> void {
+            if (this.water == null) {
+                return
+            }
+            this.clock += 1 / 60.0
+            for i in (0..int(this.water.vertices() - 1)) {
+                MikaMath.Vec3 p = this.water.at(i)
+                p.y = MikaMath.sinDeg(p.x * 1.1 + this.clock * 70.0) * 4.0 + MikaMath.cosDeg(p.z * 1.6 + this.clock * 50.0) * 3.0
+                this.water.put(i, p)
+            }
+            this.water.moved()
+        })
+    }
+}

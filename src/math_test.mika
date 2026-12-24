@@ -1,0 +1,255 @@
+// 수학, 기하, 메시 시험.   mika run src/math_test.mika
+import MikaMath
+import core.solid
+import core.gfx
+import graphics
+from MikaMath import Vec3, Quat, Mat4, Ray, Hit, Noise, MeshData, Transform, Frustum, Follow, vec
+
+class T {
+    function init() {
+        int this.pass = 0
+        int this.fail = 0
+    }
+    function ok(string name, bool cond) -> void {
+        if (cond) {
+            this.pass += 1
+        } else {
+            this.fail += 1
+            print("실패:", name)
+        }
+    }
+    function num(string name, float got, float want) -> void { this.ok("${name}: ${got}, 기대 ${want}", fabs(got - want) < 0.000001) }
+    function vec(string name, Vec3 got, Vec3 want) -> void { this.ok("${name}: ${got.text()}, 기대 ${want.text()}", got.near(want, 0.000001)) }
+}
+T t = T()
+Vec3 zero = vec(0.0, 0.0, 0.0)
+Vec3 X = vec(1.0, 0.0, 0.0)
+Vec3 Y = vec(0.0, 1.0, 0.0)
+Vec3 Z = vec(0.0, 0.0, 1.0)
+
+// ---- 벡터 ----
+t.vec("오른손 좌표", X.cross(Y), Z)
+t.num("길이", vec(2.0, 3.0, 6.0).length(), 7.0)
+t.vec("길이 없는 것", zero.unit(), zero)
+t.vec("튕기기", vec(1.0, -2.0, 0.0).reflect(Y), vec(1.0, 2.0, 0.0))
+t.vec("나란한 부분과 나머지", vec(3.0, 4.0, 5.0).along(Y.mul(9.0)).add(vec(3.0, 4.0, 5.0).across(Y)), vec(3.0, 4.0, 5.0))
+t.vec("다가가기", zero.toward(vec(10.0, 0.0, 0.0), 3.0), vec(3.0, 0.0, 0.0))
+t.vec("지나치지 않는다", zero.toward(vec(1.0, 0.0, 0.0), 3.0), X)
+t.num("사이 각", X.angleTo(vec(-1.0, 0.0, 0.0)), 180.0)
+t.vec("dir 90은 앞", MikaMath.heading(90.0, 0.0), vec(0.0, 0.0, -1.0))
+t.num("넘친 acos", MikaMath.acosDeg(1.0000001), 0.0)
+t.num("smooth", MikaMath.smooth(10.0, 20.0, 15.0), 0.5)
+t.num("remap", MikaMath.remap(5.0, 0.0, 10.0, 100.0, 200.0), 150.0)
+t.num("너비 없는 unmix", MikaMath.unmix(3.0, 3.0, 9.0), 0.0)
+
+// ---- 회전 ----
+t.vec("y축으로 90도", MikaMath.around(Y, 90.0).turn(Z), X)
+Noise dice = Noise(7)
+bool same = true
+bool back = true
+bool long_ = true
+bool shape = true
+for i in (1..300) {
+    float rx = dice.range(-89.0, 89.0)
+    float ry = dice.range(-180.0, 180.0)
+    float rz = dice.range(-180.0, 180.0)
+    if (i % 25 == 0) { rx = i % 50 == 0 ? 90.0 : -90.0 }
+    Quat q = MikaMath.turned(rx, ry, rz)
+    // 엔진이 오브젝트를 돌리는 축과 같아야 한다
+    list<float> b = solid.axesOf(rx, ry, rz)
+    if (!q.turn(X).near(vec(b[0], b[1], b[2]), 0.000001) || !q.turn(Y).near(vec(b[3], b[4], b[5]), 0.000001) || !q.turn(Z).near(vec(b[6], b[7], b[8]), 0.000001)) { same = false }
+    Vec3 a = q.angles()
+    Quat r = MikaMath.turned(a.x, a.y, a.z)
+    if (fabs(fabs(q.dot(r)) - 1.0) > 0.000001) { back = false }
+    if (fabs(q.dot(q) - 1.0) > 0.000001) { long_ = false }
+    Vec3 p = vec(dice.range(-9.0, 9.0), dice.range(-9.0, 9.0), dice.range(-9.0, 9.0))
+    Mat4 m = MikaMath.placed(vec(4.0, -5.0, 6.0), q, vec(2.0, 0.5, 3.0))
+    if (!m.inverse().point(m.point(p)).near(p, 0.000001) || !q.inverse().turn(q.turn(p)).near(p, 0.000001)) { shape = false }
+}
+t.ok("엔진의 회전과 같다", same)
+t.ok("각도로 바꿨다가 되돌린다", back)
+t.ok("회전의 길이는 1", long_)
+t.ok("행렬과 회전 되돌리기", shape)
+t.vec("slerp 가운데", MikaMath.noTurn().slerp(MikaMath.around(Y, 90.0), 0.5).turn(Z), MikaMath.around(Y, 45.0).turn(Z))
+Quat half = MikaMath.around(Y, 350.0)
+t.vec("가까운 쪽으로 돈다", MikaMath.noTurn().slerp(half, 0.5).turn(Z), MikaMath.around(Y, -5.0).turn(Z))
+t.vec("반대쪽으로 돌리기", MikaMath.between(X, X.mul(-1.0)).turn(X), X.mul(-1.0))
+t.vec("돌리기", MikaMath.between(X, vec(1.0, 2.0, 3.0)).turn(X), vec(1.0, 2.0, 3.0).unit())
+t.vec("보기", MikaMath.facing(vec(1.0, 2.0, -3.0)).turn(Z), vec(1.0, 2.0, -3.0).unit())
+t.vec("똑바로 위 보기", MikaMath.facing(Y).turn(Z), Y)
+
+// ---- 행렬 ----
+Mat4 grow = MikaMath.placed(zero, MikaMath.around(Z, 30.0), vec(1.0, 4.0, 1.0))
+Vec3 along = grow.way(vec(1.0, 1.0, 0.0))
+t.num("늘여도 면에 수직", grow.normal(vec(1.0, -1.0, 0.0)).dot(along), 0.0)
+t.ok("되돌릴 수 없는 행렬", MikaMath.placed(zero, MikaMath.noTurn(), vec(1.0, 0.0, 1.0)).inverse() == null)
+Mat4 eye = MikaMath.lookAt(vec(0.0, 0.0, 10.0), zero, Y)
+t.vec("앞은 -z", eye.point(zero), vec(0.0, 0.0, -10.0))
+Mat4 lens = MikaMath.perspective(90.0, 2.0, 1.0, 100.0)
+t.vec("가까운 면", lens.point(vec(2.0, 1.0, -1.0)), vec(1.0, 1.0, -1.0))
+t.num("먼 면", lens.point(vec(0.0, 0.0, -100.0)).z, 1.0)
+Mat4 view = lens.times(eye)
+t.vec("화면에 비췄다가 되돌리기", view.inverse().point(view.point(vec(3.0, -2.0, 1.0))), vec(3.0, -2.0, 1.0))
+t.vec("원근 없이", MikaMath.flat(20.0, 10.0, 1.0, 11.0).point(vec(10.0, -5.0, -11.0)), vec(1.0, -1.0, 1.0))
+Frustum seen = Frustum(view)
+t.ok("보이는 공", seen.seesSphere(zero, 1.0) && !seen.seesSphere(vec(0.0, 0.0, 12.0), 1.0) && !seen.seesSphere(vec(0.0, 15.0, 0.0), 1.0) && seen.seesSphere(vec(0.0, 15.0, 0.0), 4.0))
+t.ok("보이는 상자", seen.seesBox(vec(-1.0, -1.0, -1.0), vec(1.0, 1.0, 1.0)) && !seen.seesBox(vec(30.0, -1.0, -1.0), vec(31.0, 1.0, 1.0)))
+
+Transform arm = Transform(vec(0.0, 5.0, 0.0), MikaMath.around(Z, 90.0), vec(2.0, 2.0, 2.0))
+Transform hand = Transform(vec(3.0, 0.0, 0.0), MikaMath.noTurn(), vec(1.0, 1.0, 1.0))
+t.ok("붙이기", hand.attach(arm) && !arm.attach(hand) && !arm.attach(arm))
+t.vec("부모를 따라간다", hand.world().point(zero), vec(0.0, 11.0, 0.0))
+t.vec("부모와 함께 돈다", hand.worldTurn().turn(X), Y)
+
+// ---- 광선 ----
+Ray down = Ray(vec(0.2, 10.0, 0.2), vec(0.0, -5.0, 0.0))
+t.num("면", down.plane(zero, Y).distance, 10.0)
+t.vec("면의 앞은 온 쪽", down.plane(zero, Y.mul(-1.0)).normal, Y)
+t.ok("나란한 면", down.plane(X, X) == null && Ray(zero, Y).plane(vec(0.0, -1.0, 0.0), Y) == null)
+t.num("공", Ray(vec(0.0, 0.0, 9.0), Z.mul(-1.0)).sphere(zero, 2.0).distance, 7.0)
+t.num("공 안에서", Ray(zero, X).sphere(zero, 2.0).distance, 2.0)
+t.ok("빗나간 공", Ray(vec(0.0, 3.0, 9.0), Z.mul(-1.0)).sphere(zero, 2.0) == null && Ray(vec(0.0, 0.0, 9.0), Z).sphere(zero, 2.0) == null)
+Hit h = Ray(vec(-5.0, 0.5, 0.5), X).box(zero, vec(1.0, 1.0, 1.0))
+t.num("상자", h.distance, 5.0)
+t.vec("상자의 면", h.normal, vec(-1.0, 0.0, 0.0))
+t.num("상자 안에서", Ray(vec(0.5, 0.5, 0.5), Y).box(zero, vec(1.0, 1.0, 1.0)).distance, 0.5)
+t.ok("빗나간 상자", Ray(vec(-5.0, 2.0, 0.5), X).box(zero, vec(1.0, 1.0, 1.0)) == null && Ray(vec(5.0, 0.5, 0.5), X).box(zero, vec(1.0, 1.0, 1.0)) == null)
+h = down.triangle(zero, Z, X)
+t.num("삼각형", h.distance, 10.0)
+t.vec("삼각형의 면", h.normal, Y)
+t.vec("삼각형 뒤에서", Ray(vec(0.2, -3.0, 0.2), Y).triangle(zero, Z, X).normal, Y.mul(-1.0))
+t.num("삼각형 안의 자리", h.u + h.v, 0.4)
+t.ok("빗나간 삼각형", Ray(vec(0.8, 5.0, 0.8), Y.mul(-1.0)).triangle(zero, Z, X) == null && down.triangle(zero, X, X.mul(2.0)) == null)
+t.num("알약 옆", Ray(vec(5.0, 1.0, 0.0), X.mul(-1.0)).capsule(zero, vec(0.0, 3.0, 0.0), 1.0).distance, 4.0)
+t.num("알약 끝", Ray(vec(0.0, 9.0, 0.0), Y.mul(-1.0)).capsule(zero, vec(0.0, 3.0, 0.0), 1.0).distance, 5.0)
+t.ok("빗나간 알약", Ray(vec(5.0, 5.0, 0.0), X.mul(-1.0)).capsule(zero, vec(0.0, 3.0, 0.0), 1.0) == null)
+
+// 가장 가까운 점은 촘촘히 뒤져 찾은 것보다 멀지 않아야 한다
+bool nearest = true
+for i in (1..60) {
+    list<Vec3> p = []
+    for k in (0..3) { p.push(vec(dice.range(-5.0, 5.0), dice.range(-5.0, 5.0), dice.range(-5.0, 5.0))) }
+    float got = MikaMath.nearestOnTriangle(p[0], p[1], p[2], p[3]).distance(p[0])
+    float best = 1000000.0
+    for u in (0..60) {
+        for v in (0..60 - u) {
+            best = minFloat(best, p[1].add(p[2].sub(p[1]).mul(float(u) / 60.0)).add(p[3].sub(p[1]).mul(float(v) / 60.0)).distance(p[0]))
+        }
+    }
+    if (got > best + 0.000001 || got < best - 0.2) { nearest = false }
+}
+t.ok("삼각형의 가장 가까운 점", nearest)
+t.vec("납작한 삼각형", MikaMath.nearestOnTriangle(vec(1.0, 1.0, 0.0), zero, X.mul(2.0), X.mul(4.0)), X)
+t.vec("점이 된 선", MikaMath.nearestOnSegment(X, Y, Y), Y)
+
+// ---- 곡선과 잡음 ----
+t.vec("곡선의 시작", MikaMath.curve(zero, X, Y, Z, 0.0), X)
+t.vec("곡선의 끝", MikaMath.curve(zero, X, Y, Z, 1.0), Y)
+t.vec("베지에", MikaMath.bezier(zero, Y, vec(1.0, 1.0, 0.0), X, 0.5), vec(0.5, 0.75, 0.0))
+Follow f = Follow(zero)
+float far = 0.0
+for i in (1..300) { far = maxFloat(far, f.step(X, 0.3, 0.016666).x) }
+t.ok("따라가기 ${far}", f.at.near(X, 0.001) && far <= 1.000001)
+Follow slow = Follow(zero)
+slow.step(X, 0.3, 0.1)
+Follow fast = Follow(zero)
+for i in (1..10) { fast.step(X, 0.3, 0.01) }
+t.vec("잘게 나눠도 같은 자리", fast.at, slow.at)
+
+Noise a = Noise(42)
+Noise b2 = Noise(42)
+Noise c = Noise(43)
+float differ = 0.0
+float high = 0.0
+float jump = 0.0
+bool equal = true
+for i in (0..2000) {
+    float x = float(i) * 0.037 - 20.0
+    float v = a.layers(x, x * 0.7, 3.3, 4)
+    if (v != b2.layers(x, x * 0.7, 3.3, 4)) { equal = false }
+    differ += fabs(v - c.layers(x, x * 0.7, 3.3, 4))
+    high = maxFloat(high, fabs(a.at(x, 0.5, x)))
+    jump = maxFloat(jump, fabs(a.at(x, 0.5, x) - a.at(x + 0.0001, 0.5, x)))
+}
+t.ok("같은 시드는 같은 값", equal)
+t.ok("다른 시드는 다른 값", differ > 10.0)
+t.ok("잡음의 크기 ${high}", high > 0.4 && high <= 1.1)
+t.ok("잡음은 이어진다 ${jump}", jump < 0.001)
+t.num("정수 자리는 0", a.at(-3.0, 7.0, 300.0), 0.0)
+// 시드와 결과를 못 박아 둔다. 이 값이 바뀌면 만들어 둔 세계가 달라진다
+// (시드 1에서 10000번째 값은 널리 알려진 399268537이다. 처음 255번은 만들 때 쓴다)
+Noise known = Noise(1)
+for i in (256..10000) { known.next() }
+t.ok("알려진 무작위 수 ${known.state}", known.state == 399268537)
+float mean = 0.0
+for i in (1..10000) { mean += a.next() / 10000.0 }
+t.ok("무작위 수의 평균 ${mean}", fabs(mean - 0.5) < 0.02)
+t.ok("이상한 시드", Noise(0).next() >= 0.0 && Noise(-5).next() < 1.0 && Noise(2147483647).next() >= 0.0)
+
+// ---- 메시 ----
+MeshData m = MikaMath.sheet(10.0, 6.0, 5, 3, function(float x, float z) -> float { return x * 0.5 })
+t.ok("판 ${m.vertices()} ${m.triangles()}", m.vertices() == 24 && m.triangles() == 30 && m.problem() == "")
+m.smoothNormals()
+t.vec("기운 판의 법선", m.normalAt(9), vec(-0.5, 1.0, 0.0).unit())
+list<float> tan = m.tangents()
+t.vec("그림의 오른쪽", vec(tan[36], tan[37], tan[38]), vec(1.0, 0.5, 0.0).unit())
+t.ok("탄젠트 손잡이 ${tan[39]}", tan.len() == 96 && fabs(tan[39]) == 1.0)
+t.vec("크기", m.high().sub(m.low()), vec(10.0, 5.0, 6.0))
+MeshData cube = MeshData()
+cube.quad(vec(-1.0, -1.0, 0.0), vec(1.0, -1.0, 0.0), vec(1.0, 1.0, 0.0), vec(-1.0, 1.0, 0.0))
+cube.smoothNormals()
+t.vec("사각형의 앞", cube.normalAt(0), Z)
+cube.transform(MikaMath.placed(X, MikaMath.noTurn(), vec(-1.0, 1.0, 1.0)))
+MeshData again = MeshData()
+again.append(cube)
+again.smoothNormals()
+t.vec("거울에 비춰도 앞은 앞", again.normalAt(0), cube.normalAt(0))
+int before = m.vertices()
+m.append(cube)
+t.ok("붙이기", m.vertices() == before + 4 && m.problem() == "" && m.uvs.len() == 0)
+m.indices[0] = 999
+t.ok("잘못된 번호", m.problem() != "")
+t.ok("빈 메시", MeshData().problem() != "" && MeshData().high().near(zero, 0.0))
+
+MeshData big = MikaMath.sheet(100.0, 100.0, 100, 100, function(float x, float z) -> float { return x * z * 0.01 })
+float t0 = time.now()
+big.smoothNormals()
+print("꼭짓점 ${big.vertices()}개 법선: ${(time.now() - t0) * 1000.0}ms")
+t0 = time.now()
+float sum = 0.0
+for i in (1..20000) { sum += a.layers(float(i) * 0.01, 1.5, 2.5, 4) }
+print("4겹 잡음 20000번: ${(time.now() - t0) * 1000.0}ms (${sum != 0.0})")
+
+// ---- 메시를 화면에 올리고 내리기 ----
+gfx.Gfx g = gfx.Gfx(320, 180, "MikaMathTest", true)
+function frame(gfx.Gfx g) -> void {
+    if (g.openScene(320.0, 180.0, g.color("#000000"))) { g.closeScene(0.0, 0.0, 320.0, 180.0) }
+}
+MeshData flat = MikaMath.sheet(10.0, 10.0, 4, 4, function(float x, float z) -> float { return 0.0 })
+int first = g.mesh(flat)
+t.ok("메시 올리기", first >= 0 && graphics.modelCount() == 1 && g.mesh(flat) == first)
+flat.put(0, vec(-5.0, 9.0, -5.0))
+t.num("알리기 전에는 그대로", graphics.modelMax(g.mesh(flat), 1), 0.0)
+flat.moved()
+t.ok("자리만 바꾸면 같은 메시를 고친다", g.mesh(flat) == first && graphics.modelMax(first, 1) == 9.0)
+flat.triangle(0, 1, 7)
+flat.changed()
+t.ok("모두 바꾸면 새로 올리고 예전 것은 내린다", graphics.modelMax(g.mesh(flat), 1) == 9.0 && graphics.modelCount() == 1 && graphics.modelTriangles() == 33)
+flat.positions.pop()
+flat.moved()
+t.ok("잘못된 메시는 그리지 않는다", g.mesh(flat) == -1 && graphics.modelCount() == 0)
+int most = 0
+for i in (1..1500) {
+    frame(g)
+    g.mesh(MikaMath.sheet(10.0, 10.0, 4, 4, function(float x, float z) -> float { return x }))
+    most = maxInt(most, graphics.modelCount())
+}
+t.ok("버린 메시가 쌓이지 않는다 ${most}", most > 100 && most <= 360)
+MeshData kept = MikaMath.sheet(10.0, 10.0, 4, 4, function(float x, float z) -> float { return x })
+g.mesh(kept)
+for i in (1..400) { frame(g) }
+t.ok("쓰지 않으면 모두 내린다", graphics.modelCount() == 0 && g.meshes.len() == 0)
+t.ok("다시 그리면 다시 올린다", g.mesh(kept) >= 0 && graphics.modelCount() == 1)
+
+print("수학 통과 ${t.pass}, 실패 ${t.fail}")
+os.exit(t.fail == 0 ? 0 : 1)

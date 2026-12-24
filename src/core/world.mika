@@ -7,6 +7,7 @@ from core.input import Input
 from core.sound import Sound
 import core.sources
 import core.solid
+import MikaMath
 from core.solid import Solid, Eye
 
 function sinDeg(float d) -> float { return solid.sinOf(d * 0.01745329252) }
@@ -209,6 +210,10 @@ class Actor {
         float this.wallZ = 0.0
         float this.facedDir = 0.0       // 지난번에 맞춘 dir과 ry. 둘 가운데 바뀐 쪽을 따른다
         float this.facedTurn = 0.0
+        MikaMath.MeshData this.mesh = null
+        float this.meshW = 1.0          // setMesh 때의 크기. 지금 크기와 견주어 늘여 그린다
+        float this.meshH = 1.0
+        float this.meshD = 1.0
         Solid this.solid = null
         Color this.glow = null          // 내는 빛
         float this.glowFar = 0.0
@@ -520,6 +525,22 @@ class Actor {
         this.shape = "model"
         this.image = name
     }
+    // 직접 만든 메시로 보인다. 메시의 (0, 0, 0)이 오브젝트의 자리다.
+    // 크기는 메시에 맞춰진다. 충돌은 그 크기의 상자로 한다
+    function setMesh(MikaMath.MeshData mesh) -> void {
+        if (mesh == null) { return }
+        MikaMath.Vec3 size = mesh.high().sub(mesh.low())
+        this.shape = "mesh"
+        this.mesh = mesh
+        this.image = ""
+        this.setSizeXYZ(size.x, size.y, size.z)
+        this.meshW = this.w
+        this.meshH = this.h
+        this.meshD = this.d
+        if (mesh.colors.len() > 0) { this.fill = gfx.parseColor("#ffffff") }
+    }
+    // 메시에 그림을 입힌다. uvs가 있어야 한다
+    function setMeshImage(string name) -> void { this.image = name }
     function setGlow(string hex, float range) -> void {
         this.glow = range > 0.0 ? gfx.parseColor(hex) : null
         this.glowFar = range

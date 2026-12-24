@@ -97,7 +97,7 @@ function run(Runner w, int ticks) -> void {
 t.same("예전 엔진 이름", store.modern("import SNUWFIELD\nclass A : SNUWFIELD.GameObject {"), "import MikaEngine\nclass A : MikaEngine.GameObject {")
 
 // 예제: 문제 없이 검사되고, 저장하고 읽어도 같고, 5초 동안 오류 없이 돈다
-for name in ["samples/점프 게임", "samples/별 받기", "samples/벽돌 깨기", "samples/3D 섬 건너기", "tests/parity", "tests/space"] {
+for name in ["samples/점프 게임", "samples/별 받기", "samples/벽돌 깨기", "samples/3D 섬 건너기", "samples/3D 직접 만든 섬", "tests/parity", "tests/space"] {
     var got = store.loadFolder(name, cat)
     if (got is error) {
         t.ok("${name} ${got.message}", false)
@@ -105,7 +105,9 @@ for name in ["samples/점프 게임", "samples/별 받기", "samples/벽돌 깨�
     }
     Project p = got
     t.same("${name} 검사", "\n".join(model.check(p, cat)), "")
-    t.ok("${name} 바로 실행", !model.needsBuild(p))
+    // 메시를 만드는 예제는 코드로 되어 있어 컴파일해서 돌린다
+    bool built = name == "samples/3D 직접 만든 섬"
+    t.ok("${name} 바로 실행", model.needsBuild(p) == built)
     // 원문을 버리고 블록에서 다시 만든 코드가 파일과 같다
     for s in p.scenes {
         for o in s.objects { o.source = "" }
@@ -114,6 +116,7 @@ for name in ["samples/점프 게임", "samples/별 받기", "samples/벽돌 깨�
     for path in f.paths {
         if (path != "main.mika" && !path.endsWith("_scene.mika") && path != "project.mika") { t.same("${name} ${path}", f.text[path], (file.read(name + "/" + path) else "").replace("\r", "")) }
     }
+    if (built) { continue }
     Runner w = runner(p)
     w.start("")
     for s in p.scenes {

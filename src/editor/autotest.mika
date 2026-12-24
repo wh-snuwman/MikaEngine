@@ -66,11 +66,14 @@ class Script {
         list<layout.Node> all = e.layout.leaves(b.root)
         gfx.Rect r = b.room
         float area = 0.0
+        // 화면 배율이 커서 창에 최소 크기가 다 들어가지 않을 때만, 모자란 만큼 고르게 줄어드는 것을 받아들인다
+        float tightW = minFloat(r.w / e.layout.leastOf(b.root, true), 1.0)
+        float tightH = minFloat(r.h / e.layout.leastOf(b.root, false), 1.0)
         for n in all {
             area += n.at.w * n.at.h
             string front = e.layout.frontOf(n)
             if (n.shut) { continue }
-            if (n.at.w < layout.least(front, true) || n.at.h < layout.least(front, false)) { return "${front} ${int(n.at.w)}x${int(n.at.h)}" }
+            if (n.at.w < layout.least(front, true) * tightW - (tightW < 1.0 ? 3.0 : 0.0) || n.at.h < layout.least(front, false) * tightH - (tightH < 1.0 ? 3.0 : 0.0)) { return "${front} ${int(n.at.w)}x${int(n.at.h)}, 자리 ${int(r.w)}x${int(r.h)}, 필요 ${int(e.layout.leastOf(b.root, true))}x${int(e.layout.leastOf(b.root, false))}" }
             if (n.at.x < r.x - 1.0 || n.at.y < r.y - 1.0 || n.at.x + n.at.w > r.x + r.w + 1.0 || n.at.y + n.at.h > r.y + r.h + 1.0) { return front + " 밖" }
         }
         float whole = r.w * r.h

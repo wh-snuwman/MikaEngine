@@ -2,6 +2,7 @@
 // 모든 좌표는 "논리 픽셀"이고 scale(모니터 배율)을 곱해 실제 픽셀이 된다.
 import graphics
 import core.solid
+import MikaMath
 
 extern function glEnable(int) -> int
 extern function glDisable(int) -> int
@@ -94,6 +95,15 @@ class Run {
 }
 
 // 3D를 그려 두는 판. 다 그린 뒤 그림 한 장처럼 화면에 놓는다
+class Uploaded {
+    function init() {
+        int this.handle = -1
+        int this.version = 0
+        int this.moves = 0
+        int this.size = 0
+        int this.scene = 0
+    }
+}
 class Sheet3D {
     function init() {
         int this.target = -1
@@ -130,6 +140,9 @@ class Gfx {
         dict<string:int> this.images = {}
         dict<string:int> this.models = {}
         dict<int:list<float>> this.modelBoxes = {}      // 모델이 차지하는 자리: 가운데 x y z, 크기 w h d
+        dict<int:Uploaded> this.meshes = {}             // 게임이 직접 만든 메시
+        int this.meshIds = 0
+        int this.scenes = 0
         dict<int:Sheet3D> this.sheets = {}              // 창마다 3D를 그려 두는 판
         dict<string:Color> this.colors = {}
         list<Rect> this.clips = []
@@ -402,6 +415,36 @@ void main() {
             this.models.remove(path)
         }
     }
+    // 직접 만든 메시의 손잡이. 바뀐 것만 다시 올린다. 그릴 수 없으면 -1
+    function mesh(MikaMath.MeshData m) -> int {
+        if (m.id == 0) {
+            this.meshIds += 1
+            m.id = this.meshIds
+        }
+        if (!(m.id in this.meshes)) { this.meshes[m.id] = Uploaded() }
+        Uploaded u = this.meshes[m.id]
+        u.scene = this.scenes
+        if (u.version == m.version && u.moves == m.moves) { return u.handle }
+        bool same = u.version == m.version && u.handle >= 0 && u.size == m.positions.len()
+        u.version = m.version
+        u.moves = m.moves
+        if (same && graphics.updateMesh(u.handle, 0, m.positions, m.normals)) { return u.handle }
+        if (u.handle >= 0) { graphics.unloadModel(u.handle) }
+        u.handle = graphics.createMesh(m.positions, m.normals, m.uvs, m.colors, m.indices)
+        u.size = m.positions.len()
+        return u.handle
+    }
+    // 한동안 그리지 않은 메시는 비디오 메모리에서 내린다. 다시 그리면 다시 올린다
+    function sweepMeshes() -> void {
+        this.scenes += 1
+        if (this.scenes % 60 != 0) { return }
+        for id in this.meshes.keys() {
+            Uploaded u = this.meshes[id]
+            if (this.scenes - u.scene < 300) { continue }
+            if (u.handle >= 0) { graphics.unloadModel(u.handle) }
+            this.meshes.remove(id)
+        }
+    }
     // 한 변이 1인 기본 모양: box sphere cylinder plane
     function basic(string kind) -> int {
         string key = "*" + kind
@@ -455,6 +498,7 @@ void main() {
             sheet.h = ph
         }
         if (sheet.target < 0) { return false }
+        this.sweepMeshes()
         glDisable(3089)
         graphics.setRenderTarget(sheet.target)
         graphics.clear(back.r, back.g, back.b, 1.0)

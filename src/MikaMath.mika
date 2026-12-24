@@ -1,0 +1,782 @@
+// 3D 수학과 기하, 직접 만드는 메시. 게임에서 import MikaMath 로 쓴다.
+//
+// 좌표: x 오른쪽, y 위, z 보는 사람 쪽(뒤). 앞은 -z. 각도는 모두 도.
+// 회전 (rx, ry, rz)은 오브젝트와 같은 뜻이다: z축, x축, y축 차례로 돈다.
+// 행렬은 열 우선이고 벡터는 오른쪽에 곱한다. a.times(b)는 b를 먼저, a를 나중에 한다.
+// 벡터의 계산은 새 벡터를 돌려주고 원래 것은 그대로 둔다.
+import core.solid
+
+function pi() -> float { return 3.141592653589793 }
+function sinDeg(float a) -> float { return solid.sinOf(a * 3.141592653589793 / 180.0) }
+function cosDeg(float a) -> float { return solid.cosOf(a * 3.141592653589793 / 180.0) }
+function atanDeg(float y, float x) -> float { return solid.atanOf(y, x) * 180.0 / 3.141592653589793 }
+// 조금 넘친 값(1.0000001)도 받는다
+function acosDeg(float c) -> float {
+    float v = clamp(c, -1.0, 1.0)
+    return atanDeg(sqrt(1.0 - v * v), v)
+}
+
+// ---- 수 ----
+
+function clamp(float v, float low, float high) -> float { return v < low ? low : (v > high ? high : v) }
+function mix(float a, float b, float t) -> float { return a + (b - a) * t }
+function unmix(float a, float b, float v) -> float { return a == b ? 0.0 : (v - a) / (b - a) }
+function remap(float v, float a, float b, float c, float d) -> float { return mix(c, d, unmix(a, b, v)) }
+function smooth(float a, float b, float v) -> float {
+    float t = clamp(unmix(a, b, v), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+}
+
+// ---- 벡터 ----
+
+class Vec3 {
+    function init(float x, float y, float z) {
+        float this.x = x
+        float this.y = y
+        float this.z = z
+    }
+    function add(Vec3 o) -> Vec3 { return Vec3(this.x + o.x, this.y + o.y, this.z + o.z) }
+    function sub(Vec3 o) -> Vec3 { return Vec3(this.x - o.x, this.y - o.y, this.z - o.z) }
+    function mul(float n) -> Vec3 { return Vec3(this.x * n, this.y * n, this.z * n) }
+    function each(Vec3 o) -> Vec3 { return Vec3(this.x * o.x, this.y * o.y, this.z * o.z) }      // 성분끼리 곱하기
+    function dot(Vec3 o) -> float { return this.x * o.x + this.y * o.y + this.z * o.z }
+    function cross(Vec3 o) -> Vec3 { return Vec3(this.y * o.z - this.z * o.y, this.z * o.x - this.x * o.z, this.x * o.y - this.y * o.x) }
+    function square() -> float { return this.dot(this) }
+    function length() -> float { return sqrt(this.dot(this)) }
+    function distance(Vec3 o) -> float { return this.sub(o).length() }
+    // 길이를 1로. 길이가 없으면 other
+    function unitOr(Vec3 other) -> Vec3 {
+        float n = this.length()
+        return n > 0.000000001 ? this.mul(1.0 / n) : other
+    }
+    function unit() -> Vec3 { return this.unitOr(Vec3(0.0, 0.0, 0.0)) }
+    function mix(Vec3 o, float t) -> Vec3 { return Vec3(this.x + (o.x - this.x) * t, this.y + (o.y - this.y) * t, this.z + (o.z - this.z) * t) }
+    // on 방향의 부분과 그것을 뺀 나머지
+    function along(Vec3 on) -> Vec3 {
+        float n = on.square()
+        return n > 0.0 ? on.mul(this.dot(on) / n) : Vec3(0.0, 0.0, 0.0)
+    }
+    function across(Vec3 on) -> Vec3 { return this.sub(this.along(on)) }
+    function reflect(Vec3 normal) -> Vec3 { return this.sub(this.along(normal).mul(2.0)) }
+    // 목표로 most만큼 다가간다. 지나치지 않는다
+    function toward(Vec3 goal, float most) -> Vec3 {
+        Vec3 d = goal.sub(this)
+        float n = d.length()
+        return n <= most || n == 0.0 ? goal : this.add(d.mul(most / n))
+    }
+    function angleTo(Vec3 o) -> float { return atanDeg(this.cross(o).length(), this.dot(o)) }
+    function near(Vec3 o, float far) -> bool { return this.sub(o).square() <= far * far }
+    function text() -> string { return "(${this.x}, ${this.y}, ${this.z})" }
+}
+function vec(float x, float y, float z) -> Vec3 { return Vec3(x, y, z) }
+function minOf(Vec3 a, Vec3 b) -> Vec3 { return Vec3(minFloat(a.x, b.x), minFloat(a.y, b.y), minFloat(a.z, b.z)) }
+function maxOf(Vec3 a, Vec3 b) -> Vec3 { return Vec3(maxFloat(a.x, b.x), maxFloat(a.y, b.y), maxFloat(a.z, b.z)) }
+// 바닥에서 본 방향(dir. 0은 +x, 90은 앞)과 위아래 각도가 가리키는 쪽
+function heading(float dir, float up) -> Vec3 { return Vec3(cosDeg(dir) * cosDeg(up), sinDeg(up), 0.0 - sinDeg(dir) * cosDeg(up)) }
+
+// ---- 회전 ----
+
+class Quat {
+    function init(float x, float y, float z, float w) {
+        float this.x = x
+        float this.y = y
+        float this.z = z
+        float this.w = w
+    }
+    // a.times(b): b만큼 돌고 나서 a만큼 돈다
+    function times(Quat o) -> Quat {
+        return Quat(this.w * o.x + this.x * o.w + this.y * o.z - this.z * o.y, this.w * o.y - this.x * o.z + this.y * o.w + this.z * o.x, this.w * o.z + this.x * o.y - this.y * o.x + this.z * o.w, this.w * o.w - this.x * o.x - this.y * o.y - this.z * o.z)
+    }
+    function dot(Quat o) -> float { return this.x * o.x + this.y * o.y + this.z * o.z + this.w * o.w }
+    function unit() -> Quat {
+        float n = sqrt(this.dot(this))
+        return n > 0.000000001 ? Quat(this.x / n, this.y / n, this.z / n, this.w / n) : Quat(0.0, 0.0, 0.0, 1.0)
+    }
+    function inverse() -> Quat {
+        float n = this.dot(this)
+        return n > 0.0 ? Quat(0.0 - this.x / n, 0.0 - this.y / n, 0.0 - this.z / n, this.w / n) : Quat(0.0, 0.0, 0.0, 1.0)
+    }
+    function turn(Vec3 v) -> Vec3 {
+        Vec3 q = Vec3(this.x, this.y, this.z)
+        Vec3 t = q.cross(v).mul(2.0)
+        return v.add(t.mul(this.w)).add(q.cross(t))
+    }
+    // 가까운 쪽으로 고르게 돈다. t는 0~1
+    function slerp(Quat to, float t) -> Quat {
+        float c = this.dot(to)
+        float s = c < 0.0 ? -1.0 : 1.0
+        c = c * s
+        float a = 1.0 - t
+        float b = t
+        if (c < 0.9995) {
+            float angle = acosDeg(c)
+            float under = sinDeg(angle)
+            a = sinDeg(angle * (1.0 - t)) / under
+            b = sinDeg(angle * t) / under
+        }
+        b = b * s
+        return Quat(this.x * a + to.x * b, this.y * a + to.y * b, this.z * a + to.z * b, this.w * a + to.w * b).unit()
+    }
+    // 오브젝트의 rx, ry, angle에 넣을 각도
+    function angles() -> Vec3 {
+        Vec3 ahead = this.turn(Vec3(0.0, 0.0, 1.0))
+        float up = clamp(0.0 - ahead.y, -1.0, 1.0)
+        float rx = 90.0 - acosDeg(up)
+        if (fabs(up) > 0.999999) {
+            // 똑바로 위나 아래를 보면 y와 z의 회전이 겹치므로 y로만 적는다
+            Vec3 side = this.turn(Vec3(1.0, 0.0, 0.0))
+            return Vec3(rx, atanDeg(0.0 - side.z, side.x), 0.0)
+        }
+        Vec3 side = this.turn(Vec3(1.0, 0.0, 0.0))
+        Vec3 top = this.turn(Vec3(0.0, 1.0, 0.0))
+        return Vec3(rx, atanDeg(ahead.x, ahead.z), atanDeg(side.y, top.y))
+    }
+}
+function noTurn() -> Quat { return Quat(0.0, 0.0, 0.0, 1.0) }
+function around(Vec3 axis, float degrees) -> Quat {
+    Vec3 a = axis.unit()
+    float s = sinDeg(degrees / 2.0)
+    return Quat(a.x * s, a.y * s, a.z * s, cosDeg(degrees / 2.0)).unit()
+}
+function turned(float rx, float ry, float rz) -> Quat {
+    return around(Vec3(0.0, 1.0, 0.0), ry).times(around(Vec3(1.0, 0.0, 0.0), rx)).times(around(Vec3(0.0, 0.0, 1.0), rz))
+}
+// from_ 방향을 to 방향으로 돌리는 가장 짧은 회전
+function between(Vec3 from_, Vec3 to) -> Quat {
+    Vec3 a = from_.unit()
+    Vec3 b = to.unit()
+    float c = a.dot(b)
+    if (c < -0.999999) {
+        Vec3 axis = a.cross(fabs(a.x) < 0.9 ? Vec3(1.0, 0.0, 0.0) : Vec3(0.0, 1.0, 0.0))
+        return around(axis, 180.0)
+    }
+    Vec3 n = a.cross(b)
+    return Quat(n.x, n.y, n.z, 1.0 + c).unit()
+}
+// 앞면(+z)이 way를 보는 회전
+function facing(Vec3 way) -> Quat {
+    Vec3 f = way.unitOr(Vec3(0.0, 0.0, 1.0))
+    return turned(90.0 - acosDeg(0.0 - f.y), f.x == 0.0 && f.z == 0.0 ? 0.0 : atanDeg(f.x, f.z), 0.0)
+}
+
+// ---- 행렬 ----
+
+class Mat4 {
+    // m[열 * 4 + 행]
+    function init() { list<float> this.m = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0] }
+    function times(Mat4 o) -> Mat4 {
+        Mat4 out = Mat4()
+        list<float> a = this.m
+        list<float> b = o.m
+        for c in (0..3) {
+            for r in (0..3) { out.m[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3] }
+        }
+        return out
+    }
+    // 자리를 옮긴다. 원근 행렬이면 나누기까지 한다
+    function point(Vec3 v) -> Vec3 {
+        list<float> m = this.m
+        float w = m[3] * v.x + m[7] * v.y + m[11] * v.z + m[15]
+        float k = w == 0.0 || w == 1.0 ? 1.0 : 1.0 / w
+        return Vec3((m[0] * v.x + m[4] * v.y + m[8] * v.z + m[12]) * k, (m[1] * v.x + m[5] * v.y + m[9] * v.z + m[13]) * k, (m[2] * v.x + m[6] * v.y + m[10] * v.z + m[14]) * k)
+    }
+    // 방향. 옮기기는 빼고 돌리기와 크기만
+    function way(Vec3 v) -> Vec3 {
+        list<float> m = this.m
+        return Vec3(m[0] * v.x + m[4] * v.y + m[8] * v.z, m[1] * v.x + m[5] * v.y + m[9] * v.z, m[2] * v.x + m[6] * v.y + m[10] * v.z)
+    }
+    // 면의 방향. 한쪽으로 늘여도 면에 수직이다 (전치 역행렬)
+    function normal(Vec3 v) -> Vec3 {
+        Vec3 a = Vec3(this.m[0], this.m[1], this.m[2])
+        Vec3 b = Vec3(this.m[4], this.m[5], this.m[6])
+        Vec3 c = Vec3(this.m[8], this.m[9], this.m[10])
+        float side = a.dot(b.cross(c)) < 0.0 ? -1.0 : 1.0
+        return b.cross(c).mul(v.x).add(c.cross(a).mul(v.y)).add(a.cross(b).mul(v.z)).mul(side).unit()
+    }
+    function transpose() -> Mat4 {
+        Mat4 out = Mat4()
+        for c in (0..3) {
+            for r in (0..3) { out.m[c * 4 + r] = this.m[r * 4 + c] }
+        }
+        return out
+    }
+    // 되돌리는 행렬. 되돌릴 수 없으면(한 축의 크기가 0) null
+    function inverse() -> Mat4 {
+        list<float> a = this.m[0:]
+        Mat4 out = Mat4()
+        list<float> b = out.m
+        for c in (0..3) {
+            int best = c
+            for r in (c..3) {
+                if (fabs(a[c * 4 + r]) > fabs(a[c * 4 + best])) { best = r }
+            }
+            float top = a[c * 4 + best]
+            if (fabs(top) < 0.000000000001) { return null }
+            for k in (0..3) {
+                float x = a[k * 4 + c]
+                a[k * 4 + c] = a[k * 4 + best] / top
+                if (best != c) { a[k * 4 + best] = x }
+                x = b[k * 4 + c]
+                b[k * 4 + c] = b[k * 4 + best] / top
+                if (best != c) { b[k * 4 + best] = x }
+            }
+            for r in (0..3) {
+                if (r == c) { continue }
+                float n = a[c * 4 + r]
+                if (n == 0.0) { continue }
+                for k in (0..3) {
+                    a[k * 4 + r] = a[k * 4 + r] - a[k * 4 + c] * n
+                    b[k * 4 + r] = b[k * 4 + r] - b[k * 4 + c] * n
+                }
+            }
+        }
+        return out
+    }
+}
+// 크기, 회전, 자리를 차례로 한 것
+function placed(Vec3 at, Quat turn, Vec3 size) -> Mat4 {
+    Mat4 out = Mat4()
+    list<Vec3> axes = [turn.turn(Vec3(size.x, 0.0, 0.0)), turn.turn(Vec3(0.0, size.y, 0.0)), turn.turn(Vec3(0.0, 0.0, size.z)), at]
+    for c in (0..3) {
+        out.m[c * 4] = axes[c].x
+        out.m[c * 4 + 1] = axes[c].y
+        out.m[c * 4 + 2] = axes[c].z
+    }
+    return out
+}
+// 카메라: 세상의 자리를 눈앞의 자리로 (앞이 -z)
+function lookAt(Vec3 eye, Vec3 target, Vec3 up) -> Mat4 {
+    Vec3 back = eye.sub(target).unitOr(Vec3(0.0, 0.0, 1.0))
+    Vec3 side = up.cross(back).unitOr(Vec3(1.0, 0.0, 0.0))
+    Vec3 top = back.cross(side)
+    Mat4 out = Mat4()
+    out.m = [side.x, top.x, back.x, 0.0, side.y, top.y, back.y, 0.0, side.z, top.z, back.z, 0.0, 0.0 - side.dot(eye), 0.0 - top.dot(eye), 0.0 - back.dot(eye), 1.0]
+    return out
+}
+// 화면의 -1~1과 깊이 -1~1로. fov는 위아래 각도, wide는 너비 / 높이
+function perspective(float fov, float wide, float near, float far) -> Mat4 {
+    Mat4 out = Mat4()
+    float f = cosDeg(fov / 2.0) / sinDeg(fov / 2.0)
+    out.m = [f / wide, 0.0, 0.0, 0.0, 0.0, f, 0.0, 0.0, 0.0, 0.0, (far + near) / (near - far), -1.0, 0.0, 0.0, 2.0 * far * near / (near - far), 0.0]
+    return out
+}
+
+// 원근 없이. wide와 high는 보이는 너비와 높이
+function flat(float wide, float high, float near, float far) -> Mat4 {
+    Mat4 out = Mat4()
+    out.m = [2.0 / wide, 0.0, 0.0, 0.0, 0.0, 2.0 / high, 0.0, 0.0, 0.0, 0.0, 2.0 / (near - far), 0.0, 0.0, 0.0, (far + near) / (near - far), 1.0]
+    return out
+}
+
+// 자리, 회전, 크기. parent가 있으면 그 안에서의 값이다
+class Transform {
+    function init(Vec3 at, Quat turn, Vec3 size) {
+        Vec3 this.at = at
+        Quat this.turn = turn
+        Vec3 this.size = size
+        Transform this.parent = null
+        bool this.mark = false
+    }
+    function local() -> Mat4 { return placed(this.at, this.turn, this.size) }
+    function world() -> Mat4 {
+        Mat4 out = this.local()
+        Transform up = this.parent
+        while (up != null) {
+            out = up.local().times(out)
+            up = up.parent
+        }
+        return out
+    }
+    function worldTurn() -> Quat {
+        Quat out = this.turn
+        Transform up = this.parent
+        while (up != null) {
+            out = up.turn.times(out).unit()
+            up = up.parent
+        }
+        return out
+    }
+    // 부모를 바꾼다. 자기 자신이나 자기 밑의 것은 부모가 될 수 없다
+    function attach(Transform to) -> bool {
+        this.mark = true
+        Transform up = to
+        while (up != null && !up.mark) { up = up.parent }
+        this.mark = false
+        if (up != null) { return false }
+        this.parent = to
+        return true
+    }
+}
+
+// ---- 기하 ----
+
+class Hit {
+    function init(float distance, Vec3 at, Vec3 normal) {
+        float this.distance = distance
+        Vec3 this.at = at
+        Vec3 this.normal = normal       // 광선이 온 쪽을 본다
+        float this.u = 0.0              // 삼각형 안의 자리: a + (b - a) * u + (c - a) * v
+        float this.v = 0.0
+        int this.triangle = -1
+    }
+}
+class Ray {
+    // way의 길이는 1로 맞춘다
+    function init(Vec3 from_, Vec3 way) {
+        Vec3 this.from_ = from_
+        Vec3 this.way = way.unitOr(Vec3(0.0, 0.0, -1.0))
+    }
+    function at(float n) -> Vec3 { return this.from_.add(this.way.mul(n)) }
+    // 아래는 모두 닿지 않으면 null
+    function plane(Vec3 on, Vec3 normal) -> Hit {
+        float d = this.way.dot(normal)
+        if (fabs(d) < 0.000000001) { return null }
+        float n = on.sub(this.from_).dot(normal) / d
+        return n < 0.0 ? null : Hit(n, this.at(n), normal.mul(d > 0.0 ? -1.0 : 1.0).unit())
+    }
+    function sphere(Vec3 center, float radius) -> Hit {
+        Vec3 d = this.from_.sub(center)
+        float b = d.dot(this.way)
+        float c = d.square() - radius * radius
+        float under = b * b - c
+        if (under < 0.0) { return null }
+        float n = 0.0 - b - sqrt(under)
+        bool inside = n < 0.0
+        if (inside) { n = sqrt(under) - b }
+        if (n < 0.0) { return null }
+        Vec3 p = this.at(n)
+        return Hit(n, p, p.sub(center).mul(inside ? -1.0 : 1.0).unit())
+    }
+    // a와 b를 잇는 알약 모양. 밖에서 쏠 때만 옆면에 닿는다
+    function capsule(Vec3 a, Vec3 b, float radius) -> Hit {
+        Vec3 axis = b.sub(a)
+        Hit best = this.sphere(a, radius)
+        Hit end = this.sphere(b, radius)
+        if (best == null || end != null && end.distance < best.distance) { best = end }
+        if (axis.square() == 0.0 || nearestOnSegment(this.from_, a, b).distance(this.from_) < radius) { return best }
+        Vec3 d = this.from_.sub(a).across(axis)
+        Vec3 w = this.way.across(axis)
+        float k = w.square()
+        float half = d.dot(w)
+        float under = half * half - k * (d.square() - radius * radius)
+        if (k < 0.000000000001 || under < 0.0) { return best }
+        float n = (0.0 - half - sqrt(under)) / k
+        Vec3 p = this.at(n)
+        float t = p.sub(a).dot(axis) / axis.square()
+        if (n < 0.0 || t < 0.0 || t > 1.0 || best != null && best.distance < n) { return best }
+        return Hit(n, p, p.sub(a).across(axis).unit())
+    }
+    // 축에 나란한 상자. 안에서 쏘면 나가는 면에 닿는다
+    function box(Vec3 low, Vec3 high) -> Hit {
+        list<float> o = [this.from_.x, this.from_.y, this.from_.z]
+        list<float> w = [this.way.x, this.way.y, this.way.z]
+        list<float> lo = [low.x, low.y, low.z]
+        list<float> hi = [high.x, high.y, high.z]
+        float in_ = -1000000000000.0
+        float out = 1000000000000.0
+        int inAxis = 0
+        int outAxis = 0
+        for i in (0..2) {
+            if (fabs(w[i]) < 0.000000000001) {
+                if (o[i] < lo[i] || o[i] > hi[i]) { return null }
+                continue
+            }
+            float a = (lo[i] - o[i]) / w[i]
+            float b = (hi[i] - o[i]) / w[i]
+            if (minFloat(a, b) > in_) {
+                in_ = minFloat(a, b)
+                inAxis = i
+            }
+            if (maxFloat(a, b) < out) {
+                out = maxFloat(a, b)
+                outAxis = i
+            }
+        }
+        if (in_ > out || out < 0.0) { return null }
+        float n = in_ >= 0.0 ? in_ : out
+        int axis = in_ >= 0.0 ? inAxis : outAxis
+        float side = w[axis] > 0.0 ? -1.0 : 1.0
+        return Hit(n, this.at(n), Vec3(axis == 0 ? side : 0.0, axis == 1 ? side : 0.0, axis == 2 ? side : 0.0))
+    }
+    // 앞뒤 어느 쪽에서든 닿는다
+    function triangle(Vec3 a, Vec3 b, Vec3 c) -> Hit {
+        Vec3 ab = b.sub(a)
+        Vec3 ac = c.sub(a)
+        Vec3 p = this.way.cross(ac)
+        float det = ab.dot(p)
+        if (fabs(det) < 0.000000000001) { return null }
+        Vec3 s = this.from_.sub(a)
+        float u = s.dot(p) / det
+        if (u < 0.0 || u > 1.0) { return null }
+        Vec3 q = s.cross(ab)
+        float v = this.way.dot(q) / det
+        if (v < 0.0 || u + v > 1.0) { return null }
+        float n = ac.dot(q) / det
+        if (n < 0.0) { return null }
+        Hit out = Hit(n, this.at(n), ab.cross(ac).mul(det > 0.0 ? 1.0 : -1.0).unit())
+        out.u = u
+        out.v = v
+        return out
+    }
+}
+function nearestOnSegment(Vec3 p, Vec3 a, Vec3 b) -> Vec3 {
+    Vec3 d = b.sub(a)
+    float n = d.square()
+    return n == 0.0 ? a : a.add(d.mul(clamp(p.sub(a).dot(d) / n, 0.0, 1.0)))
+}
+function nearestOnBox(Vec3 p, Vec3 low, Vec3 high) -> Vec3 { return maxOf(low, minOf(p, high)) }
+function nearestOnTriangle(Vec3 p, Vec3 a, Vec3 b, Vec3 c) -> Vec3 {
+    Vec3 ab = b.sub(a)
+    Vec3 ac = c.sub(a)
+    Vec3 n = ab.cross(ac)
+    float area = n.square()
+    if (area > 0.0) {
+        // 삼각형 위에 똑바로 내린 자리가 안쪽이면 그곳이다
+        Vec3 ap = p.sub(a)
+        float v = ap.cross(ac).dot(n) / area
+        float w = ab.cross(ap).dot(n) / area
+        if (v >= 0.0 && w >= 0.0 && v + w <= 1.0) { return a.add(ab.mul(v)).add(ac.mul(w)) }
+    }
+    Vec3 best = nearestOnSegment(p, a, b)
+    for q in [nearestOnSegment(p, b, c), nearestOnSegment(p, c, a)] {
+        if (q.sub(p).square() < best.sub(p).square()) { best = q }
+    }
+    return best
+}
+// 카메라에 보이는 자리. perspective(...).times(lookAt(...))로 만든다
+class Frustum {
+    function init(Mat4 view) {
+        list<Vec3> this.normals = []
+        list<float> this.offs = []
+        list<float> m = view.m
+        for axis in (0..2) {
+            for side in [1.0, -1.0] {
+                Vec3 n = Vec3(m[3] + m[axis] * side, m[7] + m[4 + axis] * side, m[11] + m[8 + axis] * side)
+                float k = maxFloat(n.length(), 0.000000001)
+                this.normals.push(n.mul(1.0 / k))
+                this.offs.push((m[15] + m[12 + axis] * side) / k)
+            }
+        }
+    }
+    function seesSphere(Vec3 center, float radius) -> bool {
+        for i in (0..5) {
+            if (this.normals[i].dot(center) + this.offs[i] < 0.0 - radius) { return false }
+        }
+        return true
+    }
+    // 보이는 것을 놓치지는 않지만 모서리 근처의 안 보이는 상자를 보인다고 할 수 있다
+    function seesBox(Vec3 low, Vec3 high) -> bool {
+        for i in (0..5) {
+            Vec3 n = this.normals[i]
+            if (n.x * (n.x > 0.0 ? high.x : low.x) + n.y * (n.y > 0.0 ? high.y : low.y) + n.z * (n.z > 0.0 ? high.z : low.z) + this.offs[i] < 0.0) { return false }
+        }
+        return true
+    }
+}
+// 면에서 떨어진 거리. 앞쪽이 +
+function planeDistance(Vec3 p, Vec3 on, Vec3 normal) -> float { return p.sub(on).dot(normal.unit()) }
+
+// ---- 곡선과 흔들림 ----
+
+// p1에서 p2로. 네 점을 매끄럽게 지난다
+function curve(Vec3 p0, Vec3 p1, Vec3 p2, Vec3 p3, float t) -> Vec3 {
+    Vec3 a = p1.mul(2.0)
+    Vec3 b = p2.sub(p0).mul(t)
+    Vec3 c = p0.mul(2.0).sub(p1.mul(5.0)).add(p2.mul(4.0)).sub(p3).mul(t * t)
+    Vec3 d = p1.mul(3.0).sub(p0).sub(p2.mul(3.0)).add(p3).mul(t * t * t)
+    return a.add(b).add(c).add(d).mul(0.5)
+}
+function bezier(Vec3 a, Vec3 b, Vec3 c, Vec3 d, float t) -> Vec3 {
+    Vec3 p = b.mix(c, t)
+    return a.mix(b, t).mix(p, t).mix(p.mix(c.mix(d, t), t), t)
+}
+
+// 용수철처럼 목표를 따라간다. 지나치지 않고 부드럽게 멈춘다. soon은 따라잡는 데 걸리는 대략의 초
+class Follow {
+    function init(Vec3 at) {
+        Vec3 this.at = at
+        Vec3 this.speed = Vec3(0.0, 0.0, 0.0)
+    }
+    function step(Vec3 goal, float soon, float seconds) -> Vec3 {
+        if (seconds <= 0.0) { return this.at }
+        float w = 2.0 / maxFloat(soon, 0.0001)
+        float k = pow(2.718281828459045, 0.0 - w * seconds)
+        Vec3 d = this.at.sub(goal)
+        Vec3 t = this.speed.add(d.mul(w)).mul(seconds)
+        this.speed = this.speed.sub(t.mul(w)).mul(k)
+        this.at = goal.add(d.add(t).mul(k))
+        return this.at
+    }
+}
+
+// 같은 시드면 언제 어디서나 같은 값이 나온다
+class Noise {
+    function init(int seed) {
+        int this.seed = (seed % 2147483647 + 2147483647) % 2147483647
+        int this.state = this.seed == 0 ? 1 : this.seed
+        list<int> this.order = []
+        for i in (0..255) { this.order.push(i) }
+        for i in (0..254) {
+            int k = i + int(this.next() * float(256 - i))
+            int t = this.order[i]
+            this.order[i] = this.order[k]
+            this.order[k] = t
+        }
+        for i in (0..255) { this.order.push(this.order[i]) }
+    }
+    // 다음 무작위 수. 0 이상 1 미만
+    function next() -> float {
+        this.state = this.state * 48271 % 2147483647
+        return float(this.state - 1) / 2147483646.0
+    }
+    function range(float a, float b) -> float { return a + (b - a) * this.next() }
+    function slope(int h, float x, float y, float z) -> float {
+        int k = h % 16
+        float u = k < 8 ? x : y
+        float v = k < 4 ? y : (k == 12 || k == 14 ? x : z)
+        return (k % 2 == 0 ? u : 0.0 - u) + (k % 4 < 2 ? v : 0.0 - v)
+    }
+    // 부드러운 잡음. 약 -1~1이고 정수 자리에서는 0이다
+    function at(float x, float y, float z) -> float {
+        float fx = floor(x)
+        float fy = floor(y)
+        float fz = floor(z)
+        int ix = (int(fx) % 256 + 256) % 256
+        int iy = (int(fy) % 256 + 256) % 256
+        int iz = (int(fz) % 256 + 256) % 256
+        float px = x - fx
+        float py = y - fy
+        float pz = z - fz
+        float u = px * px * px * (px * (px * 6.0 - 15.0) + 10.0)
+        float v = py * py * py * (py * (py * 6.0 - 15.0) + 10.0)
+        float w = pz * pz * pz * (pz * (pz * 6.0 - 15.0) + 10.0)
+        list<int> o = this.order
+        int a = o[ix] + iy
+        int aa = o[a] + iz
+        int ab = o[a + 1] + iz
+        int b = o[ix + 1] + iy
+        int ba = o[b] + iz
+        int bb = o[b + 1] + iz
+        float low = mix(mix(this.slope(o[aa], px, py, pz), this.slope(o[ba], px - 1.0, py, pz), u), mix(this.slope(o[ab], px, py - 1.0, pz), this.slope(o[bb], px - 1.0, py - 1.0, pz), u), v)
+        float high = mix(mix(this.slope(o[aa + 1], px, py, pz - 1.0), this.slope(o[ba + 1], px - 1.0, py, pz - 1.0), u), mix(this.slope(o[ab + 1], px, py - 1.0, pz - 1.0), this.slope(o[bb + 1], px - 1.0, py - 1.0, pz - 1.0), u), v)
+        return mix(low, high, w)
+    }
+    // 크고 작은 잡음을 겹친 것. 산과 구름의 모양
+    function layers(float x, float y, float z, int count) -> float {
+        float sum = 0.0
+        float size = 1.0
+        float all = 0.0
+        float k = 1.0
+        for i in (1..count) {
+            sum += this.at(x * k, y * k, z * k) * size
+            all += size
+            size = size * 0.5
+            k = k * 2.0
+        }
+        return all == 0.0 ? 0.0 : sum / all
+    }
+    // 날카로운 산등성이. 0~1
+    function ridges(float x, float y, float z, int count) -> float {
+        float sum = 0.0
+        float size = 1.0
+        float all = 0.0
+        float k = 1.0
+        for i in (1..count) {
+            float n = 1.0 - fabs(this.at(x * k, y * k, z * k))
+            sum += n * n * size
+            all += size
+            size = size * 0.5
+            k = k * 2.0
+        }
+        return all == 0.0 ? 0.0 : sum / all
+    }
+}
+
+// ---- 메시 ----
+
+// 꼭짓점과 삼각형으로 직접 만드는 모양. 삼각형은 앞에서 볼 때 시계 반대 방향으로 적는다.
+// 고친 다음 changed()를 부르면 화면에 나타난다. 자리와 법선만 고쳤으면 moved()가 더 빠르다. 여러 오브젝트가 하나를 함께 써도 된다
+class MeshData {
+    function init() {
+        list<float> this.positions = []
+        list<float> this.normals = []       // 비우면 매끄럽게 계산한다
+        list<float> this.uvs = []
+        list<float> this.colors = []        // 꼭짓점마다 r g b 불투명도(0~1). 비우면 흰색
+        list<int> this.indices = []
+        int this.id = 0                     // 엔진이 붙인다
+        int this.version = 1
+        int this.moves = 1
+    }
+    function vertices() -> int { return this.positions.len() / 3 }
+    function triangles() -> int { return this.indices.len() / 3 }
+    function changed() -> void { this.version += 1 }
+    function moved() -> void { this.moves += 1 }
+    function vertex(Vec3 p) -> int {
+        this.positions.push(p.x)
+        this.positions.push(p.y)
+        this.positions.push(p.z)
+        return this.vertices() - 1
+    }
+    function at(int i) -> Vec3 { return Vec3(this.positions[i * 3], this.positions[i * 3 + 1], this.positions[i * 3 + 2]) }
+    function put(int i, Vec3 p) -> void {
+        this.positions[i * 3] = p.x
+        this.positions[i * 3 + 1] = p.y
+        this.positions[i * 3 + 2] = p.z
+    }
+    function triangle(int a, int b, int c) -> void {
+        this.indices.push(a)
+        this.indices.push(b)
+        this.indices.push(c)
+    }
+    function normalAt(int i) -> Vec3 { return Vec3(this.normals[i * 3], this.normals[i * 3 + 1], this.normals[i * 3 + 2]) }
+    // 각진 사각형. 꼭짓점을 새로 만들어 모서리가 또렷하다
+    function quad(Vec3 a, Vec3 b, Vec3 c, Vec3 d) -> void {
+        int n = this.vertices()
+        for p in [a, b, c, d] { this.vertex(p) }
+        this.triangle(n, n + 1, n + 2)
+        this.triangle(n, n + 2, n + 3)
+    }
+    function low() -> Vec3 {
+        if (this.vertices() == 0) { return Vec3(0.0, 0.0, 0.0) }
+        Vec3 out = this.at(0)
+        for i in (1..this.vertices() - 1) { out = minOf(out, this.at(i)) }
+        return out
+    }
+    function high() -> Vec3 {
+        if (this.vertices() == 0) { return Vec3(0.0, 0.0, 0.0) }
+        Vec3 out = this.at(0)
+        for i in (1..this.vertices() - 1) { out = maxOf(out, this.at(i)) }
+        return out
+    }
+    // 넓은 삼각형의 방향을 더 따라 매끄럽게
+    function smoothNormals() -> void {
+        this.normals = []
+        for i in (1..this.positions.len()) { this.normals.push(0.0) }
+        for t in (0..this.triangles() - 1) {
+            Vec3 a = this.at(this.indices[t * 3])
+            Vec3 n = this.at(this.indices[t * 3 + 1]).sub(a).cross(this.at(this.indices[t * 3 + 2]).sub(a))
+            for k in (0..2) {
+                int i = this.indices[t * 3 + k] * 3
+                this.normals[i] += n.x
+                this.normals[i + 1] += n.y
+                this.normals[i + 2] += n.z
+            }
+        }
+        for i in (0..this.vertices() - 1) {
+            Vec3 n = this.normalAt(i).unitOr(Vec3(0.0, 1.0, 0.0))
+            this.normals[i * 3] = n.x
+            this.normals[i * 3 + 1] = n.y
+            this.normals[i * 3 + 2] = n.z
+        }
+    }
+    // 꼭짓점마다 그림의 오른쪽 방향 x y z와 손잡이 방향 w. uvs와 normals가 있어야 한다
+    function tangents() -> list<float> {
+        list<float> out = []
+        if (this.uvs.len() != this.vertices() * 2 || this.normals.len() != this.positions.len()) { return out }
+        list<Vec3> right = []
+        list<Vec3> down = []
+        for i in (1..this.vertices()) {
+            right.push(Vec3(0.0, 0.0, 0.0))
+            down.push(Vec3(0.0, 0.0, 0.0))
+        }
+        for t in (0..this.triangles() - 1) {
+            int a = this.indices[t * 3]
+            int b = this.indices[t * 3 + 1]
+            int c = this.indices[t * 3 + 2]
+            Vec3 p = this.at(b).sub(this.at(a))
+            Vec3 q = this.at(c).sub(this.at(a))
+            float u1 = this.uvs[b * 2] - this.uvs[a * 2]
+            float v1 = this.uvs[b * 2 + 1] - this.uvs[a * 2 + 1]
+            float u2 = this.uvs[c * 2] - this.uvs[a * 2]
+            float v2 = this.uvs[c * 2 + 1] - this.uvs[a * 2 + 1]
+            float det = u1 * v2 - u2 * v1
+            if (fabs(det) < 0.000000000001) { continue }
+            Vec3 r = p.mul(v2 / det).sub(q.mul(v1 / det))
+            Vec3 d = q.mul(u1 / det).sub(p.mul(u2 / det))
+            for i in [a, b, c] {
+                right[i] = right[i].add(r)
+                down[i] = down[i].add(d)
+            }
+        }
+        for i in (0..this.vertices() - 1) {
+            Vec3 n = this.normalAt(i)
+            Vec3 spare = fabs(n.x) < 0.9 ? Vec3(1.0, 0.0, 0.0).across(n) : Vec3(0.0, 0.0, 1.0).across(n)
+            Vec3 r = right[i].across(n).unitOr(spare.unit())
+            for v in [r.x, r.y, r.z, n.cross(r).dot(down[i]) < 0.0 ? -1.0 : 1.0] { out.push(v) }
+        }
+        return out
+    }
+    // 옮기고 돌리고 늘인다. 뒤집히면 삼각형의 방향도 바로잡는다
+    function transform(Mat4 m) -> void {
+        for i in (0..this.vertices() - 1) { this.put(i, m.point(this.at(i))) }
+        if (this.normals.len() == this.positions.len()) {
+            for i in (0..this.vertices() - 1) {
+                Vec3 n = m.normal(this.normalAt(i))
+                this.normals[i * 3] = n.x
+                this.normals[i * 3 + 1] = n.y
+                this.normals[i * 3 + 2] = n.z
+            }
+        }
+        if (m.way(Vec3(1.0, 0.0, 0.0)).cross(m.way(Vec3(0.0, 1.0, 0.0))).dot(m.way(Vec3(0.0, 0.0, 1.0))) < 0.0) {
+            for t in (0..this.triangles() - 1) {
+                int b = this.indices[t * 3 + 1]
+                this.indices[t * 3 + 1] = this.indices[t * 3 + 2]
+                this.indices[t * 3 + 2] = b
+            }
+        }
+    }
+    // 다른 메시를 뒤에 붙인다. 한쪽에만 있는 법선, uv, 색은 버린다
+    function append(MeshData o) -> void {
+        int n = this.vertices()
+        int more = o.vertices()
+        bool fresh = n == 0
+        if (fresh || this.normals.len() == n * 3 && o.normals.len() == more * 3) {
+            for v in o.normals { this.normals.push(v) }
+        } else { this.normals = [] }
+        if (fresh || this.uvs.len() == n * 2 && o.uvs.len() == more * 2) {
+            for v in o.uvs { this.uvs.push(v) }
+        } else { this.uvs = [] }
+        if (fresh || this.colors.len() == n * 4 && o.colors.len() == more * 4) {
+            for v in o.colors { this.colors.push(v) }
+        } else { this.colors = [] }
+        for v in o.positions { this.positions.push(v) }
+        for i in o.indices { this.indices.push(i + n) }
+    }
+    // 그릴 수 없는 까닭. 괜찮으면 빈 글
+    function problem() -> string {
+        int n = this.vertices()
+        if (n == 0 || this.positions.len() % 3 != 0) { return "꼭짓점은 x y z 셋씩 있어야 해요" }
+        if (this.indices.len() == 0 || this.indices.len() % 3 != 0) { return "삼각형은 꼭짓점 번호 셋씩 있어야 해요" }
+        if (this.normals.len() != 0 && this.normals.len() != n * 3) { return "법선의 개수가 꼭짓점과 달라요" }
+        if (this.uvs.len() != 0 && this.uvs.len() != n * 2) { return "uv의 개수가 꼭짓점과 달라요" }
+        if (this.colors.len() != 0 && this.colors.len() != n * 4) { return "색의 개수가 꼭짓점과 달라요" }
+        for i in this.indices {
+            if (i < 0 || i >= n) { return "없는 꼭짓점 번호예요: ${i}" }
+        }
+        return ""
+    }
+}
+// 가운데가 (0, 0, 0)인 바닥 판. 칸의 꼭짓점을 height(x, z)로 올린다
+function sheet(float wide, float deep, int cols, int rows, function(float, float) -> float height) -> MeshData {
+    MeshData out = MeshData()
+    for r in (0..rows) {
+        for c in (0..cols) {
+            float u = float(c) / float(cols)
+            float v = float(r) / float(rows)
+            float x = (u - 0.5) * wide
+            float z = (v - 0.5) * deep
+            out.vertex(Vec3(x, height(x, z), z))
+            out.uvs.push(u)
+            out.uvs.push(v)
+        }
+    }
+    for r in (0..rows - 1) {
+        for c in (0..cols - 1) {
+            int a = r * (cols + 1) + c
+            int b = a + cols + 1
+            out.triangle(a, b, a + 1)
+            out.triangle(a + 1, b, b + 1)
+        }
+    }
+    return out
+}

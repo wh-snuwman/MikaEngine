@@ -680,6 +680,10 @@ class Space3D : Space {
             this.model(g, a, alpha)
             return
         }
+        if (a.shape == "mesh") {
+            this.mesh(g, a)
+            return
+        }
         string kind = a.shape == "sphere" || a.shape == "circle" ? "sphere" : (a.shape == "cylinder" ? "cylinder" : "box")
         graphics.setTexture3D(-1, 1.0, 1.0)
         graphics.drawModelScaled(g.basic(kind), a.x, a.y, a.z, a.rx, a.ry, a.angle, a.w, a.h, a.d)
@@ -749,6 +753,23 @@ class Space3D : Space {
         float cz = m[2] * sz
         graphics.setTexture3D(-1, 1.0, 1.0)
         graphics.drawModelScaled(handle, a.x - b[0] * cx - b[3] * cy - b[6] * cz, a.y - b[1] * cx - b[4] * cy - b[7] * cz, a.z - b[2] * cx - b[5] * cy - b[8] * cz, a.rx, a.ry, a.angle, sx, sy, sz)
+    }
+    function mesh(Gfx g, Actor a) -> void {
+        int handle = a.mesh == null ? -1 : g.mesh(a.mesh)
+        if (handle < 0) {
+            string why = a.mesh == null ? "메시가 없어요" : a.mesh.problem()
+            this.world.note("${a.name}: 메시를 그릴 수 없어요. ${why == "" ? "숫자가 아닌 값이 있거나 너무 커요" : why}")
+            this.blank(g, a, 0.6)
+            return
+        }
+        int picture = -1
+        if (a.image != "") {
+            string path = this.fileOf(g, a)
+            if (path == "") { return }
+            picture = g.image(path)
+        }
+        graphics.setTexture3D(picture, 1.0, 1.0)
+        graphics.drawModelScaled(handle, a.x, a.y, a.z, a.rx, a.ry, a.angle, a.w / a.meshW, a.h / a.meshH, a.d / a.meshD)
     }
     // 발밑의 둥근 그림자. 어디에 떨어질지 알 수 있다
     function shadow(Gfx g, Actor a, list<Actor> floors) -> void {
