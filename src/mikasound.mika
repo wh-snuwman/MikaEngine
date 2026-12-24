@@ -1,7 +1,7 @@
 // 소리 파일을 틀어 주는 작은 프로그램. 게임과 편집기가 처음 소리 파일을 쓸 때 켜고, 연결이 끊기면 스스로 끝난다.
 //   mikasound 포트 암호
 // 게임이 연 포트로 가서 암호를 보낸 다음, 한 줄에 하나씩 받은 일을 한다. 칸은 탭으로 나눈다.
-//   load 파일 | play 파일 | music 파일 | endmusic | volume 0~100 | musicvolume 0~100 | mute 0|1 | hush | state
+//   load 파일 | play 파일 | music 파일 | endmusic | playat 파일 0~100 | loop 파일 0~100 | volume 0~100 | musicvolume 0~100 | mute 0|1 | hush | state
 // 윈도우의 MCI를 쓴다. 게임은 winmm 없이 만들어지고 MCI가 창 메시지도 받아야 해서 따로 돈다.
 import net
 from net import Socket
@@ -32,8 +32,24 @@ function pump() -> void {
     while (PeekMessageW(box, 0, 0, 0, 1) != 0) { DispatchMessageW(box) }
 }
 
+// 끝없이 이어지는 소리. 두 벌을 열어 끝날 때쯤 다른 벌로 서서히 넘어가므로 이음새가 들리지 않는다
+class Loop {
+    function init(string a, string b, float long) {
+        list<string> this.pair = [a, b]
+        list<int> this.sent = [-1, -1]  // 마지막으로 시킨 크기
+        int this.now = 0
+        float this.long = long
+        float this.began = time.now()
+        float this.want = 0.0
+        float this.gain = 0.0
+    }
+}
+
 class Speaker {
     function init() {
+        dict<string:Loop> this.loops = {}
+        dict<string:int> this.share = {}               // 한 번 나는 소리마다 따로 정한 크기
+        float this.tended = 0.0
         dict<string:list<string>> this.voices = {}     // 파일마다 열어 둔 것. 겹쳐 나면 하나씩 는다
         dict<string:int> this.turn = {}
         int this.made = 0
@@ -59,7 +75,58 @@ class Speaker {
         this.turn[path] = 0
     }
     function level(string name, int loud) -> void { mci("setaudio ${name} volume to ${this.quiet ? 0 : loud * 10}") }
-    function play(string path) -> void {
+    function loop(string path, int loud) -> void {
+        if (!(path in this.loops)) {
+            if (loud == 0) { return }
+            string a = this.open(path)
+            string b = this.open(path)
+            if (a == "" || b == "") { return }
+            float long = float(int(mci("status ${a} length")) else 0) / 1000.0
+            this.loops[path] = Loop(a, b, long)
+            this.level(a, 0)
+            mci("play ${a} from 0")
+        }
+        this.loops[path].want = float(loud)
+    }
+    // 이어지는 소리의 크기를 서서히 바꾸고 다음 벌로 넘긴다
+    function tend() -> void {
+        if (time.now() - this.tended < 0.03) { return }
+        this.tended = time.now()
+        list<string> over = []
+        for path in this.loops {
+            Loop l = this.loops[path]
+            l.gain += (l.want - l.gain) * 0.08
+            if (l.want == 0.0 && l.gain < 0.5) {
+                over.push(path)
+                continue
+            }
+            float cross = minFloat(1.2, l.long * 0.25)
+            float at = time.now() - l.began
+            if (at >= l.long - cross - 0.1) {
+                l.now = 1 - l.now
+                l.began = time.now()
+                at = 0.0
+                l.sent[l.now] = -1
+                this.level(l.pair[l.now], 0)
+                mci("play ${l.pair[l.now]} from 0")
+            }
+            float k = minFloat(at / maxFloat(cross, 0.01), 1.0)
+            this.shade(l, l.now, l.gain * sqrt(k))
+            this.shade(l, 1 - l.now, l.gain * sqrt(1.0 - k))
+        }
+        for path in over { this.endLoop(path) }
+    }
+    function shade(Loop l, int i, float loud) -> void {
+        int n = this.quiet ? 0 : int(loud * float(this.loud) / 10.0)
+        if (n == l.sent[i]) { return }
+        l.sent[i] = n
+        mci("setaudio ${l.pair[i]} volume to ${n}")
+    }
+    function endLoop(string path) -> void {
+        for v in this.loops[path].pair { mci("close ${v}") }
+        this.loops.remove(path)
+    }
+    function play(string path, int share) -> void {
         this.load(path)
         list<string> all = this.voices[path]
         if (all.len() == 0) { return }
@@ -76,7 +143,8 @@ class Speaker {
             this.turn[path] = (this.turn[path] + 1) % all.len()
             free = all[this.turn[path]]
         }
-        this.level(free, this.loud)
+        this.share[free] = share
+        this.level(free, this.loud * share / 100)
         mci("play ${free} from 0")
     }
     function endMusic() -> void {
@@ -95,12 +163,15 @@ class Speaker {
     }
     function relevel() -> void {
         for path in this.voices {
-            for v in this.voices[path] { this.level(v, this.loud) }
+            for v in this.voices[path] { this.level(v, this.loud * (v in this.share ? this.share[v] : 100) / 100) }
         }
         if (this.music != "") { this.level(this.music, this.musicLoud) }
     }
     function hush() -> void {
         this.endMusic()
+        list<string> on = []
+        for path in this.loops { on.push(path) }
+        for path in on { this.endLoop(path) }
         for path in this.voices {
             for v in this.voices[path] { mci("stop ${v}") }
         }
@@ -124,7 +195,11 @@ class Speaker {
         string rest = w.len() > 1 ? w[1] : ""
         int n = minInt(maxInt(int(rest) else 0, 0), 100)
         if (what == "load") { this.load(rest) }
-        if (what == "play") { this.play(rest) }
+        if (what == "play") { this.play(rest, 100) }
+        if (what in ["playat", "loop"] && w.len() > 2) {
+            int loud = minInt(maxInt(int(w[2]) else 0, 0), 100)
+            if (what == "loop") { this.loop(rest, loud) } else { this.play(rest, loud) }
+        }
         if (what == "music") { this.startMusic(rest) }
         if (what == "endmusic") { this.endMusic() }
         if (what == "hush") { this.hush() }
@@ -169,6 +244,7 @@ while (!d.gone) {
     for line in now {
         if (line != "") { all.take(s, line) }
     }
+    all.tend()
     pump()
     time.sleep(0.002)
 }

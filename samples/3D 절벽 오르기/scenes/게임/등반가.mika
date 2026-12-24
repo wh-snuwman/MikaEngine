@@ -21,6 +21,7 @@ class Climber : MikaEngine.GameObject {
             this.autoLimbs("hand.L", "hand.R", "foot.L", "foot.R")
             this.useCapsule(50, 12)
             this.useClimbing(2.2, 9, "f")
+            this.useRopes(2, "f")
             this.cameraFollow("self")
             this.cameraDistance(420)
             this.cameraAngle(0, 15)

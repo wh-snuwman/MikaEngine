@@ -117,8 +117,9 @@ function finished(string done) -> string {
 function buildCommands(string folder, string exe, string log) -> string {
     string w = "%~dp0..\\"
     string f = inBatch(folder).replace("/", "\\")
+    // 엔진 폴더에 compiler가 있으면 그것으로 만든다
     // 게임 폴더에 든 mika.bat 같은 것이 진짜 컴파일러 대신 실행되지 않게 한다
-    return "set NoDefaultCurrentDirectoryInExePath=1\r\nset CCC_OVERRIDE_OPTIONS=\r\nset \"MIKA_PATH=${w}src\"\r\ncd /d \"${w}${f}\"\r\nmika build main.mika -o \"${w}${inBatch(exe).replace("/", "\\")}\" > \"${w}${log.replace("/", "\\")}\" 2>&1\r\nset R=%errorlevel%\r\nif exist main.o del main.o\r\ncmd /c exit %R%"
+    return "set NoDefaultCurrentDirectoryInExePath=1\r\nset CCC_OVERRIDE_OPTIONS=\r\nset \"MIKA_PATH=${w}src\"\r\nif exist \"${w}compiler\\bin\\mika.exe\" set \"PATH=${w}compiler\\bin;%PATH%\"\r\ncd /d \"${w}${f}\"\r\nmika build main.mika -o \"${w}${inBatch(exe).replace("/", "\\")}\" > \"${w}${log.replace("/", "\\")}\" 2>&1\r\nset R=%errorlevel%\r\nif exist main.o del main.o\r\ncmd /c exit %R%"
 }
 // 컴파일이 되는지만 본다. 문제가 없으면 ""
 function tryBuild(string folder, string name) -> string {

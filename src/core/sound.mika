@@ -62,6 +62,7 @@ class Sound {
         bool this.mute = false
         string this.heard = ""          // 마지막으로 시킨 일. 시험이 읽는다
         float this.last = 0.0
+        dict<string:int> this.looping = {}      // 이어지는 소리마다 마지막으로 시킨 크기
         if (enabled) {
             parallel player(this.ch)
         }
@@ -69,10 +70,11 @@ class Sound {
     // 소리 파일에 관한 일을 재생기에 시킨다. 재생기가 없으면 false
     function tell(string what, string value) -> bool {
         this.heard = what + " " + value
+        if (what == "hush") { this.looping = {} }
         if (!this.enabled) { return true }
         if (!this.open) {
             // 틀 것이 없으면 켜지 않는다
-            if (!(what in ["load", "play", "music"])) { return true }
+            if (!(what in ["load", "play", "playat", "loop", "music"])) { return true }
             string exe = helper()
             if (exe == "") { return false }
             this.open = true
@@ -81,6 +83,13 @@ class Sound {
         }
         this.files.send(what + "\t" + value)
         return true
+    }
+    // 끝없이 이어지는 소리의 크기. 매 틱 불러도 바뀔 때만 시킨다
+    function loop(string path, int loud) -> bool {
+        int was = path in this.looping ? this.looping[path] : 0
+        if (was == loud) { return true }
+        this.looping[path] = loud
+        return this.tell("loop", path + "\t${loud}")
     }
     function setMute(bool on) -> void {
         if (on == this.mute) { return }

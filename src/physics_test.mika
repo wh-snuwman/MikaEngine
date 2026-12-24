@@ -931,8 +931,24 @@ for bone in ["hips", "head", "hand.L", "hand.R", "foot.L", "foot.R", "knee.L", "
 }
 t.ok("힘 빠져 바닥에 눕는다 ${low} ${tall}", p.isLimp() && low > -0.5 && tall < 16.0)
 float arm = doll.far3(p.boneX("elbow.L") - p.boneX("arm.L"), p.boneY("elbow.L") - p.boneY("arm.L"), p.boneZ("elbow.L") - p.boneZ("arm.L"))
+// 무릎은 앞으로만 굽고, 머리와 골반은 몸의 두께만큼 떠 있다
+t.ok("몸에 두께가 있다 ${p.boneY("head")} ${p.boneY("hips")}", p.boneY("head") > 3.0 && p.boneY("hips") > 2.5)
+float knee = doll.far3(p.boneX("hips") - p.boneX("foot.L"), p.boneY("hips") - p.boneY("foot.L"), p.boneZ("hips") - p.boneZ("foot.L"))
+t.ok("다리가 납작하게 접히지 않는다 ${knee}", knee > 7.0)
 p.getUp()
-run(w, 60)
+float laid = p.boneY("head")
+float jolt = 0.0
+int half = 0
+for i in (1..100) {
+    float was = p.boneY("head")
+    float hips = p.boneY("hips")
+    w.tick()
+    jolt = maxFloat(jolt, fabs(p.boneY("head") - was))
+    // 골반이 머리보다 먼저 올라온다
+    if (i == 45 && p.isRising() && p.boneY("head") > laid && p.boneY("head") < 40.0) { half = 1 }
+}
+t.ok("뚝 끊기지 않고 천천히 일어난다 ${jolt} ${half}", jolt < 2.5 && half == 1 && !p.isRising())
+run(w, 10)
 t.ok("일어난다 ${p.y} ${p.clipName()}", !p.isLimp() && fabs(p.y - 24.0) < 0.3 && p.onGround && p.boneY("head") > 36.0)
 t.ok("뼈가 늘어나지 않는다", fabs(arm - doll.far3(p.boneX("elbow.L") - p.boneX("arm.L"), p.boneY("elbow.L") - p.boneY("arm.L"), p.boneZ("elbow.L") - p.boneZ("arm.L"))) < 0.01)
 // 비탈에서 두 발의 높이가 다르다
@@ -964,6 +980,116 @@ for round in (1..12) {
 t.ok("바위에 떨어져도 멀쩡하다 가장 낮은 곳 ${low} 가장 먼 뼈 ${wide}", low > -1.0 && wide < 48.0)
 w.start("")
 
+// 밧줄
+string hook = `{"name":"고리","shape":"box","y":300,"w":10,"h":10,"d":10}`
+string ropes = `,"scripts":[{"op":"on_start","body":[{"op":"platformer","args":[5,15]},{"op":"use_ropes","args":[3,"f"]}]}]`
+w = deep(`[${ground},${hook},${walker(ropes)}]`)
+Actor peg = named(w, "고리")
+p = named(w, "p")
+peg.hangRope(240.0, 3.0, "#c9a26a")
+run(w, 200)
+MikaMath.Vec3 end = peg.cord.at(1.0)
+t.ok("밧줄이 길이만큼 늘어진다 ${end.y}", fabs(end.y - 55.0) < 4.0 && world.hypot(end.x, end.z) < 1.0)
+w.input.held["f"] = true
+run(w, 5)
+t.ok("밧줄을 잡는다", p.isOnRope() && p.climbing())
+float began = p.y
+w.input.held["up"] = true
+run(w, 40)
+t.ok("밧줄을 오른다 ${began} ${p.y}", p.y > began + 80.0)
+w.input.held["up"] = false
+float sway = 0.0
+for i in (1..240) {
+    // 흔들리는 쪽으로 밀어 준다
+    bool right = (i / 48) % 2 == 0
+    w.input.held["right"] = right
+    w.input.held["left"] = !right
+    w.tick()
+    sway = maxFloat(sway, fabs(p.x))
+}
+w.input.held["right"] = false
+w.input.held["left"] = false
+t.ok("밧줄을 흔든다 ${sway}", sway > 40.0 && sway < 240.0 && p.isOnRope())
+w.input.pressed.push("space")
+run(w, 3)
+t.ok("밧줄에서 뛴다", !p.isOnRope() && p.vy > 5.0)
+w.input.held["f"] = false
+run(w, 120)
+t.ok("다시 바닥에 선다", p.onGround)
+peg.cutRope()
+run(w, 2)
+t.ok("밧줄 끊기", peg.cord == null)
+// 묶이면 멀리 가지 못한다
+peg.y = 40.0
+peg.hangRope(150.0, 3.0, "#c9a26a")
+peg.tieRope("p")
+w.input.held["right"] = true
+run(w, 200)
+t.ok("밧줄 길이에서 멈춘다 ${p.x}", p.x > 120.0 && doll.far3(p.x - peg.x, p.y - 35.0, p.z) < 156.0)
+w.input.held["right"] = false
+// 절벽 위에서 늘어뜨린 밧줄로 꼭대기에 올라선다. 밧줄은 벽 속으로 들어가지 않는다
+w = deep(`[${ground},{"name":"절벽","shape":"box","x":200,"y":150,"w":200,"h":300,"d":400,"physics":"solid"},{"name":"고리","shape":"box","x":96,"y":304,"w":6,"h":8,"d":6},${walker(ropes)}]`)
+peg = named(w, "고리")
+p = named(w, "p")
+p.x = 78.0
+p.dir = 0.0
+peg.hangRope(280.0, 3.0, "#c9a26a")
+run(w, 120)
+w.input.held["f"] = true
+w.input.held["up"] = true
+float inside_ = -99.0
+for i in (1..200) {
+    w.tick()
+    if (p.onGround && p.y > 325.0) { w.input.held["up"] = false }
+    for k in (1..peg.cord.count - 1) {
+        if (peg.cord.y[k] < 298.0) { inside_ = maxFloat(inside_, peg.cord.x[k] - 100.0) }
+    }
+}
+t.ok("밧줄로 절벽 위에 올라선다 ${p.x} ${p.y}", p.onGround && p.y > 325.0 && p.x > 100.0)
+t.ok("밧줄이 벽을 뚫지 않는다 ${inside_}", inside_ < 0.5)
+w.input.held["f"] = false
+w.input.held["up"] = false
+run(w, 600)
+t.ok("가만히 있으면 쉰다 ${peg.cord.still}", peg.cord.still > 60)
+
+// 던지기
+w = deep(`[${ground},{"name":"벽","shape":"box","x":300,"y":100,"w":40,"h":200,"d":600,"physics":"solid"},{"name":"공","shape":"sphere","y":60,"w":16,"h":16,"d":16},{"name":"막대","shape":"box","y":60,"z":100,"w":6,"h":40,"d":10}]`)
+Actor ball = named(w, "공")
+Actor stick = named(w, "막대")
+ball.throwItem(0.0, 30.0, 14.0, 60.0)
+stick.throwItem(90.0, 45.0, 10.0, 20.0)
+float far_ = 0.0
+int bounced = 0
+for i in (1..900) {
+    float was = ball.vy
+    w.tick()
+    far_ = maxFloat(far_, ball.x)
+    if (was < -2.0 && ball.vy > 0.5) { bounced += 1 }
+    if (i == 5) { t.ok("날아간다", ball.isThrown() && ball.x > 40.0 && ball.y > 80.0) }
+}
+t.ok("벽에 튕겨 돌아온다 ${far_} ${ball.x}", far_ < 272.5 && far_ > 265.0 && ball.x < far_ - 10.0)
+t.ok("여러 번 튄다 ${bounced}", bounced >= 2)
+t.ok("공이 바닥에 멈춘다 ${ball.y} ${ball.vx}", fabs(ball.y - 8.0) < 0.2 && fabs(ball.vx) < 0.01 && !ball.isThrown())
+list<float> way = solid.axesOf(stick.rx, stick.ry, stick.angle)
+t.ok("막대는 넓은 면으로 눕는다 ${stick.y} ${way[1]}", fabs(stick.y - 3.0) < 0.2 && fabs(way[1]) > 0.999 && stick.z < 60.0)
+stick.attachTo("공", 0.0, 20.0)
+run(w, 2)
+t.ok("다시 집어 든다 ${stick.y}", !stick.tossed && fabs(stick.y - ball.y - 20.0) < 0.1)
+// 빠르게 아무 데로나 던져도 벽과 바위를 뚫지 않는다
+w = deep(`[${ground.replace("2000", "6000")},${rock},{"name":"공","shape":"sphere","w":16,"h":16,"d":16}]`)
+w.folder = "samples/3D 절벽 오르기"
+ball = named(w, "공")
+float deepest = 999.0
+for i in (1..40) {
+    ball.goToXYZ(world.cosDeg(float(i) * 9.0) * 900.0, 200.0 + float(i) * 12.0, world.sinDeg(float(i) * 9.0) * 900.0)
+    ball.throwItem(180.0 - float(i) * 9.0, 5.0, 38.0, 80.0)
+    for k in (1..200) {
+        w.tick()
+        if (world.hypot(ball.x, ball.z) < 2900.0) { deepest = minFloat(deepest, ball.y) }
+    }
+}
+t.ok("빠르게 던져도 뚫지 않는다 ${deepest}", deepest > 7.5)
+
 // 벽에 가리면 카메라를 당긴다
 w = deep(`[${ground},{"name":"벽","shape":"box","y":200,"z":200,"w":600,"h":400,"d":20,"physics":"solid"},${walker(`,"scripts":[{"op":"on_start","body":[{"op":"camera_follow","args":["self"]},{"op":"camera_distance","args":[400]},{"op":"camera_angle","args":[0,10]},{"op":"camera_walls","args":["true"]}]}]`)}]`)
 run(w, 30)
@@ -994,6 +1120,159 @@ named(w, "해").setSky("", "")
 t.ok("하늘 없애기", sky.skyTop.len() == 0)
 w.start("")
 t.ok("다시 시작하면 처음으로", sky.shadowFar == 0.0 && sky.fogFar == 0.0)
+
+// 달리기와 도약
+string dashes = `,"scripts":[{"op":"on_start","body":[{"op":"platformer","args":[2,5]},{"op":"use_climbing","args":[1,10,"click"]},{"op":"use_sprint","args":["200","2","shift"]}]}]`
+w = deep(`[${ground},${walker(dashes)}]`)
+run(w, 5)
+p = named(w, "p")
+float begin_ = p.z
+w.input.held["up"] = true
+run(w, 20)
+float pace_ = fabs(p.z - begin_)
+begin_ = p.z
+w.input.held["shift"] = true
+run(w, 20)
+t.ok("달리면 두 배로 간다 ${pace_} ${fabs(p.z - begin_)}", p.isSprinting() && fabs(fabs(p.z - begin_) / pace_ - 2.0) < 0.15)
+t.ok("달리면 힘이 준다 ${p.climbStamina()}", p.climbStamina() < 90.0)
+run(w, 120)
+t.ok("지치면 걷는다", !p.isSprinting())
+run(w, 30)
+t.ok("키를 떼기 전에는 다시 달리지 않는다", !p.isSprinting())
+release(w)
+w.input.held["shift"] = false
+run(w, 260)
+t.ok("쉬면 다시 찬다", p.climbStamina() == 100.0 && !p.isSprinting())
+p.setAilment("injury", 30)
+p.addAilment("hunger", 10)
+t.ok("상태만큼 한계가 준다 ${p.staminaLimit()}", p.staminaLimit() == 60.0 && p.climbStamina() == 60.0 && p.ailment("hunger") == 10.0)
+p.setClimbStamina(100)
+t.ok("한계 위로 채울 수 없다", p.climbStamina() == 60.0)
+p.setExtraStamina(20)
+p.tire(70.0)
+t.ok("여분의 힘은 나중에 준다 ${p.extraStamina()}", p.climbStamina() == 0.0 && fabs(p.extraStamina() - 10.0) < 0.001)
+p.setAilment("injury", 0)
+p.setAilment("hunger", 0)
+p.setExtraStamina(0)
+p.setClimbStamina(100)
+t.ok("나으면 한계가 돌아온다", p.staminaLimit() == 100.0 && p.climbStamina() == 100.0)
+w = deep(`[${ground},${cliff},${walker(dashes)}]`)
+p = named(w, "p")
+p.x = 60.0
+p.cameraFirstPerson("self", 14.0)
+p.cameraAngle(-90.0, 0.0)
+run(w, 5)
+w.input.held["click"] = true
+run(w, 3)
+t.ok("1인칭은 보는 쪽으로 팔을 뻗어 잡는다 ${p.x}", p.climbing() && fabs(p.x - 79.5) < 1.0)
+w.input.held["up"] = true
+run(w, 14)
+begin_ = p.y
+run(w, 14)
+pace_ = p.y - begin_
+begin_ = p.y
+w.input.pressed.push("shift")
+run(w, 14)
+t.ok("벽에서 도약한다 ${pace_} ${p.y - begin_}", p.climbing() && p.y - begin_ > pace_ * 2.0 && p.climbStamina() < 90.0)
+// 힘이 조금 남았을 때는 남은 힘을 모두 써서 더 높이 뛰고, 턱에 닿지 못하면 떨어진다
+p.setExtraStamina(0)
+p.setClimbStamina(6)
+begin_ = p.y
+w.input.pressed.push("space")
+run(w, 2)
+t.ok("마지막 도약은 남은 힘을 모두 쓴다 ${p.climbStamina()}", p.isLastLeap() && p.climbing() && p.climbStamina() == 0.0)
+float top_ = p.y
+for i in (1..40) {
+    run(w, 1)
+    top_ = maxFloat(top_, p.y)
+}
+t.ok("도약이 끝나면 손을 놓는다 ${top_ - begin_}", top_ - begin_ > pace_ * 3.0 && !p.climbing() && !p.isLastLeap())
+release(w)
+p.cameraMouseLock(100.0)
+p.setSoftParticles(true)
+w.start("")
+t.ok("다시 시작하면 마우스를 놓는다", w.input.lockFor == 0.0 && !(w.space as space.Space3D).softSparks)
+
+// 최적화: 해상도 고르기와 보이는 거리
+t.ok("빠르면 그대로 둔다", space.fitQuality(1.0, 9.0, 16.6, 0.5) == 1.0)
+t.ok("느리면 낮춘다 ${space.fitQuality(1.0, 26.0, 16.6, 0.5)}", space.fitQuality(1.0, 26.0, 16.6, 0.5) == 0.7)
+t.ok("정한 데까지만 낮춘다", space.fitQuality(0.7, 90.0, 16.6, 0.6) == 0.6)
+t.ok("여유가 생기면 조금씩 올린다 ${space.fitQuality(0.7, 6.0, 16.6, 0.5)}", fabs(space.fitQuality(0.7, 6.0, 16.6, 0.5) - 0.8) < 0.051)
+t.ok("알맞으면 흔들리지 않는다", space.fitQuality(0.7, 12.0, 16.6, 0.5) == 0.7)
+space.Space3D tuned_ = w.space as space.Space3D
+p.setAutoQuality(60, 60)
+for i in (1..60) { tuned_.pace(40.0) }
+t.ok("1초마다 한 번 고친다 ${p.renderQuality()}", p.renderQuality() < 90.0 && p.renderQuality() >= 60.0 && tuned_.detail > 0.0)
+p.setAutoQuality(0, 60)
+t.ok("끄면 되돌아온다", p.renderQuality() == 100.0 && tuned_.detail == 0.0)
+p.setViewDistance(100)
+t.ok("오브젝트 자리까지의 거리 ${space.awayFrom(p, p.x + p.w / 2.0 + 30.0, p.y, p.z)}", p.viewFar == 100.0 && fabs(space.awayFrom(p, p.x + p.w / 2.0 + 30.0, p.y, p.z) - 30.0) < 0.001 && space.awayFrom(p, p.x, p.y, p.z) == 0.0)
+
+// 부드러운 이동
+w = deep(`[${ground},${walker(dashes)}]`)
+p = named(w, "p")
+p.setMoveSmooth(15.0, 4.0)
+run(w, 5)
+begin_ = p.z
+w.input.held["up"] = true
+run(w, 1)
+float first_ = fabs(p.z - begin_)
+run(w, 60)
+begin_ = p.z
+run(w, 1)
+t.ok("천천히 빨라진다 ${first_} ${fabs(p.z - begin_)}", first_ > 0.0 && first_ < 0.6 && fabs(fabs(p.z - begin_) - 2.0) < 0.05)
+release(w)
+begin_ = p.z
+run(w, 40)
+float slid = fabs(p.z - begin_)
+begin_ = p.z
+run(w, 10)
+t.ok("미끄러지듯 선다 ${slid}", slid > 2.0 && slid < 14.0 && p.z == begin_)
+// 처마 밑에서도 돌아서 올라간다
+string eave = `{"name":"처마","shape":"box","x":180,"y":330,"w":240,"h":60,"d":300,"physics":"solid"}`
+w = deep(`[${ground},${cliff},${eave},${walker(climbs)}]`)
+p = named(w, "p")
+p.x = 75.0
+p.dir = 0.0
+p.useClimbing(3.0, 0.0, "f")
+run(w, 5)
+w.input.held["f"] = true
+w.input.held["up"] = true
+float peak_ = 0.0
+for i in (1..500) {
+    run(w, 1)
+    peak_ = maxFloat(peak_, p.y)
+}
+w.input.held["f"] = false
+release(w)
+t.ok("처마를 돌아 넘는다 ${peak_}", peak_ > 385.0)
+
+// 발 딛기와 손 짚기
+w = deep(`[${ground},${cliff},${walker(climbs)}]`)
+p = named(w, "p")
+run(w, 5)
+w.input.held["right"] = true
+int trod = 0
+for i in (1..30) {
+    run(w, 1)
+    if (p.footstep()) { trod += 1 }
+}
+release(w)
+run(w, 5)
+t.ok("걸음마다 한 번 ${trod}", trod >= 1 && trod <= 4 && !p.footstep())
+p.x = 75.0
+p.dir = 0.0
+p.useClimbing(3.0, 0.0, "f")
+w.input.held["f"] = true
+w.input.held["up"] = true
+int gripped_ = 0
+for i in (1..60) {
+    run(w, 1)
+    if (p.handhold()) { gripped_ += 1 }
+}
+w.input.held["f"] = false
+release(w)
+t.ok("오르며 손을 짚는다 ${gripped_}", gripped_ >= 2 && gripped_ <= 10)
 
 print("물리 통과 ${t.pass}, 실패 ${t.fail}")
 os.exit(t.fail == 0 ? 0 : 1)

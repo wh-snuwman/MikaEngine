@@ -180,7 +180,7 @@ sealed class Engine
     }
 
     // ---- 사람이 쓰는 명령 ----
-    string Mika => OnPath("mika.exe") ?? Path.Combine(Root, @"..\mika\build\mika.exe");
+    string Mika => new[] { Path.Combine(Root, @"compiler\bin\mika.exe") }.FirstOrDefault(File.Exists) ?? OnPath("mika.exe") ?? Path.Combine(Root, @"..\mika\build\mika.exe");
     public static string? OnPath(string name) => (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';').Where(d => d.Trim() != "").Select(d => Path.Combine(d.Trim(), name)).FirstOrDefault(File.Exists);
 
     async Task Compile(Workspace w, string to, CancellationToken stop)

@@ -133,6 +133,8 @@ class Star : MikaEngine.GameObject {
 - this.particles(string, float): 조각이 터진다
 - this.emitParticles(string, float, float, float, float, float, float, float): 방향과 수명을 정한다. 불꽃, 연기, 먼지
 - this.playSound(string): jump coin hit win lose click laser powerup 또는 로드한 소리 소스(wav, mp3). 여러 번 부르면 겹쳐 난다
+- this.playSoundAt(string, float): 로드한 소리 소스를 이 크기로 튼다. 0~100
+- this.loopSound(string, float): 바람이나 파도처럼 끊김 없이 이어진다. 여러 개를 함께 낼 수 있고 다시 부르면 크기가 서서히 바뀐다. 0이면 끝난다
 - this.playMusic(string): 로드한 소리 소스를 끝없이 되풀이한다. 한 번에 하나, 장면이 바뀌거나 같은 곡을 다시 틀어도 이어진다
 - this.stopMusic(): 배경음악만 끈다
 - this.stopSounds(): 소리 파일의 효과음과 배경음악을 끄고 크기를 100%로 되돌린다
@@ -160,16 +162,26 @@ class Star : MikaEngine.GameObject {
 - this.moveZ(float): 3D. 보는 사람 쪽(뒤)이 +, 앞은 -
 - this.attachXYZ(이름, float, float, float): 3D. 그 오브젝트가 도는 대로 함께 돈다. 무기, 모자
 - this.attachToBone(이름, string, float, float, float): 3D. 뼈대가 있는 모델의 손에 물건을 들린다. 뼈가 움직이고 도는 대로 따라간다
+- this.hangRope(float, float, string): 3D. 이 오브젝트의 발밑에서 늘어진다. 벽에 걸리고 출렁인다. 길이 0이면 없앤다
+- this.tieRope(이름): 3D. 묶인 몸은 밧줄 길이보다 멀리 가지 못한다. 두 기둥 사이에 걸거나 사람을 묶는다
+- this.cutRope(): 3D.
+- this.throwItem(float, float, float, float): 3D. 손에서 떨어져 날아가고, 튀고 구르다 눕는다. 다시 붙이면 손에 들린다
 - this.spawnXYZ(이름, float, float, float): 3D. 처음 상태의 오브젝트를 그 자리에 새로 만든다
 - this.launchUp(이름, float, float, float): 3D. 각도는 바닥에서 본 방향(dir), 위아래는 +면 위쪽
 - this.useCapsule(float, float): 3D. 상자 대신 둥근 몸으로 부딪혀 울퉁불퉁한 땅을 매끄럽게 걷는다. 비탈보다 가파르면 미끄러지고, 턱보다 낮은 것은 그냥 오른다
 - this.collideAs(string): 3D. mesh는 벽인 3D 모델의 보이는 모양 그대로(튀어나온 절벽, 동굴), box는 상자로 부딪힌다. 움직이는 몸에는 box만 쓰인다
 - this.useClimbing(float, float, string): 3D. 플랫포머 조작과 함께 쓴다. 키를 누르고 있으면 앞의 벽을 잡고 방향키로 움직이며, 위에 설 자리가 있으면 올라선다. 스페이스는 벽을 차고 뛴다. 힘은 땅에서 돌아오고 0초면 지치지 않는다
+- this.useRopes(float, string): 3D. 가까운 밧줄을 잡는다. 위아래로 오르내리고, 옆으로 흔들고, 스페이스로 뛴다. 속도 0이면 그만둔다
+- this.useSprint(float, float, string): 3D. 벽 타기와 같은 힘을 쓴다. 벽에서 누르면 누르는 쪽으로 훌쩍 도약한다
 - this.setGrip(float): 3D. 벽에 쓴다. 100 보통, 낮으면 미끄러지고 빨리 지친다(얼음). 0이면 잡을 수 없다
 - this.setClimbStamina(float): 3D. 음식, 쉼터. 지금 값은 climbStamina
+- this.setAilment(string, float): 3D. 부상이나 배고픔만큼 힘의 한계가 준다. 0이면 낫는다. 지금 값은 ailment
+- this.addAilment(string, float): 3D. 음수면 낫는다
+- this.setExtraStamina(float): 3D. 힘이 바닥나면 쓴다. 저절로 차지 않는다. 지금 값은 extraStamina
 - this.setVelocityXYZ(float, float, float): 3D. 프레임마다 움직이는 양
 - this.addVelocityXYZ(float, float, float): 3D. 밀기, 넉백
 - this.setSizeXYZ(float, float, float): 3D. 너비, 높이, 깊이
+- this.showStaminaBar(string): 3D. 화면 왼쪽 아래에 이 오브젝트의 힘, 상태, 여분의 힘을 보인다. 그림은 무늬와 아이콘을 모은 소스(docs/3D_FIRST_PERSON.md), 비면 단색
 - this.setModel(string): 3D. 소스에 넣은 glb, gltf, obj 파일로 보인다. 먼저 로드해야 보인다
 - this.playClip(string, float): 3D. 뼈대가 있는 glb, gltf 모델의 동작. 이미 하고 있으면 그대로 둔다
 - this.playClipOnce(string, float): 3D. 끝나면 마지막 자세로 멈추고 onClipEnd를 부른다
@@ -193,6 +205,8 @@ class Star : MikaEngine.GameObject {
 - this.cameraDistance(float): 3D. 보는 곳에서 물러난 거리
 - this.cameraFirstPerson(이름, float): 3D. 1인칭. 카메라가 보는 쪽으로 그 오브젝트가 돈다
 - this.cameraMouse(float): 3D. 한 번 실행하면 계속 적용된다. 0이면 해제
+- this.cameraMouseLock(float): 3D. 포인터를 숨기고 마우스만 움직여 카메라를 돌린다. Esc로 풀고 화면을 클릭하면 다시 잡는다. 0이면 해제
+- this.cameraBody(string): 3D. 1인칭에서 뼈대가 있는 자기 모델의 머리만 숨기고 팔다리를 보여 준다. 손은 앞에 조금 들고 있다
 - this.cameraAvoidWalls(bool): 3D. 카메라와 보는 곳 사이에 벽이나 언덕이 있으면 앞으로 당기고, 트이면 천천히 물러난다
 - this.cameraLens(float): 3D. 클수록 넓게 보인다. 보통 50
 - this.setSun(float, float, float): 3D. 방향은 해가 있는 쪽. 높이 90이면 바로 위
@@ -224,7 +238,7 @@ project.mika의 settings()가 MikaEngine.Settings3D("이름", 너비, 높이)를
 - 모양: box, sphere, cylinder(서 있는 원기둥), text(공간에 떠서 카메라를 보는 글), image(세워 둔 그림 판), model(this.image = "소스 이름". glb gltf obj. 먼저 loadSource로 로드합니다). 모델은 w h d에 꼭 맞게 늘어나고 앞면이 +z입니다.
 - init에서: this.place(x, y, 너비, 높이) 다음에 this.z, this.d(깊이, 처음 60), this.rx, this.ry(몸의 방향), this.angle(z축 회전)을 씁니다. 바닥은 d도 크게 합니다. 예) this.place(0, -20, 800, 40)과 this.d = 800이면 윗면이 y 0입니다.
 - this.fixed = true인 오브젝트는 2D처럼 화면에 그립니다. 점수판과 안내 글은 모두 이렇게 만들고, 이때만 rect나 star 같은 2D 모양을 씁니다.
-- 속성(읽고 쓰기): 2D의 것과 this.z d rx ry vz. 읽기만: this.mouseZ(), this.cameraYaw(), this.cameraPitch(), this.climbing(), this.climbStamina(), this.fallHeight(), this.clipName(), this.isLimp(), this.boneX("뼈"), this.boneY("뼈"), this.boneZ("뼈"). mouseX와 mouseZ는 마우스가 가리키는, 이 오브젝트 높이의 바닥 자리입니다.
+- 속성(읽고 쓰기): 2D의 것과 this.z d rx ry vz. 읽기만: this.mouseZ(), this.cameraYaw(), this.cameraPitch(), this.climbing(), this.climbStamina(), this.fallHeight(), this.clipName(), this.isLimp(), this.isOnRope(), this.isThrown(), this.boneX("뼈"), this.boneY("뼈"), this.boneZ("뼈"). mouseX와 mouseZ는 마우스가 가리키는, 이 오브젝트 높이의 바닥 자리입니다.
 - dir은 바닥에서 본 방향입니다. 0은 +x, 90은 앞(-z)이고 언제나 ry = dir + 90입니다. move, launchUp, follow, turnToward가 이 방향을 씁니다.
 - 조작: usePlatformer(속도, 점프)와 useArrowKeys(속도)는 카메라가 보는 쪽을 앞으로 삼아 바닥을 걷고 몸도 그쪽으로 돕니다. 점프는 스페이스입니다.
 - 카메라: 처음에는 (0, 0, 0)을 앞쪽 위 20도에서 봅니다. 주인공의 onStart에서 this.cameraFollow("self"), this.cameraAngle(0, 25), this.cameraMouse(100)을 부르는 것이 보통입니다. 1인칭은 this.cameraFirstPerson("self", 25)입니다.

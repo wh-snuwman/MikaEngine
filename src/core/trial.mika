@@ -73,6 +73,10 @@ class Input {
                 if (key == "click") {
                     if (i == k.from_) { w.input.clicked = true }
                     w.input.down = i < k.to
+                    // 누르고 있는 단추로도 읽힌다
+                    if (i == k.from_) { w.input.pressed.push(key) }
+                    if (i == k.to) { w.input.released.push(key) }
+                    w.input.held[key] = w.input.down
                 }
                 if (key == "rightclick") {
                     if (i == k.from_) { w.input.rightClicked = true }

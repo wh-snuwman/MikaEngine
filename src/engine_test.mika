@@ -639,5 +639,16 @@ string junk = "a" + "b"
 snprintf(ime.buffer(), 100, "%s%s%s%s%s%s%s", junk, junk, junk, junk, junk, junk, junk)
 t.ok("조합 글자를 옮긴다", ime.utf8("가나다", 2, ime.buffer()).len() == 2)
 
+// 이어지는 소리와 크기를 정한 소리
+sound.Sound hum = sound.Sound(false)
+hum.loop("a.wav", 40)
+t.ok("이어지는 소리", hum.heard == "loop a.wav\t40")
+hum.heard = ""
+hum.loop("a.wav", 40)
+t.ok("그대로면 다시 시키지 않는다", hum.heard == "")
+hum.tell("hush", "")
+hum.loop("a.wav", 40)
+t.ok("모두 끄면 다시 튼다", hum.heard == "loop a.wav\t40")
+
 print("통과 ${t.pass}, 실패 ${t.fail}")
 os.exit(t.fail == 0 ? 0 : 1)

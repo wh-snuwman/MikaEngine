@@ -1,0 +1,207 @@
+// 밧줄. 점을 이어 놓고 조금씩 움직인다. 벽에 걸리고, 매달려 오르내리고, 두 오브젝트를 묶는다.
+
+import core.solid
+import MikaMath
+
+class Rope {
+    // (x, y, z)에서 아래로 length만큼 늘어뜨린다
+    function init(float x, float y, float z, float length, float thick, string hex) {
+        float this.length = maxFloat(length, 4.0)
+        float this.thick = maxFloat(thick, 0.2)
+        string this.color = hex
+        int this.count = maxInt(minInt(int(this.length / 12.0) + 1, 80), 2)
+        float this.part = this.length / float(this.count - 1)
+        list<float> this.x = []
+        list<float> this.y = []
+        list<float> this.z = []
+        list<float> this.px = []        // 지난 틱의 자리
+        list<float> this.py = []
+        list<float> this.pz = []
+        for i in (0..this.count - 1) {
+            // 똑바로 쌓이면 벽에 걸린 채 멈추므로 아주 조금 비껴 놓는다
+            this.x.push(x + float(i % 2) * 0.01)
+            this.y.push(y - float(i) * this.part)
+            this.z.push(z)
+            this.px.push(this.x[i])
+            this.py.push(this.y[i])
+            this.pz.push(z)
+        }
+        bool this.tied = false          // 끝도 묶였다
+        float this.ex = 0.0
+        float this.ey = 0.0
+        float this.ez = 0.0
+        float this.load = -1.0          // 사람이 매달린 곳 (0 처음, 1 끝). 없으면 -1
+        float this.sx = 0.0             // 매달린 사람이 흔드는 힘
+        float this.sz = 0.0
+        int this.still = 0              // 지켜본 틱. 60을 넘으면 쉰다
+        list<float> this.oldX = []      // 지켜보기 시작한 때의 자리
+        list<float> this.oldY = []
+        list<float> this.oldZ = []
+    }
+    // 쉬어도 되는가. 1초 동안 거의 그대로면 묶인 곳이 움직이거나 누가 잡을 때까지 셈을 쉰다
+    function rest(float ax, float ay, float az) -> bool {
+        int last = this.count - 1
+        float pull = fabs(ax - this.x[0]) + fabs(ay - this.y[0]) + fabs(az - this.z[0])
+        if (this.tied) { pull += fabs(this.ex - this.x[last]) + fabs(this.ey - this.y[last]) + fabs(this.ez - this.z[last]) }
+        if (pull > 0.01 || this.load >= 0.0) { this.still = 0 }
+        if (this.still > 60) { return true }
+        if (this.still == 0) {
+            this.oldX = this.x[0:this.count]
+            this.oldY = this.y[0:this.count]
+            this.oldZ = this.z[0:this.count]
+        }
+        this.still += 1
+        if (this.still <= 60) { return false }
+        for i in (0..last) {
+            if (fabs(this.x[i] - this.oldX[i]) + fabs(this.y[i] - this.oldY[i]) + fabs(this.z[i] - this.oldZ[i]) > 0.6) { this.still = 0 }
+        }
+        if (this.still == 0) { return false }
+        this.px = this.x[0:this.count]
+        this.py = this.y[0:this.count]
+        this.pz = this.z[0:this.count]
+        return true
+    }
+    function tie(float x, float y, float z) -> void {
+        this.tied = true
+        this.ex = x
+        this.ey = y
+        this.ez = z
+    }
+    // 처음에 두 끝 사이로 늘어놓는다
+    function spread() -> void {
+        int last = this.count - 1
+        for i in (0..last) {
+            float k = float(i) / float(last)
+            this.x[i] = this.x[0] + (this.ex - this.x[0]) * k
+            this.y[i] = this.y[0] + (this.ey - this.y[0]) * k
+            this.z[i] = this.z[0] + (this.ez - this.z[0]) * k
+            this.px[i] = this.x[i]
+            this.py[i] = this.y[i]
+            this.pz[i] = this.z[i]
+        }
+    }
+    // 한 틱. (ax, ay, az)는 묶인 처음이 있는 곳
+    function tick(solid.Sweeper s, list<solid.Solid> walls, list<bool> tops, float ax, float ay, float az) -> void {
+        int last = this.count - 1
+        float hung = this.load * float(last)
+        for i in (1..last) {
+            float vx = (this.x[i] - this.px[i]) * 0.985
+            float vy = (this.y[i] - this.py[i]) * 0.985 - 0.5
+            float vz = (this.z[i] - this.pz[i]) * 0.985
+            if (this.load >= 0.0) {
+                float near = maxFloat(1.0 - fabs(float(i) - hung), 0.0)
+                // 사람은 밧줄보다 무거우니 위쪽도 함께 끌고 간다
+                float along = minFloat(float(i) / maxFloat(hung, 1.0), 1.0)
+                vx += this.sx * along
+                vz += this.sz * along
+                vy -= near * 0.6
+            }
+            float n = sqrt(vx * vx + vy * vy + vz * vz)
+            float cap = n > 20.0 ? 20.0 / n : 1.0
+            this.px[i] = this.x[i]
+            this.py[i] = this.y[i]
+            this.pz[i] = this.z[i]
+            this.x[i] += vx * cap
+            this.y[i] += vy * cap
+            this.z[i] += vz * cap
+        }
+        this.x[0] = ax
+        this.y[0] = ay
+        this.z[0] = az
+        if (this.tied) {
+            this.x[last] = this.ex
+            this.y[last] = this.ey
+            this.z[last] = this.ez
+        }
+        // 위에서 아래로, 아래에서 위로 번갈아 맞추면 긴 밧줄도 덜 늘어난다
+        for turn in (1..14) {
+            for k in (0..last - 1) {
+                int i = turn % 2 == 1 ? k : last - 1 - k
+                float dx = this.x[i + 1] - this.x[i]
+                float dy = this.y[i + 1] - this.y[i]
+                float dz = this.z[i + 1] - this.z[i]
+                float n = sqrt(dx * dx + dy * dy + dz * dz)
+                // 밧줄은 당기기만 하고 밀지 않는다
+                if (n <= this.part || n < 0.0001) { continue }
+                float a = i == 0 ? 0.0 : 1.0
+                float b = i + 1 == last && this.tied ? 0.0 : 1.0
+                if (a + b == 0.0) { continue }
+                float g = (n - this.part) / n / (a + b)
+                this.x[i] += dx * g * a
+                this.y[i] += dy * g * a
+                this.z[i] += dz * g * a
+                this.x[i + 1] -= dx * g * b
+                this.y[i + 1] -= dy * g * b
+                this.z[i + 1] -= dz * g * b
+            }
+        }
+        if (!this.tied) {
+            // 긴 밧줄은 되풀이만으로 덜 줄어든다. 위에서부터 한 번 더 당기되 빠르기는 바꾸지 않는다
+            for i in (0..last - 1) {
+                float dx = this.x[i + 1] - this.x[i]
+                float dy = this.y[i + 1] - this.y[i]
+                float dz = this.z[i + 1] - this.z[i]
+                float n = sqrt(dx * dx + dy * dy + dz * dz)
+                if (n <= this.part * 1.01) { continue }
+                float g = (n - this.part * 1.01) / n
+                this.x[i + 1] -= dx * g
+                this.y[i + 1] -= dy * g
+                this.z[i + 1] -= dz * g
+                this.px[i + 1] -= dx * g
+                this.py[i + 1] -= dy * g
+                this.pz[i + 1] -= dz * g
+            }
+        }
+        if (walls.len() == 0) { return }
+        float r = this.thick / 2.0 + 0.2
+        for i in (1..last) {
+            if (i == last && this.tied) { continue }
+            float dx = this.x[i] - this.px[i]
+            float dy = this.y[i] - this.py[i]
+            float dz = this.z[i] - this.pz[i]
+            float n = sqrt(dx * dx + dy * dy + dz * dz)
+            if (n > 0.0001 && s.go(walls, tops, this.px[i], this.py[i], this.pz[i], this.px[i], this.py[i], this.pz[i], r, dx / n, dy / n, dz / n, n)) {
+                // 닿으면 면을 따라 가되 문질린다
+                float went = maxFloat(s.t - 0.02, 0.0) / n
+                float left = (1.0 - went) * 0.7
+                float into = (dx * s.nx + dy * s.ny + dz * s.nz) * left
+                this.x[i] = this.px[i] + dx * went + dx * left - s.nx * into
+                this.y[i] = this.py[i] + dy * went + dy * left - s.ny * into
+                this.z[i] = this.pz[i] + dz * went + dz * left - s.nz * into
+            }
+            if (s.press(walls, this.x[i], this.y[i], this.z[i], this.x[i], this.y[i], this.z[i], r)) {
+                this.x[i] += s.nx * s.deep
+                this.y[i] += s.ny * s.deep
+                this.z[i] += s.nz * s.deep
+            }
+        }
+    }
+    // 밧줄의 k(0~1) 자리
+    function at(float k) -> MikaMath.Vec3 {
+        float f = minFloat(maxFloat(k, 0.0), 1.0) * float(this.count - 1)
+        int i = minInt(int(f), this.count - 2)
+        f -= float(i)
+        return MikaMath.vec(this.x[i] + (this.x[i + 1] - this.x[i]) * f, this.y[i] + (this.y[i + 1] - this.y[i]) * f, this.z[i] + (this.z[i + 1] - this.z[i]) * f)
+    }
+    // 이 자리에서 가장 가까운 곳 (0~1)
+    function closest(float x, float y, float z) -> float {
+        float best = -1.0
+        float where = 0.0
+        for i in (0..this.count - 2) {
+            float dx = this.x[i + 1] - this.x[i]
+            float dy = this.y[i + 1] - this.y[i]
+            float dz = this.z[i + 1] - this.z[i]
+            float k = ((x - this.x[i]) * dx + (y - this.y[i]) * dy + (z - this.z[i]) * dz) / maxFloat(dx * dx + dy * dy + dz * dz, 0.0001)
+            k = minFloat(maxFloat(k, 0.0), 1.0)
+            float ex = this.x[i] + dx * k - x
+            float ey = this.y[i] + dy * k - y
+            float ez = this.z[i] + dz * k - z
+            float n = ex * ex + ey * ey + ez * ez
+            if (best < 0.0 || n < best) {
+                best = n
+                where = (float(i) + k) / float(this.count - 1)
+            }
+        }
+        return where
+    }
+}

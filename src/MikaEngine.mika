@@ -427,15 +427,18 @@ function run(Game game) -> void {
         }
         float sw = float(game.width) * s
         float sh = float(game.height) * s
+        game.input.down = graphics.mouseDown(0)
         game.input.read(true)
         game.input.mouseX = (graphics.mouseX() / g.scale - w / 2.0) / s
         game.input.mouseY = (h / 2.0 - graphics.mouseY() / g.scale) / s
-        game.input.down = graphics.mouseDown(0)
         if (game.input.down && !wasDown) { game.input.clicked = true }
         wasDown = game.input.down
         game.input.rightHeld = graphics.mouseDown(1)
         if (game.input.rightHeld && !wasRight) { game.input.rightClicked = true }
         wasRight = game.input.rightHeld
+        game.input.midX = floor(w / 2.0 * g.scale)
+        game.input.midY = floor(h / 2.0 * g.scale)
+        game.input.look()
         game.advance(now - last)
         game.input.warp(w / 2.0 * g.scale, h / 2.0 * g.scale, s * g.scale)
         last = now

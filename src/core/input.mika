@@ -32,6 +32,8 @@ function movePointer(int window, float px, float py) -> void {
 class Input {
     function init() {
         dict<string:bool> this.held = {}
+        float this.midX = 0.0               // 창 가운데의 픽셀
+        float this.midY = 0.0
         list<string> this.pressed = []      // 지난 틱 이후 새로 눌린 키
         list<string> this.released = []     // 새로 뗀 키
         float this.mouseX = 0.0             // 게임 화면 좌표 (가운데 0,0 / 위쪽 +)
@@ -42,6 +44,14 @@ class Input {
         bool this.clicked = false
         bool this.rightHeld = false
         bool this.rightClicked = false
+        // 마우스를 창에 붙들어 두고 움직인 만큼만 읽는다
+        float this.lockFor = 0.0            // 돌리는 세기. 0이면 붙들지 않는다
+        bool this.locked = false
+        bool this.asked = false             // 처음 한 번은 클릭하지 않아도 잡는다
+        float this.lastX = 0.0
+        float this.lastY = 0.0
+        float this.lookX = 0.0              // 지난 틱 이후 움직인 픽셀
+        float this.lookY = 0.0
         bool this.raw = false               // 창 메시지를 직접 처리하는 중이라 keyJustPressed가 지워지지 않는다
         list<string> this.names = blocks.keyNames()
         for k in this.names {
@@ -52,9 +62,21 @@ class Input {
         int focus = this.window == 0 ? 0 : GetFocus()
         bool focused = focus != 0 && (this.window == -1 || focus == this.window)
         for k in this.names {
+            if (k == "click") {
+                bool on = active && this.down
+                if (on && !this.held[k]) { this.pressed.push(k) }
+                if (this.held[k] && !on) { this.released.push(k) }
+                this.held[k] = on
+                continue
+            }
             int code = blocks.keyCode(k)
             bool now = active && graphics.keyPressed(code)
             bool fresh = this.raw ? now && !this.held[k] : active && graphics.keyJustPressed(code)
+            if (k == "shift" || k == "ctrl") {
+                int rightCode = k == "shift" ? 344 : 345
+                now = now || active && graphics.keyPressed(rightCode)
+                fresh = now && !this.held[k]
+            }
             // 한글 상태에서는 글자 키가 입력기로 가서 보이지 않으므로 키보드를 직접 본다
             if (active && !now && focused && (code >= 65 && code <= 90 || code == 32)) {
                 int state = GetAsyncKeyState(code) % 65536
@@ -67,6 +89,37 @@ class Input {
                 this.pressed.push(k)
             }
         }
+    }
+    // 창이 하나뿐인 게임에서만 붙든다. 다른 창으로 가거나 Esc를 누르면 놓고, 클릭하면 다시 잡는다
+    function look() -> void {
+        bool may = this.lockFor > 0.0 && this.window != 0 && GetFocus() != 0 && (this.window == -1 || GetFocus() == this.window)
+        // 편집기 안에 든 창은 포인터를 가둘 수 없어서, 숨기고 늘 가운데로 되돌리며 움직인 양을 잰다
+        bool inside = this.window != -1
+        float x = graphics.mouseX()
+        float y = graphics.mouseY()
+        if (this.locked) {
+            if (!may || graphics.keyPressed(256)) {
+                this.locked = false
+                graphics.setCursorMode(0)
+                return
+            }
+            this.lookX += x - this.lastX
+            this.lookY += y - this.lastY
+            if (inside) {
+                movePointer(this.window, this.midX, this.midY)
+                x = graphics.mouseX()
+                y = graphics.mouseY()
+            }
+        } else if (may && !graphics.keyPressed(256) && (this.clicked || !this.asked)) {
+            this.asked = true
+            this.locked = true
+            graphics.setCursorMode(inside ? 1 : 2)
+            if (inside) { movePointer(this.window, this.midX, this.midY) }
+            x = graphics.mouseX()
+            y = graphics.mouseY()
+        }
+        this.lastX = x
+        this.lastY = y
     }
     function isHeld(string key) -> bool {
         string id = blocks.keyId(key)

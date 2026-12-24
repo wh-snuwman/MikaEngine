@@ -6,6 +6,12 @@ import core.solid
 import MikaMath
 
 function smooth(float t) -> float { return t * t * (3.0 - 2.0 * t) }
+function ease(float t) -> float { return smooth(minFloat(maxFloat(t, 0.0), 1.0)) }
+function maxOf(list<float> all) -> float {
+    float most = 0.0
+    for n in all { most = maxFloat(most, n) }
+    return most
+}
 function far3(float x, float y, float z) -> float { return sqrt(x * x + y * y + z * z) }
 
 // 파일 하나의 뼈대. 같은 모델을 쓰는 오브젝트가 함께 쓴다
@@ -94,7 +100,17 @@ class Reach {
         float this.ty = 0.0
         float this.tz = 0.0
         float this.move = 1.0           // 0에서 1까지 가면 다 옮겼다
+        float this.turnAt = -1.0
+        bool this.held = false
+        bool this.sounded = true        // 이번에 짚은 것을 이미 알렸다
         float this.drop = 0.0           // 바닥에 맞추어 발을 올리고 내린 양
+        // 1인칭의 손: 눈에서 본 자리(오른쪽, 위, 앞)와 그 빠르기. 용수철에 매달린 것처럼 늦게 따라온다
+        bool this.loose = false
+        list<float> this.spot = [0.0, 0.0, 0.0]
+        list<float> this.pace = [0.0, 0.0, 0.0]
+        list<float> this.arm = []       // 팔꿈치에서 손으로 가는 방향
+        list<float> this.last = []      // 한 틱 전 손의 자리
+        list<float> this.bent = [0.0, 0.0, 0.0]     // 손목이 뒤로 젖혀진 만큼
     }
 }
 
@@ -103,6 +119,9 @@ class Doll {
         Bones this.rig = rig
         int this.pose = graphics.createPose(rig.rig)    // 화면에 보이는 자세
         int this.plain = graphics.createPose(rig.rig)   // 동작만 섞은 자세
+        list<int> this.onlyBones = []   // 비어 있지 않으면 자기 눈에는 이 뼈만 보인다
+        float this.onlySize = 1.25     // 팔 없이 떠 있는 손은 조금 크게
+        int this.eyes = -1              // 자기 눈으로 볼 때: 머리를 숨긴 자세
         int this.last = graphics.createPose(rig.rig)    // 넘어오기 전의 자세
         Part this.base = null
         list<Part> this.tops = []       // 몸의 일부에만 얹는 동작
@@ -135,7 +154,23 @@ class Doll {
         list<int> this.tieA = []
         list<int> this.tieB = []
         list<float> this.tieLen = []
+        int this.falls = 0              // 쓰러진 횟수
         float this.quiet = 0.0          // 가만히 누워 있은 틱
+        list<float> this.thick = []     // 점마다 몸의 두께
+        int this.bones = 0              // tie 가운데 앞의 이만큼은 늘 지키고, 뒤는 등과 목
+        float this.tone = 0.0           // 아직 남은 근육의 힘. 1에서 0으로 빠진다
+        list<int> this.foldA = []       // 이보다 가까워질 수 없는 두 점
+        list<int> this.foldB = []
+        list<float> this.foldLen = []
+        list<float> this.holdLen = []   // 힘이 남은 동안 버티는 길이. 0이면 버티지 않는다
+        list<list<int>> this.hinges = []    // [위, 마디, 끝, 1이면 앞으로 굽고 -1이면 뒤로 굽는다]
+        // 일어나는 중
+        float this.rising = 0.0         // 지난 틱. 0이면 아니다
+        float this.riseFor = 96.0
+        list<float> this.fromX = []
+        list<float> this.fromY = []
+        list<float> this.fromZ = []
+        list<float> this.bed = []       // 지난 틱에 몸이 있던 자리
         // 모델 -> 세계
         float this.size = 1.0
         list<float> this.axes = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
@@ -147,6 +182,7 @@ class Doll {
         graphics.freePose(this.pose)
         graphics.freePose(this.plain)
         graphics.freePose(this.last)
+        if (this.eyes >= 0) { graphics.freePose(this.eyes) }
     }
     // 오브젝트의 자리에 맞춘다. 키에 맞추어 고르게 늘이고 발을 바닥에 둔다
     function fit(float x, float y, float z, float h, float rx, float ry, float rz) -> void {
@@ -167,6 +203,21 @@ class Doll {
         float y = graphics.boneAt(pose, bone, 1)
         float z = graphics.boneAt(pose, bone, 2)
         return [this.outX(x, y, z), this.outY(x, y, z), this.outZ(x, y, z)]
+    }
+
+    function headless(int bone) -> int {
+        if (this.eyes < 0) { this.eyes = graphics.createPose(this.rig.rig) }
+        graphics.copyPose(this.eyes, this.pose)
+        if (this.onlyBones.len() > 0) {
+            for b in this.onlyBones {
+                graphics.showBone(this.eyes, b)
+                // 위쪽 뼈를 키웠으면 거기 딸린 뼈도 이미 커졌다
+                if (!(this.rig.ups[b] in this.onlyBones)) { graphics.sizeBone(this.eyes, b, this.onlySize) }
+            }
+        } else {
+            graphics.sizeBone(this.eyes, bone, 0.001)
+        }
+        return this.eyes
     }
 
     // ---- 동작 ----
@@ -264,6 +315,18 @@ class Doll {
         this.tieA = []
         this.tieB = []
         this.tieLen = []
+        // 가던 쪽으로, 서 있었으면 앞으로 고꾸라진다. 머리가 가장 멀리 간다
+        float go = far3(vx, 0.0, vz)
+        float tx = go > 0.4 ? vx / go : this.axes[6]
+        float tz = go > 0.4 ? vz / go : this.axes[8]
+        // 똑바로 넘어지지 않고 틀어진다. 서 있다가 쓰러지면 옆이나 뒤로도 넘어간다
+        this.falls += 1
+        int kind = this.falls % 4
+        float turn = (go > 0.4 ? [0.5, -0.5, 0.7, -0.7] : [1.2, -2.2, -1.0, 2.4])[kind]
+        float was = tx
+        tx = tx * solid.cosOf(turn) + tz * solid.cosOf(turn - 1.570796)
+        tz = tz * solid.cosOf(turn) - was * solid.cosOf(turn - 1.570796)
+        float sole = this.cy + this.axes[4] * this.rig.low * this.size
         // 이름이 있고 다른 뼈와 이어진 것만 흔든다
         list<int> spot = []
         for i in (0..this.rig.ups.len() - 1) {
@@ -277,9 +340,10 @@ class Doll {
             this.pz.push(at[2])
             // 마디마다 조금 다르게 밀어야 뻣뻣하게 넘어지지 않는다
             float k = 0.8 + float(i * 37 % 10) * 0.04
-            this.ox.push(at[0] - vx * k)
+            float top = maxFloat(minFloat((at[1] - sole) / this.high(), 1.0), 0.0) * this.high() * 0.034
+            this.ox.push(at[0] - vx * k - tx * top)
             this.oy.push(at[1] - vy)
-            this.oz.push(at[2] - vz * k)
+            this.oz.push(at[2] - vz * k - tz * top)
         }
         for i in (0..this.rig.ups.len() - 1) {
             int up = this.rig.ups[i]
@@ -289,9 +353,112 @@ class Doll {
             for k in (0..i - 1) {
                 if (this.rig.ups[k] == up) { this.tie(spot[i], spot[k]) }
             }
+        }
+        this.bones = this.tieA.len()
+        for i in (0..this.rig.ups.len() - 1) {
+            int up = this.rig.ups[i]
+            int top = up >= 0 ? this.rig.ups[up] : -1
+            if (spot[i] < 0 || top < 0) { continue }
             // 등과 목은 덜 접힌다
-            int top = this.rig.ups[up]
-            if (top >= 0 && this.branches(up) + this.branches(i) >= 3) { this.tie(spot[i], spot[top]) }
+            if (this.branches(up) + this.branches(i) >= 3) { this.tie(spot[i], spot[top]) }
+        }
+        this.build(spot)
+    }
+    // 몸의 두께와 관절이 굽는 한계
+    function build(list<int> spot) -> void {
+        float tall = (this.rig.high - this.rig.low) * this.size
+        this.tone = 1.0
+        this.rising = 0.0
+        this.thick = []
+        this.foldA = []
+        this.foldB = []
+        this.foldLen = []
+        this.holdLen = []
+        this.hinges = []
+        for b in this.used {
+            int up = this.rig.ups[b]
+            bool trunk = this.branches(b) >= 2 || up < 0
+            bool skull = this.branches(b) == 0 && up >= 0 && this.branches(up) >= 3
+            this.thick.push(maxFloat(tall * (skull ? 0.115 : (trunk ? 0.085 : 0.04)), 0.5))
+        }
+        for i in (0..this.used.len() - 1) {
+            int up = this.rig.ups[this.used[i]]
+            int top = up >= 0 ? this.rig.ups[up] : -1
+            for k in (0..i - 1) {
+                bool tied = false
+                for t in (0..this.tieA.len() - 1) { tied = tied || this.tieA[t] == i && this.tieB[t] == k || this.tieA[t] == k && this.tieB[t] == i }
+                if (tied) { continue }
+                float now = this.gapOf(i, k)
+                int kup = this.rig.ups[this.used[k]]
+                bool near_ = top >= 0 && spot[top] == k || kup >= 0 && this.rig.ups[kup] == this.used[i]
+                int mid = near_ ? (top >= 0 && spot[top] == k ? spot[up] : spot[kup]) : -1
+                // 팔꿈치와 무릎은 60도까지만 접히고, 떨어진 두 곳은 서로 파고들지 않는다
+                float least = near_ ? (this.gapOf(i, mid) + this.gapOf(mid, k)) * 0.5 : (this.thick[i] + this.thick[k]) * (this.thick[i] == this.thick[k] ? 0.85 : 1.4)
+                this.foldA.push(i)
+                this.foldB.push(k)
+                this.foldLen.push(minFloat(least, now))
+                this.holdLen.push(near_ ? now : 0.0)
+            }
+        }
+        if (this.limbs.len() < 4 || this.limbs[2].bone < 0 || this.limbs[3].bone < 0) { return }
+        for i in (0..3) {
+            int end = this.limbs[i].bone
+            int mid = end >= 0 ? this.rig.ups[end] : -1
+            int root = mid >= 0 ? this.rig.ups[mid] : -1
+            if (root >= 0 && spot[end] >= 0 && spot[root] >= 0) { this.hinges.push([spot[root], spot[mid], spot[end], i < 2 ? -1 : 1]) }
+        }
+    }
+    function gapOf(int a, int b) -> float { return far3(this.px[a] - this.px[b], this.py[a] - this.py[b], this.pz[a] - this.pz[b]) }
+    // 두 점을 정해진 길이로 k만큼 당긴다
+    function draw(int a, int b, float len, float k) -> void {
+        float dx = this.px[b] - this.px[a]
+        float dy = this.py[b] - this.py[a]
+        float dz = this.pz[b] - this.pz[a]
+        float n = maxFloat(far3(dx, dy, dz), 0.0001)
+        float g = (n - len) / n * 0.5 * k
+        this.px[a] += dx * g
+        this.py[a] += dy * g
+        this.pz[a] += dz * g
+        this.px[b] -= dx * g
+        this.py[b] -= dy * g
+        this.pz[b] -= dz * g
+    }
+    // 무릎은 앞으로, 팔꿈치는 뒤로만 굽는다
+    function bendRight() -> void {
+        if (this.hinges.len() < 2) { return }
+        list<int> l = this.hinges[this.hinges.len() - 2]
+        list<int> r = this.hinges[this.hinges.len() - 1]
+        // 골반의 왼쪽과 다리에서 위로 가는 쪽으로 배가 보는 쪽을 안다
+        float sx = this.px[l[0]] - this.px[r[0]]
+        float sy = this.py[l[0]] - this.py[r[0]]
+        float sz = this.pz[l[0]] - this.pz[r[0]]
+        int high = 0
+        for h in this.hinges { high = h[3] < 0 ? h[0] : high }
+        float ux = this.px[high] - this.px[r[0]]
+        float uy = this.py[high] - this.py[r[0]]
+        float uz = this.pz[high] - this.pz[r[0]]
+        float fx = sy * uz - sz * uy
+        float fy = sz * ux - sx * uz
+        float fz = sx * uy - sy * ux
+        float n = far3(fx, fy, fz)
+        if (n < 0.0001) { return }
+        for h in this.hinges {
+            float way = float(h[3]) / n
+            float mx = this.px[h[1]] - (this.px[h[0]] + this.px[h[2]]) * 0.5
+            float my = this.py[h[1]] - (this.py[h[0]] + this.py[h[2]]) * 0.5
+            float mz = this.pz[h[1]] - (this.pz[h[0]] + this.pz[h[2]]) * 0.5
+            float off = (mx * fx + my * fy + mz * fz) * way
+            if (off >= 0.0) { continue }
+            float g = off * way * 0.25
+            this.px[h[1]] -= fx * g * 2.0
+            this.py[h[1]] -= fy * g * 2.0
+            this.pz[h[1]] -= fz * g * 2.0
+            this.px[h[0]] += fx * g
+            this.py[h[0]] += fy * g
+            this.pz[h[0]] += fz * g
+            this.px[h[2]] += fx * g
+            this.py[h[2]] += fy * g
+            this.pz[h[2]] += fz * g
         }
     }
     function branches(int bone) -> int {
@@ -306,12 +473,14 @@ class Doll {
     }
     // 점들을 한 틱 움직인다. s는 부딪힐 것들을 든 sweeper
     function flop(solid.Sweeper s, list<solid.Solid> walls, list<bool> tops, float gravity) -> void {
-        float r = maxFloat((this.rig.high - this.rig.low) * this.size * 0.035, 0.5)
         float most = 0.0
+        // 힘은 단번에 풀리지 않는다. 다 누우면 잔떨림을 없앤다
+        this.tone = maxFloat(this.tone - 0.028, 0.0)
+        float keep = this.quiet > 20.0 ? 0.85 : 0.985
         for i in (0..this.px.len() - 1) {
-            float vx = (this.px[i] - this.ox[i]) * 0.985
-            float vy = (this.py[i] - this.oy[i]) * 0.985 - 0.8 * gravity
-            float vz = (this.pz[i] - this.oz[i]) * 0.985
+            float vx = (this.px[i] - this.ox[i]) * keep
+            float vy = (this.py[i] - this.oy[i]) * keep - 0.8 * gravity
+            float vz = (this.pz[i] - this.oz[i]) * keep
             float n = far3(vx, vy, vz)
             float cap = n > 24.0 ? 24.0 / n : 1.0
             this.ox[i] = this.px[i]
@@ -322,24 +491,20 @@ class Doll {
             this.pz[i] += vz * cap
         }
         for turn in (1..10) {
-            for k in (0..this.tieA.len() - 1) {
-                int a = this.tieA[k]
-                int b = this.tieB[k]
-                float dx = this.px[b] - this.px[a]
-                float dy = this.py[b] - this.py[a]
-                float dz = this.pz[b] - this.pz[a]
-                float n = maxFloat(far3(dx, dy, dz), 0.0001)
-                float g = (n - this.tieLen[k]) / n * 0.5
-                this.px[a] += dx * g
-                this.py[a] += dy * g
-                this.pz[a] += dz * g
-                this.px[b] -= dx * g
-                this.py[b] -= dy * g
-                this.pz[b] -= dz * g
+            for k in (0..this.tieA.len() - 1) { this.draw(this.tieA[k], this.tieB[k], this.tieLen[k], 1.0) }
+            for k in (0..this.foldA.len() - 1) {
+                float n = this.gapOf(this.foldA[k], this.foldB[k])
+                if (n < this.foldLen[k]) {
+                    this.draw(this.foldA[k], this.foldB[k], this.foldLen[k], 0.8)
+                } else if (this.tone > 0.0 && this.holdLen[k] > 0.0) {
+                    this.draw(this.foldA[k], this.foldB[k], this.holdLen[k], this.tone * this.tone * 0.3)
+                }
             }
+            this.bendRight()
         }
         for i in (0..this.px.len() - 1) {
             // 지난 자리에서 여기까지 가는 길을 막는 벽
+            float r = this.thick[i]
             float dx = this.px[i] - this.ox[i]
             float dy = this.py[i] - this.oy[i]
             float dz = this.pz[i] - this.oz[i]
@@ -371,6 +536,13 @@ class Doll {
                 this.px[i] = x
                 this.py[i] = y
                 this.pz[i] = z
+                // 세게 부딪히면 조금 튄다
+                float hit = 0.0 - (dx * s.nx + dy * s.ny + dz * s.nz)
+                if (hit > 3.0) {
+                    this.ox[i] += s.nx * (0.0 - hit * 0.2)
+                    this.oy[i] += s.ny * (0.0 - hit * 0.2)
+                    this.oz[i] += s.nz * (0.0 - hit * 0.2)
+                }
             }
             if (s.press(walls, x, y, z, x, y, z, r) && s.on >= 0 && !tops[s.on]) {
                 this.px[i] += s.nx * s.deep
@@ -380,6 +552,62 @@ class Doll {
         }
         this.quiet = most < 0.6 ? this.quiet + 1.0 : 0.0
     }
+    // 누운 자리에서 선 자세(pose)까지 한 틱. 손을 짚고, 발을 딛고, 골반과 머리가 차례로 올라온다
+    function getup(float floor_) -> void {
+        this.rising += 1.0
+        float t = minFloat(this.rising / this.riseFor, 1.0)
+        int neck = -1
+        for i in (0..this.used.len() - 1) {
+            if (this.thick[i] == maxOf(this.thick)) { neck = this.rig.ups[this.used[i]] }
+        }
+        int chest = 0
+        for i in (0..this.used.len() - 1) { chest = this.used[i] == neck ? i : chest }
+        for i in (0..this.used.len() - 1) {
+            int b = this.used[i]
+            list<float> to = this.where(this.pose, b)
+            float wait = 0.16 + 0.12 * minFloat(maxFloat((to[1] - floor_) / (this.high() * 0.86) - 0.4, 0.0) / 0.46, 1.0)
+            float span = 0.68
+            bool arm = false
+            float side = 1.0
+            for k in (0..this.limbs.len() - 1) {
+                int end = this.limbs[k].bone
+                if (end < 0 || b != end && b != this.rig.ups[end]) { continue }
+                side = k % 2 == 0 ? 1.0 : -1.0
+                if (k < 2) { arm = b == end } else {
+                    // 발은 하나씩 끌어당겨 딛는다
+                    wait = k == 2 ? 0.08 : 0.22
+                    span = 0.4
+                }
+            }
+            float s = ease((t - wait) / span)
+            float fx = this.fromX[i]
+            float fy = this.fromY[i]
+            float fz = this.fromZ[i]
+            if (arm) {
+                // 가슴 옆 바닥을 짚고 버티다가 몸이 서면 뗀다
+                float down = ease(t / 0.24)
+                float px = this.fromX[chest] + this.axes[0] * side * this.high() * 0.24 + this.axes[6] * this.high() * 0.08
+                float pz = this.fromZ[chest] + this.axes[2] * side * this.high() * 0.24 + this.axes[8] * this.high() * 0.08
+                fx += (px - fx) * down
+                fy += (floor_ + this.thick[i] - fy) * down
+                fz += (pz - fz) * down
+                s = ease((t - 0.42) / 0.5)
+            }
+            // 몸통은 살짝 앞으로 숙였다가 펴진다
+            float bow = arm || span < 0.5 ? 0.0 : 4.0 * s * (1.0 - s) * maxFloat(to[1] - floor_ - this.high() * 0.4, 0.0) * 0.42
+            float hop = span < 0.5 ? 4.0 * s * (1.0 - s) * this.high() * 0.05 : 0.0
+            this.px[i] = fx + (to[0] - fx) * s + this.axes[6] * bow
+            this.py[i] = maxFloat(fy + (to[1] - fy) * s + hop, minFloat(this.fromY[i], floor_ + this.thick[i] * 0.6))
+            this.pz[i] = fz + (to[2] - fz) * s + this.axes[8] * bow
+        }
+        for turn in (1..12) {
+            for k in (0..this.bones - 1) { this.draw(this.tieA[k], this.tieB[k], this.tieLen[k], 1.0) }
+            if (t < 0.85) { this.bendRight() }
+        }
+        for i in (0..this.used.len() - 1) { this.py[i] = maxFloat(this.py[i], minFloat(this.fromY[i], floor_ + this.thick[i] * 0.6)) }
+        if (t >= 1.0) { this.rising = 0.0 }
+    }
+    function high() -> float { return (this.rig.high - this.rig.low) * this.size }
     // 점들이 있는 곳에 뼈를 맞춘다
     function lay() -> void {
         int p = this.pose

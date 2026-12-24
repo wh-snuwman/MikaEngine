@@ -1,5 +1,6 @@
 // 블록 화면: 왼쪽 목록에서 블록을 끌어다 쌓는다. 목록, 쌓인 것, 끌려가는 것이 모두 같은 그림이다.
 import core.blocks
+import core.vigor
 import core.model
 import core.gfx
 import core.code
@@ -288,6 +289,7 @@ class Canvas {
         if (k == "shape") { return gfx.shapeLabel(v) }
         if (k == "physics") { return blocks.physicsLabel(v) }
         if (k == "hull") { return v == "box" ? "상자로" : "보이는 모양대로" }
+        if (k == "ailment") { return vigor.label(v) }
         if (k == "quality") { return v == "low" ? "낮음" : (v == "high" ? "높음" : "보통") }
         if (k == "plant") { return v == "pine" ? "바늘잎나무" : (v == "tree" ? "넓은잎나무" : (v == "rock" ? "바위" : "풀")) }
         if (k == "flip") { return v == "left" ? "왼쪽" : "오른쪽" }

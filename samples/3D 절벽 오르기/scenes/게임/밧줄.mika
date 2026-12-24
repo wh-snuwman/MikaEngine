@@ -1,0 +1,19 @@
+import MikaEngine
+from project import Vars
+
+class Ring : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("밧줄", "cylinder")
+        Vars this.vars = vars
+        this.place(-60, 339, 5, 6)
+        this.setColor("#495057")
+        this.z = 560
+        this.d = 5
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.hangRope(315, 2.5, "#c9a26a")
+        })
+    }
+}

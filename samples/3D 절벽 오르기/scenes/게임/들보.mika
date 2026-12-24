@@ -1,0 +1,14 @@
+import MikaEngine
+from project import Vars
+
+class Beam : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("들보", "box")
+        Vars this.vars = vars
+        this.place(-60, 346, 10, 10)
+        this.setColor("#8d5a2b")
+        this.z = 490
+        this.d = 150
+        this.physics = "solid"
+    }
+}

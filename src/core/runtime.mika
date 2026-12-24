@@ -401,8 +401,12 @@ class Runner : World {
         if (name == "cameraYaw") { return vnum(a.cameraYaw()) }
         if (name == "cameraPitch") { return vnum(a.cameraPitch()) }
         if (name == "climbStamina") { return vnum(a.climbStamina()) }
+        if (name == "extraStamina") { return vnum(a.extraStamina()) }
+        if (name == "staminaLimit") { return vnum(a.staminaLimit()) }
         if (name == "fallHeight") { return vnum(a.fallHeight()) }
         if (name == "isLimp") { return vbool(a.isLimp()) }
+        if (name == "isOnRope") { return vbool(a.isOnRope()) }
+        if (name == "isThrown") { return vbool(a.isThrown()) }
         if (name == "clipName") { return vtext(a.clipName()) }
         if (name == "climbing") { return vbool(a.climbing()) }
         if (name == "time") { return vnum(this.now) }
@@ -486,6 +490,7 @@ class Runner : World {
         string f = e.name
         Val v = this.eval(e.kids[0], a)
         if (f == "len") { return vnum(float(v.k == 1 ? v.s.len() : (v.k == 4 ? v.map.len() : v.items.len()))) }
+        if (f == "ailment") { return vnum(a.ailment(v.text())) }
         if (f == "boneX") { return vnum(a.boneX(v.text())) }
         if (f == "boneY") { return vnum(a.boneY(v.text())) }
         if (f == "boneZ") { return vnum(a.boneZ(v.text())) }
@@ -942,6 +947,8 @@ class Runner : World {
         else if (op == "camera_zoom") { a.cameraZoom(this.num(c, 0, a)) }
         else if (op == "camera_shake") { a.cameraShake(this.num(c, 0, a)) }
         else if (op == "sound") { a.playSound(raw) }
+        else if (op == "sound_at") { a.playSoundAt(raw, this.num(c, 1, a)) }
+        else if (op == "loop_sound") { a.loopSound(raw, this.num(c, 1, a)) }
         else if (op == "music") { a.playMusic(raw) }
         else if (op == "stop_music") { a.stopMusic() }
         else if (op == "stop_sounds") { a.stopSounds() }
@@ -1025,13 +1032,25 @@ class Runner : World {
         else if (op == "bone_reach") { a.setBoneReach(raw, this.num(c, 1, a), this.num(c, 2, a), this.num(c, 3, a), this.num(c, 4, a)) }
         else if (op == "auto_limbs") { a.autoLimbs(raw, c.args[1].raw, c.args[2].raw, c.args[3].raw) }
         else if (op == "attach_bone") { a.attachToBone(raw, c.args[1].raw, this.num(c, 2, a), this.num(c, 3, a), this.num(c, 4, a)) }
+        else if (op == "hang_rope") { a.hangRope(this.num(c, 0, a), this.num(c, 1, a), c.args[2].raw) }
+        else if (op == "tie_rope") { a.tieRope(raw) }
+        else if (op == "cut_rope") { a.cutRope() }
+        else if (op == "use_ropes") { a.useRopes(this.num(c, 0, a), c.args[1].raw) }
+        else if (op == "throw_item") { a.throwItem(this.num(c, 0, a), this.num(c, 1, a), this.num(c, 2, a), this.num(c, 3, a)) }
         else if (op == "go_limp") { a.goLimp() }
         else if (op == "get_up") { a.getUp() }
+        else if (op == "camera_lock") { a.cameraMouseLock(this.num(c, 0, a)) }
+        else if (op == "camera_body") { a.cameraBody(raw) }
+        else if (op == "use_sprint") { a.useSprint(this.num(c, 0, a), this.num(c, 1, a), c.args[2].raw) }
         else if (op == "camera_walls") { a.cameraAvoidWalls(raw == "true") }
         else if (op == "collide_as") { a.collideAs(raw) }
         else if (op == "use_climbing") { a.useClimbing(this.num(c, 0, a), this.num(c, 1, a), c.args[2].raw) }
         else if (op == "climb_grip") { a.setGrip(this.num(c, 0, a)) }
         else if (op == "climb_stamina") { a.setClimbStamina(this.num(c, 0, a)) }
+        else if (op == "set_ailment") { a.setAilment(raw, this.num(c, 1, a)) }
+        else if (op == "add_ailment") { a.addAilment(raw, this.num(c, 1, a)) }
+        else if (op == "extra_stamina") { a.setExtraStamina(this.num(c, 0, a)) }
+        else if (op == "stamina_bar") { a.showStaminaBar(raw) }
         else if (op == "save_text") { a.saveText(raw, this.str(c, 1, a)) }
         else { this.note("${a.name}: 실행할 수 없는 블록 ${op}") }
     }

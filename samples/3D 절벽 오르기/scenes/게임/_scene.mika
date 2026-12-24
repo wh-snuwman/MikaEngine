@@ -6,6 +6,8 @@ import "깃발.mika" as o3
 import "등반가.mika" as o4
 import "힘.mika" as o5
 import "안내.mika" as o6
+import "들보.mika" as o7
+import "밧줄.mika" as o8
 
 // 먼저 쓴 것이 뒤에 그려진다
 function build(MikaEngine.Game game, Vars vars) -> void {
@@ -16,4 +18,6 @@ function build(MikaEngine.Game game, Vars vars) -> void {
     game.add(function() -> MikaEngine.GameObject { return o4.Climber(vars) })
     game.add(function() -> MikaEngine.GameObject { return o5.Power(vars) })
     game.add(function() -> MikaEngine.GameObject { return o6.Hint(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o7.Beam(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o8.Ring(vars) })
 }

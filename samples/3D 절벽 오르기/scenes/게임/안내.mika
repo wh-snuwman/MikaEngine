@@ -11,6 +11,6 @@ class Hint : MikaEngine.GameObject {
     }
 
     function label() -> string {
-        return "F를 누른 채 벽에 붙어 WASD로 오르기. 스페이스는 벽 차기. 평평한 곳에서 쉬면 힘이 돌아온다"
+        return "F를 누른 채 벽에 붙어 WASD로 오르기. 스페이스는 벽 차기. 밧줄도 F로 잡는다. 평평한 곳에서 쉬면 힘이 돌아온다"
     }
 }

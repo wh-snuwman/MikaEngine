@@ -149,6 +149,7 @@ class Gfx {
         int this.shape = -1
         int this.picture = -1
         float this.time = 0.0
+        float this.fine = 1.0           // 3D 화면을 창보다 얼마나 작게 그려 늘릴지
         bool this.still = false         // 계산만 하고 그리지는 않는 프레임 (시험용)
         if (this.ok) {
             this.loadShaders()
@@ -475,8 +476,8 @@ void main() {
     }
     // w x h 크기의 3D 그리기를 시작한다. closeScene으로 끝내면 그 자리에 놓인다
     function openScene(float w, float h, Color back) -> bool {
-        int pw = int(w * this.scale + 0.5)
-        int ph = int(h * this.scale + 0.5)
+        int pw = int(w * this.scale * this.fine + 0.5)
+        int ph = int(h * this.scale * this.fine + 0.5)
         if (this.still || pw < 2 || ph < 2) { return false }
         int window = graphics.activeWindow()
         if (!(window in this.sheets)) { this.sheets[window] = Sheet3D() }
@@ -526,6 +527,21 @@ void main() {
     }
     function imageAt(int handle, float cx, float cy, float w, float h, float deg, float alpha, bool flip) -> void {
         this.imageCell(handle, cx, cy, w, h, deg, alpha, flip, 1, 1, 0)
+    }
+    // 그림의 한 부분만 그린다. (u, v)와 (uw, vh)는 그림 전체를 1로 본 자리와 크기
+    function imagePart(int handle, float x, float y, float w, float h, float u, float v, float uw, float vh, float alpha) -> void {
+        if (this.still || handle < 0 || w <= 0.0 || h <= 0.0) { return }
+        float s = this.scale
+        graphics.setUniform4f(this.picture, "u_box", (x + w / 2.0) * s, (y + h / 2.0) * s, w * s / 2.0, h * s / 2.0)
+        graphics.setUniform4f(this.picture, "u_opt", 0.0, 0.0, 0.0, 0.0)
+        graphics.setUniform4f(this.picture, "u_fill", 1.0, 1.0, 1.0, alpha)
+        graphics.setUniform4f(this.picture, "u_part", u, v, uw, vh)
+        graphics.drawImageWithShader(handle, this.picture, 0.0, 0.0, 1.0, 1.0, 1.0)
+    }
+    // 안이 빈 둥근 테두리
+    function hollow(float x, float y, float w, float h, float radius, string line, float lineWidth) -> void {
+        Color c = this.color(line)
+        this.shapeAt(0, x + w / 2.0, y + h / 2.0, w, h, 0.0, Color(c.r, c.g, c.b, 0.0), 1.0, radius * this.scale, c, lineWidth)
     }
     // 그림을 cols x rows 칸으로 나눠 cell번(왼쪽 위부터 0)만 그린다
     function imageCell(int handle, float cx, float cy, float w, float h, float deg, float alpha, bool flip, int cols, int rows, int cell) -> void {

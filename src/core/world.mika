@@ -1,6 +1,7 @@
 // 게임 세계: 오브젝트(Actor), 물리, 카메라, 효과, 이벤트.
 // 편집기의 즉시 실행기(runtime.mika)와 컴파일된 게임(MikaEngine.mika)이 이 파일 하나를 함께 쓴다.
 import core.doll
+import core.rope
 import core.gfx
 import core.blocks
 from core.gfx import Gfx, Color
@@ -8,6 +9,7 @@ from core.input import Input
 from core.sound import Sound
 import core.sources
 import core.solid
+import core.vigor
 import MikaMath
 import MikaTerrain
 from core.solid import Solid, Eye
@@ -15,6 +17,8 @@ from core.solid import Solid, Eye
 function sinDeg(float d) -> float { return solid.sinOf(d * 0.01745329252) }
 function cosDeg(float d) -> float { return solid.cosOf(d * 0.01745329252) }
 function atanDeg(float y, float x) -> float { return solid.atanOf(y, x) * 57.2957795131 }
+// 벽에서 한 번 도약하는 데 드는 힘
+function leapCost() -> float { return 14.0 }
 function hypot(float x, float y) -> float { return sqrt(x * x + y * y) }
 
 // 화면에 보여 줄 숫자: 소수점 아래 두 자리까지, 큰 수도 그대로
@@ -166,6 +170,16 @@ class Space {
     function setDistance(float n) -> void {}
     function setLens(float fov) -> void {}
     function firstPerson(Actor a, float height) -> void {}
+    function showBody(Actor a, string bone) -> void {}
+    function showOnly(Actor a, list<string> bones) -> void {}
+    function liven(float percent) -> void {}
+    function glance() -> void {}
+    function setAir(string bounce, float haze, float clouds) -> void {}
+    function eyeHeight(float n) -> void {}
+    function glowSparks(bool on) -> void {}
+    function autoQuality(float fps, float low) -> void {}
+    function quality() -> float { return 1.0 }
+    function setDetail(float pixels) -> void {}
     function mouseTurn(float percent) -> void {}
     function setSun(float yaw, float pitch, float percent) -> void {}
     function setAmbient(float percent) -> void {}
@@ -175,6 +189,9 @@ class Space {
     function dollOf(Actor a) -> doll.Doll { return null }       // 뼈대. 없으면 null
     function boneOf(Actor a, string bone) -> int { return -1 }
     function limpen(Actor a) -> void {}
+    function string_(Actor a, float length, float thick, string hex) -> void {}
+    function knot(Actor a) -> void {}
+    function toss(Actor a, float angle, float up, float speed, float bounce) -> void {}
     function rise(Actor a) -> void {}
     function avoidWalls(bool on) -> void {}
     function setSky(string top, string horizon) -> void {}
@@ -239,6 +256,23 @@ class Actor {
         float this.gx = 0.0             // 밟고 선 면의 방향
         float this.gy = 1.0
         float this.gz = 0.0
+        rope.Rope this.cord = null      // 늘어뜨린 밧줄
+        Actor this.cordTo = null        // 밧줄 끝에 묶인 것
+        float this.gripSpeed = 0.0      // 밧줄 타는 빠르기. 0이면 타지 않는다
+        string this.gripKey = ""
+        Actor this.gripOn = null        // 붙잡은 밧줄의 주인
+        float this.gripAt = 0.0         // 밧줄에서 잡은 곳 (0 처음, 1 끝)
+        bool this.tossed = false        // 던져져 구르는 중
+        float this.tossBounce = 0.0
+        float this.spinX = 0.0          // 한 틱에 도는 축과 각도
+        float this.spinY = 0.0
+        float this.spinZ = 0.0
+        list<MikaTerrain.Ground> this.paints = []
+        float this.paintGrain = 0.0
+        float this.waves = 0.0
+        float this.waveSize = 1.0
+        bool this.casts = true          // 햇빛 그림자를 드리운다
+        float this.paintRagged = 0.0
         doll.Doll this.doll = null      // 뼈대가 있는 모델의 몸짓
         string this.hungBone = ""       // 붙어 있는 뼈
         // 벽 타기. climbSpeed가 0이면 하지 않는다
@@ -256,6 +290,33 @@ class Actor {
         int this.climbRest = 0          // 놓은 뒤 다시 잡을 때까지 남은 틱
         list<float> this.climbPull = []      // 턱 위로 올라가는 길 (x, y, z를 차례로)
         float this.climbPower = 100.0
+        float this.climbExtra = 0.0     // 여분의 힘. climbPower가 바닥나면 쓴다. 저절로 차지 않는다
+        dict<string:float> this.ails = {}   // 힘의 한계를 깎는 상태 (이름 -> %)
+        // 부드러운 이동: 1이면 바로 그 빠르기, 작을수록 천천히 빨라지고 미끄러지듯 멈춘다
+        int this.stepAt = -9            // 마지막 걸음과 손 짚음의 틱
+        int this.handAt = -9
+        float this.walked = 0.0
+        float this.trodX = 0.0
+        float this.trodY = 0.0
+        float this.trodZ = 0.0
+        float this.easeGround = 1.0
+        float this.easeAir = 1.0
+        float this.glideX = 0.0
+        float this.glideZ = 0.0
+        float this.tiredBy = 1.0        // 힘이 다 빠졌을 때 벽을 오르는 빠르기
+        float this.descends = 1.0       // 내려갈 때 드는 힘
+        // 달리기. 벽 타기와 같은 힘을 쓴다
+        float this.sprintBy = 1.0
+        float this.sprintFor = 0.0
+        string this.sprintKey = ""
+        bool this.sprinting = false
+        bool this.spent = false         // 힘이 다 빠져서 키를 떼야 다시 달린다
+        int this.breath = 0             // 힘이 다시 차기까지 남은 틱
+        float this.viewFar = 0.0        // 이보다 멀면 그리지 않는다. 0이면 언제나 그린다
+        bool this.lastLeap = false      // 남은 힘을 모두 쓴 마지막 도약
+        int this.lunge = 0              // 벽에서 도약하는 중
+        float this.lungeX = 0.0
+        float this.lungeY = 1.0
         float this.climbGrip = 1.0           // 벽일 때 얼마나 잘 잡히는가. 0이면 못 잡는다
         float this.fallTop = 0.0        // 떠 있는 동안 가장 높았던 곳
         float this.fallHigh = 0.0         // 마지막으로 내려선 높이
@@ -465,6 +526,7 @@ class Actor {
     function chasePath(string name, float speed) -> void { this.world.walkPath(this, name, speed) }
     function attachTo(string name, float x, float y) -> void {
         this.hungBone = ""
+        this.tossed = false
         this.hungOn = this.world.nearest(this, name)
         this.hungX = x
         this.hungY = y
@@ -711,6 +773,37 @@ class Actor {
     function goLimp() -> void { this.world.space.limpen(this) }
     function getUp() -> void { this.world.space.rise(this) }
     function isLimp() -> bool { return this.doll != null && this.doll.limp }
+    // getUp을 하고 아직 다 서지 못했으면 true. 그동안은 걷지 못한다
+    function isRising() -> bool { return this.doll != null && this.doll.rising > 0.0 }
+
+    // ---- 밧줄과 던지기 ----
+
+    // 이 오브젝트의 발밑에서 밧줄을 늘어뜨린다. 벽에 걸리고 출렁인다. length가 0이면 없앤다
+    function hangRope(float length, float thick, string hex) -> void { this.world.space.string_(this, length, thick, hex) }
+    function cutRope() -> void {
+        this.cord = null
+        this.cordTo = null
+    }
+    // 밧줄의 다른 끝을 묶는다. 묶인 것이 움직이는 몸이면 밧줄 길이보다 멀리 가지 못한다. ""이면 푼다
+    function tieRope(string name) -> void {
+        this.cordTo = name == "" ? null : this.world.nearest(this, name)
+        this.world.space.knot(this)
+    }
+    // key를 누르고 있으면 가까운 밧줄을 잡는다. 위아래로 오르내리고, 옆으로 흔들고, 스페이스로 뛴다. speed가 0이면 그만둔다
+    function useRopes(float speed, string key) -> void {
+        this.gripSpeed = maxFloat(speed, 0.0)
+        this.gripKey = key
+        if (speed <= 0.0) { this.letGo() }
+    }
+    function letGo() -> void {
+        if (this.gripOn != null && this.gripOn.cord != null) { this.gripOn.cord.load = -1.0 }
+        this.gripOn = null
+        this.climbRest = 12
+    }
+    function isOnRope() -> bool { return this.gripOn != null }
+    // 던진다. angle은 dir과 같은 방향, up은 위로 드는 각도, bounce는 튀는 정도(%). 붙어 있던 것은 떨어진다
+    function throwItem(float angle, float up, float speed, float bounce) -> void { this.world.space.toss(this, angle, up, speed, bounce) }
+    function isThrown() -> bool { return this.tossed && !this.onGround }
 
     // 벽 타기. key를 누르고 있으면 앞의 벽을 잡고 방향키로 사방으로 움직인다. 위에 설 자리가 있으면 올라선다
     // seconds는 쉬지 않고 오를 수 있는 시간(0이면 지치지 않는다). speed가 0이면 그만둔다
@@ -720,19 +813,85 @@ class Actor {
         this.climbKey = key
         if (speed <= 0.0) { this.stopClimbing() } else if (!this.pill) { this.useCapsule(50.0, 18.0) }
     }
+    // key를 누르고 있으면 percent 빠르기로 달린다. seconds는 쉬지 않고 달릴 수 있는 시간. 벽을 타다 누르면 도약한다
+    function useSprint(float percent, float seconds, string key) -> void {
+        this.sprintBy = maxFloat(percent, 0.0) / 100.0
+        this.sprintFor = maxFloat(seconds, 0.0)
+        this.sprintKey = percent > 0.0 ? key : ""
+    }
+    // 움직임이 천천히 빨라지고 천천히 멈춘다. 100이면 바로, 작을수록 부드럽다
+    function setMoveSmooth(float ground, float air) -> void {
+        this.easeGround = maxFloat(minFloat(ground, 100.0), 1.0) / 100.0
+        this.easeAir = maxFloat(minFloat(air, 100.0), 0.0) / 100.0
+    }
+    // 힘이 바닥에 가까우면 tired% 빠르기까지 느려지고, 내려갈 때는 힘을 down%만 쓴다
+    function setClimbFeel(float tired, float down) -> void {
+        this.tiredBy = maxFloat(minFloat(tired, 100.0), 5.0) / 100.0
+        this.descends = maxFloat(down, 0.0) / 100.0
+    }
+    function isSprinting() -> bool { return this.sprinting }
     function stopClimbing() -> void {
+        this.lunge = 0
+        this.lastLeap = false
         this.climbs = false
         this.climbHold = null
         this.climbPull = []
         this.climbRest = 12
     }
-    function climbing() -> bool { return this.climbs || this.climbPull.len() > 0 }
+    function climbing() -> bool { return this.climbs || this.climbPull.len() > 0 || this.gripOn != null }
     function climbStamina() -> float { return this.climbPower }
+    // 상태가 깎고 남은 힘의 한계
+    function staminaLimit() -> float {
+        float lost = 0.0
+        for n in vigor.names() { lost += (n in this.ails ? this.ails[n] : 0.0) }
+        return maxFloat(100.0 - lost, 0.0)
+    }
+    // name은 weight hunger cold poison injury spores drowsy. percent만큼 힘의 한계가 준다
+    function setAilment(string name, float percent) -> void {
+        if (!vigor.known(name)) {
+            this.world.note("모르는 상태예요: ${name}")
+            return
+        }
+        this.ails[name] = maxFloat(minFloat(percent, 100.0), 0.0)
+        this.climbPower = minFloat(this.climbPower, this.staminaLimit())
+    }
+    function addAilment(string name, float percent) -> void { this.setAilment(name, this.ailment(name) + percent) }
+    function ailment(string name) -> float { return name in this.ails ? this.ails[name] : 0.0 }
+    function setExtraStamina(float percent) -> void { this.climbExtra = maxFloat(minFloat(percent, 100.0), 0.0) }
+    function extraStamina() -> float { return this.climbExtra }
+    // 이 오브젝트의 힘을 화면 왼쪽 아래에 막대로 보인다. sheet는 무늬와 아이콘 그림(소스), ""이면 단색
+    function showStaminaBar(string sheet) -> void {
+        this.world.vigor.on = true
+        this.world.vigor.sheet = sheet
+        this.world.vigorOf = this
+    }
+    // 힘을 쓴다. 보통 힘이 먼저 줄고 그다음에 여분
+    function tire(float n) -> void {
+        float over = n - this.climbPower
+        this.climbPower = maxFloat(this.climbPower - n, 0.0)
+        if (over > 0.0) { this.climbExtra = maxFloat(this.climbExtra - over, 0.0) }
+    }
+    function vigorLeft() -> float { return this.climbPower + this.climbExtra }
+    // 방금 발이 땅을 디뎠으면 true. 한 걸음에 한 번. 발소리나 발자국에 쓴다
+    function footstep() -> bool {
+        bool now = this.world.ticks - this.stepAt <= 1
+        this.stepAt = -9
+        return now
+    }
+    // 벽을 타면서 방금 새 곳을 잡았으면 true
+    function handhold() -> bool {
+        bool now = this.world.ticks - this.handAt <= 1
+        this.handAt = -9
+        return now
+    }
+    function isLunging() -> bool { return this.lunge > 0 }
+    // 힘이 거의 없을 때 남은 힘을 모두 써서 뛰어오르는 중이면 true
+    function isLastLeap() -> bool { return this.lastLeap && this.lunge > 0 }
     // 마지막으로 내려섰을 때 가장 높던 곳에서 떨어진 높이
     function fallHeight() -> float { return this.fallHigh }
     // 이 벽이 얼마나 잘 잡히는가. 100 보통, 낮으면 미끄러지고 빨리 지친다. 0 못 잡는다
     function setGrip(float percent) -> void { this.climbGrip = minFloat(maxFloat(percent, 0.0), 100.0) / 100.0 }
-    function setClimbStamina(float percent) -> void { this.climbPower = minFloat(maxFloat(percent, 0.0), 100.0) }
+    function setClimbStamina(float percent) -> void { this.climbPower = minFloat(maxFloat(percent, 0.0), this.staminaLimit()) }
     // 밟고 선 면의 방향. 떠 있으면 똑바로 위
     function groundNormal() -> MikaMath.Vec3 { return this.onGround ? MikaMath.vec(this.gx, this.gy, this.gz) : MikaMath.vec(0.0, 1.0, 0.0) }
     // at에서 way 쪽으로 쏜 선이 벽에 닿은 곳. far까지 닿지 않으면 null. 자신은 빼고 본다
@@ -817,6 +976,42 @@ class Actor {
     function cameraLens(float degrees) -> void { this.world.space.setLens(degrees) }
     function cameraFirstPerson(string name, float height) -> void { this.world.space.firstPerson(this.world.nearest(this, name), height) }
     function cameraMouse(float percent) -> void { this.world.space.mouseTurn(percent) }
+    function cameraMouseLock(float percent) -> void { this.world.input.lockFor = maxFloat(percent, 0.0) / 100.0 }
+    // 눈으로 볼 때 자기 몸을 머리만 빼고 보여 준다. ""이면 몸을 숨긴다
+    function cameraBody(string headBone) -> void { this.world.space.showBody(this, headBone) }
+    // 눈으로 볼 때 이 뼈들만 보여 준다. 예: ["hand.L", "hand.R", "foot.L", "foot.R"]
+    function cameraBodyOnly(list<string> bones) -> void { this.world.space.showOnly(this, bones) }
+    // 1인칭 카메라의 걸음, 착지, 기울임, 오를 때 흔들림의 세기
+    function cameraMotion(float percent) -> void { this.world.space.liven(percent) }
+    // 물결치는 물로 그린다. size는 물결 하나의 폭
+    function setWaves(float percent, float size) -> void {
+        this.waves = maxFloat(percent, 0.0) / 100.0
+        this.waveSize = maxFloat(size, 0.01)
+    }
+    // 아래에서 되비치는 빛의 색("" 이면 없다), 해 쪽 안개가 빛나는 정도 %, 구름의 양 %
+    function setAir(string bounce, float haze, float clouds) -> void { this.world.space.setAir(bounce, haze, clouds) }
+    function setCastShadow(bool on) -> void { this.casts = on }
+    // 카메라에서 이보다 멀면 그리지 않는다. 멀리서 보이지 않는 풀이나 소품에 쓴다. 0이면 언제나 그린다
+    function setViewDistance(float far) -> void { this.viewFar = maxFloat(far, 0.0) }
+    // 초당 fps장을 지키도록 3D 화면의 해상도를 lowest%까지 알아서 낮춘다. 글자와 2D는 그대로다. fps가 0이면 끈다
+    function setAutoQuality(float fps, float lowest) -> void { this.world.space.autoQuality(fps, lowest) }
+    // 멀리 있는 모델의 삼각형을 줄인다. 면이 화면에서 pixels만큼 어긋나는 것까지 허락한다(1~3은 거의 안 보인다). 0이면 모두 그린다
+    // setAutoQuality를 켜면 1.5로 시작한다
+    function setModelDetail(float pixels) -> void { this.world.space.setDetail(pixels) }
+    // 지금 3D 화면의 해상도 (%)
+    function renderQuality() -> float { return this.world.space.quality() * 100.0 }
+    // 1인칭 눈의 높이만 바꾼다. 웅크리기
+    function setEyeHeight(float height) -> void { this.world.space.eyeHeight(height) }
+    // 3D 입자를 네모 대신 부드럽게 빛나는 점으로 그린다. 불, 반딧불
+    function setSoftParticles(bool on) -> void { this.world.space.glowSparks(on) }
+    // 발밑의 둥근 그림자
+    function setSpotShadows(bool on) -> void { this.world.space.setShadows(on) }
+    // 모델의 정점 색을 땅의 재료 넷이 섞인 양으로 보고 칠한다. ragged는 경계가 거친 정도(0~1)
+    function paintGround(list<MikaTerrain.Ground> all, float grain, float ragged) -> void {
+        this.paints = all
+        this.paintGrain = grain
+        this.paintRagged = ragged
+    }
     function setSun(float yaw, float pitch, float percent) -> void { this.world.space.setSun(yaw, pitch, percent) }
     function setAmbient(float percent) -> void { this.world.space.setAmbient(percent) }
     // 벽이 카메라와 보는 곳 사이를 가리면 카메라를 앞으로 당긴다
@@ -836,6 +1031,10 @@ class Actor {
     // ---- 소리, 신호, 데이터 ----
 
     function playSound(string name) -> void { this.world.playSound(name) }
+    // 이 소리만 크기를 정해 튼다. 0~100
+    function playSoundAt(string name, float percent) -> void { this.world.playPart("playat", name, percent) }
+    // 바람이나 파도처럼 끊김 없이 이어지는 소리. 여러 개를 함께 낼 수 있고, 다시 부르면 크기가 서서히 바뀐다. 0이면 끝난다
+    function loopSound(string name, float percent) -> void { this.world.playPart("loop", name, percent) }
     function playMusic(string name) -> void { this.world.playFile("music", name) }
     function stopMusic() -> void { this.world.sound.tell("endmusic", "") }
     function stopSounds() -> void { this.world.sound.tell("hush", "") }
@@ -1032,6 +1231,7 @@ class World {
         list<Actor> this.ledges = []    // 이번 틱의 한쪽 발판
         float this.now = 0.0
         float this.rest = 0.0
+        float this.between = 1.0
         float this.camX = 0.0
         float this.camY = 0.0
         float this.zoom = 1.0
@@ -1061,6 +1261,8 @@ class World {
         int this.lastId = 0
         Input this.input = Input()
         Space this.space = Space(this)
+        vigor.Bar this.vigor = vigor.Bar()
+        Actor this.vigorOf = null
         Actor this.nobody = Actor("", "rect")
         this.nobody.visible = false
         this.nobody.world = this
@@ -1112,13 +1314,16 @@ class World {
             this.playFile("play", name)
         }
     }
-    function playFile(string what, string name) -> void {
+    function playFile(string what, string name) -> void { this.playPart(what, name, -1.0) }
+    // percent가 0 이상이면 그 크기로
+    function playPart(string what, string name, float percent) -> void {
         sources.Source s = this.shelf().find(name)
+        int loud = int(minFloat(maxFloat(percent, 0.0), 100.0) + 0.5)
         if (s == null || !sources.isSound(s.file)) {
             this.note("소리 '${name}'이(가) 없어요")
         } else if (!(s.file in this.loaded)) {
             this.note("'${s.name}' 소스를 로드하지 않고 틀었어요")
-        } else if (!this.sound.tell(what, this.shelf().path(s))) {
+        } else if (!(what == "loop" ? this.sound.loop(this.shelf().path(s), loud) : this.sound.tell(what, this.shelf().path(s) + (percent < 0.0 ? "" : "\t${loud}")))) {
             this.note("mikasound.exe가 없어서 소리 파일을 틀 수 없어요")
         }
     }
@@ -1260,8 +1465,11 @@ class World {
         this.camBox = []
         this.turned = []
         this.shake = 0.0
+        this.vigor = vigor.Bar()
+        this.vigorOf = null
         this.ended = ""
         this.space.reset()
+        this.input.lockFor = 0.0
         this.build(name)
         if (withCode) {
             for a in this.actors {
@@ -1273,6 +1481,7 @@ class World {
     function start(string scene) -> void {
         this.now = 0.0
         this.rest = 0.0
+        this.between = 1.0
         this.again = false
         this.next = ""
         this.pace = 1.0
@@ -2320,6 +2529,7 @@ class World {
             return
         }
         this.now += 1.0 / 60.0
+        if (this.vigor.on && this.vigorOf != null) { this.vigor.step(this.vigorOf.climbPower, this.vigorOf.climbExtra, this.vigorOf.ails) }
         if (this.ended != "") {
             bool go = this.input.clicked || "space" in this.input.pressed || "enter" in this.input.pressed
             this.sparksTick()
@@ -2451,6 +2661,9 @@ class World {
             this.rest -= 1.0 / 60.0
             this.tick()
         }
+        // 다음 틱까지 얼마나 왔는가. 1인칭 화면을 그 사이로 그린다
+        this.between = this.rest * 60.0
+        this.space.glance()
     }
 
     // ---- 그리기 ----
@@ -2548,6 +2761,10 @@ class World {
                 g.outline(bx, by, a.w * k, a.h * k, a.isFloor() ? "#51cf66" : (a.visible ? "#ff6b6b" : "#868e96"), 1.5)
                 g.text(a.name + (a.stateNow == "" ? "" : " [" + a.stateNow + "]"), bx, by - 15.0, 11.0, "#ff6b6b")
             }
+        }
+        if (this.vigor.on && this.vigorOf != null && !this.vigorOf.dead) {
+            sources.Source src = this.vigor.sheet == "" ? null : this.shelf().find(this.vigor.sheet)
+            this.vigor.draw(g, src == null ? -1 : g.image(this.shelf().path(src)), x, y, w, h, this.ticks)
         }
         float cover = this.fadeNow()
         if (cover > 0.0) { g.rectAlpha(x, y, w, h, 0.0, this.fadeHex, cover) }
