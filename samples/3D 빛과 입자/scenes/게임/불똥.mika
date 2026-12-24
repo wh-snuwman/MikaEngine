@@ -1,0 +1,22 @@
+import MikaEngine
+from project import Vars
+
+class Sparks : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("불똥", "box")
+        Vars this.vars = vars
+        this.place(290, 20, 4, 4)
+        this.setColor("#4a3426")
+        this.z = 90
+        this.d = 4
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.setAlpha(0)
+            this.startParticles("sparks")
+            this.setParticles("rate", 14)
+            this.setParticles("spread", 40)
+        })
+    }
+}

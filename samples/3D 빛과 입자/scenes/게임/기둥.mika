@@ -1,0 +1,20 @@
+import MikaEngine
+from project import Vars
+
+class Pillar : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("기둥", "box")
+        Vars this.vars = vars
+        this.place(-250, 90, 50, 180)
+        this.setColor("#8f8a80")
+        this.z = -70
+        this.d = 50
+        this.physics = "solid"
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.setSurface(0, 80)
+        })
+    }
+}

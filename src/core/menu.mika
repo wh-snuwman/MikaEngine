@@ -57,6 +57,8 @@ class Menu {
         float this.mx = 0.0
         float this.my = 0.0
         int this.held = 0
+        bool this.detailed = false      // 그 옆에 그린 양도 보인다
+        string this.facts = ""
         bool this.meter = false         // 초당 장수를 보인다
         int this.frames = 0
         float this.since = 0.0
@@ -198,7 +200,7 @@ class Menu {
                 this.frames = 0
                 this.since = now
             }
-            string s = "${this.rate} FPS"
+            string s = this.detailed && this.facts != "" ? "${this.facts}   ${this.rate} FPS" : "${this.rate} FPS"
             float tw = g.textWidth(s, 17.0 * k, true)
             g.rectAlpha(x + w - tw - 32.0 * k, y + 14.0 * k, tw + 18.0 * k, 28.0 * k, 7.0 * k, "#10181c", 0.45)
             g.bold(s, x + w - tw - 23.0 * k, y + 18.0 * k, 17.0 * k, INK())

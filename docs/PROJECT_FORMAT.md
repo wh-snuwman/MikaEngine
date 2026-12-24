@@ -132,6 +132,10 @@ class Star : MikaEngine.GameObject {
 - this.setFlip(string): left 또는 right
 - this.particles(string, float): 조각이 터진다
 - this.emitParticles(string, float, float, float, float, float, float, float): 방향과 수명을 정한다. 불꽃, 연기, 먼지
+- this.startParticles(string): 불, 연기, 먼지, 비, 눈, 불똥, 물보라, 나뭇잎. 오브젝트를 따라다닌다. 비와 눈은 플레이어에 붙인다
+- this.setParticles(string, float): 초당 개수, 수명, 크기, 빠르기, 퍼짐, 중력, 바람. 입자 내기 다음에 쓴다
+- this.setParticleColors(string, string): 나올 때의 색과 사라질 때의 색
+- this.stopParticles(): 이미 나온 것은 제 수명대로 사라진다
 - this.playSound(string): jump coin hit win lose click laser powerup 또는 로드한 소리 소스(wav, mp3). 여러 번 부르면 겹쳐 난다
 - this.playSoundAt(string, float): 로드한 소리 소스를 이 크기로 튼다. 0~100
 - this.loopSound(string, float): 바람이나 파도처럼 끊김 없이 이어진다. 여러 개를 함께 낼 수 있고 다시 부르면 크기가 서서히 바뀐다. 0이면 끝난다
@@ -199,6 +203,10 @@ class Star : MikaEngine.GameObject {
 - this.plantTerrain(string, float): 3D. pine 바늘잎나무, tree 넓은잎나무, rock 바위, grass 풀. 알맞은 자리에만 심는다. 지형을 만든 다음에 쓴다
 - this.setGlow(string, float): 3D. 이 오브젝트가 둘레를 비춘다. 범위 0이면 끈다. 한 화면에 8개까지
 - this.setGloss(float): 3D. 0 무광, 100 매끈한 표면
+- this.setSurface(float, float): 3D. 금속 0은 돌이나 나무, 100은 쇠. 거칠기 0은 거울, 100은 분필. 둘레의 하늘이 비친다. 금속이 0보다 작으면 되돌린다
+- this.setShine(string, float): 3D. 100을 넘으면 빛 번짐과 함께 둘레가 빛난다. 다른 오브젝트를 비추지는 않는다. 0이면 끈다
+- this.setSway(float, float): 3D. 밑동은 그대로 있고 위로 갈수록 휜다. 풀과 나무. 폭 0이면 멈춘다
+- this.scatterCopies(float, float): 3D. 바닥에 맞추어 크기와 방향을 조금씩 다르게 그린다. 수천 개도 가볍다. 부딪히지 않는다. 0이면 지운다
 - this.cameraGoToXYZ(float, float, float): 3D. 따라가기를 끄고 그곳을 가운데에 둔다
 - this.cameraAngle(float, float): 3D. 좌우 0은 앞(-z)을 보고 +면 왼쪽으로 돈다. 위아래는 90이면 바로 위에서 내려다본다. 처음은 0, 20
 - this.cameraTurn(float, float): 3D. 지금 각도에 더한다. 반복 안에서 쓴다
@@ -214,6 +222,9 @@ class Star : MikaEngine.GameObject {
 - this.setSunShadows(float, string): 3D. 물체와 땅에 지는 진짜 그림자. 거리는 카메라에서 그림자가 보이는 곳까지이고 0이면 끈다. 짧을수록 또렷하다. 품질은 low medium high
 - this.setSky(string, string): 3D. 배경색 대신 위에서 지평선으로 이어지는 하늘과 해를 그린다
 - this.setFog(string, float, float, float): 3D. 거리만큼 떨어지면 거의 보이지 않는다. 0이면 끈다. 두께가 0보다 크면 바닥 높이까지 깔리고 그 위로 옅어진다
+- this.setTone(float, float): 3D. 밝은 빛이 하얗게 뭉개지지 않고, 빛나는 것 둘레가 번진다. 밝기 0이면 끈다
+- this.setCornerShade(float, float): 3D. 벽과 바닥이 만나는 구석, 물건 사이의 틈을 어둡게 한다. 폭 0이면 끈다
+- this.setGraphicsQuality(string): 3D. 게임이 정한 그림자, 번짐, 구석 그늘을 사양에 맞게 줄인다. 높음은 모두 그대로
 - this.setTime(float): 3D. 0~24. 해와 달의 자리, 하늘과 안개의 색, 그늘의 밝기를 함께 바꾼다. 조금씩 늘리면 하루가 흐른다
 - this.showShadows(bool): 3D. 움직이는 오브젝트 아래의 둥근 그림자
 

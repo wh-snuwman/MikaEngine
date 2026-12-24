@@ -1,0 +1,19 @@
+import MikaEngine
+from project import Vars
+
+class Metal4 : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("쇠구슬4", "sphere")
+        Vars this.vars = vars
+        this.place(100, 38, 76, 76)
+        this.setColor("#ffd38a")
+        this.z = 20
+        this.d = 76
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.setSurface(100, 70)
+        })
+    }
+}

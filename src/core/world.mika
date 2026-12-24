@@ -10,6 +10,7 @@ from core.sound import Sound
 import core.sources
 import core.solid
 import core.vigor
+import core.spray
 import core.menu
 import MikaMath
 import MikaTerrain
@@ -178,6 +179,9 @@ class Space {
     function setAir(string bounce, float haze, float clouds) -> void {}
     function eyeHeight(float n) -> void {}
     function glowSparks(bool on) -> void {}
+    function setTone(float exposure, float bloom) -> void {}
+    function setCornerShade(float radius, float strength) -> void {}
+    function setGrade(string level) -> void {}
     function autoQuality(float fps, float low) -> void {}
     function fixQuality(float percent) -> void {}
     function quality() -> float { return 1.0 }
@@ -329,6 +333,18 @@ class Actor {
         Color this.glow = null          // 내는 빛
         float this.glowFar = 0.0
         float this.gloss = 0.0
+        // 물리 기반 재질. metal이 0보다 작으면 gloss를 쓰는 보통 모습
+        float this.metal = -1.0
+        float this.rough = 1.0
+        bool this.fileLook = false      // 모델 파일에 적힌 재질 그대로
+        string this.relief = ""         // 요철 그림 소스
+        float this.reliefStrength = 1.0
+        Color this.shine = null         // 스스로 내는 빛
+        float this.shineStrength = 0.0
+        float this.sway = 0.0           // 바람에 꼭대기가 움직이는 폭
+        float this.swaySpeed = 1.0
+        gfx.Crowd this.crowd = null     // 같은 모습을 더 그리는 자리들
+        spray.Spray this.spray = null   // 계속 나오는 입자
         bool this.flipped = false
         bool this.onGround = false
         int this.air = 99               // 땅에서 떨어진 뒤 지난 틱
@@ -913,6 +929,103 @@ class Actor {
         this.glowFar = range
     }
     function setGloss(float percent) -> void { this.gloss = minFloat(maxFloat(percent, 0.0), 100.0) / 100.0 }
+    // 물리 기반 재질. metal 0은 돌이나 나무, 100은 쇠. rough 0은 거울, 100은 분필. metal이 0보다 작으면 되돌린다
+    function setSurface(float metal, float rough) -> void {
+        this.metal = metal < 0.0 ? -1.0 : minFloat(metal, 100.0) / 100.0
+        this.rough = minFloat(maxFloat(rough, 0.0), 100.0) / 100.0
+        this.fileLook = false
+    }
+    // 3D 모델 파일에 적힌 재질(금속, 거칠기, 요철, 빛)과 그 그림을 그대로 쓴다
+    function useModelSurface(bool on) -> void { this.fileLook = on }
+    // 요철 그림(노멀 맵) 소스를 입힌다. ""이면 벗긴다
+    function setRelief(string image, float percent) -> void {
+        this.relief = image
+        this.reliefStrength = percent / 100.0
+    }
+    // 스스로 내는 빛. 100%를 넘으면 setTone의 번짐으로 둘레가 빛난다. 0이면 끈다
+    function setShine(string hex, float percent) -> void {
+        this.shine = percent > 0.0 ? gfx.parseColor(hex) : null
+        this.shineStrength = maxFloat(percent, 0.0) / 100.0
+    }
+    // 바람에 흔들린다. 꼭대기가 amount만큼 움직이고 밑동은 그대로다. 0이면 멈춘다
+    function setSway(float amount, float speed) -> void {
+        this.sway = amount
+        this.swaySpeed = speed
+    }
+    // 이 모습을 여러 곳에 더 그린다. 하나에 여덟: x y z rx ry rz 크기(1이 보통) 밝기(1이 보통). 부딪히지 않고 움직이지 않는다
+    function setCopies(list<float> places) -> void {
+        if (places.len() % 8 != 0) {
+            this.world.note("${this.name}: setCopies에는 하나에 여덟 수가 필요해요: x y z rx ry rz 크기 밝기")
+            return
+        }
+        if (places.len() == 0) {
+            this.crowd = null
+            return
+        }
+        if (this.crowd == null) { this.crowd = gfx.Crowd() }
+        this.crowd.places = places
+        this.crowd.version += 1
+    }
+    function copyCount() -> int { return this.crowd == null ? 0 : this.crowd.places.len() / 8 }
+    // 둘레 radius 안의 바닥에 count개를 흩뿌려 더 그린다. 가파른 곳에는 놓지 않는다. 0이면 지운다
+    function scatterCopies(float count, float radius) -> void {
+        if (!this.world.space.on) {
+            this.world.note("${this.name}: 흩뿌리기는 3D 게임에서만 됩니다")
+            return
+        }
+        list<float> out = []
+        MikaMath.Vec3 down = MikaMath.vec(0.0, -1.0, 0.0)
+        for i in (1..minInt(int(count), 20000)) {
+            float far = sqrt(this.world.rand()) * radius
+            float turn = this.world.rand() * 360.0
+            float size = 0.7 + this.world.rand() * 0.6
+            float spin = this.world.rand() * 360.0
+            float light = 0.85 + this.world.rand() * 0.3
+            float x = this.x + cosDeg(turn) * far
+            float z = this.z + sinDeg(turn) * far
+            MikaMath.Hit hit = this.castRay(MikaMath.vec(x, this.y + radius, z), down, radius * 2.0 + this.h)
+            if (hit == null || hit.normal.y < 0.7) { continue }
+            for v in [x, hit.at.y + this.h * size / 2.0, z, 0.0, spin, 0.0, size, light] { out.push(v) }
+        }
+        this.setCopies(out)
+    }
+    // 입자를 계속 낸다: fire smoke dust rain snow sparks splash leaves
+    function startParticles(string kind) -> void {
+        if (!(kind in spray.kinds())) {
+            this.world.note("${this.name}: 모르는 입자예요: ${kind}")
+            return
+        }
+        if (this.spray != null && this.spray.kind == kind) {
+            this.spray.on = true
+            return
+        }
+        if (this.spray != null) { this.spray.on = false }
+        this.spray = spray.Spray(kind, this.id)
+        this.world.addSpray(this.spray, this)
+    }
+    // 새로 나오는 것만 멈춘다. 이미 나온 것은 제 수명대로 사라진다
+    function stopParticles() -> void { if (this.spray != null) { this.spray.on = false } }
+    // rate(초당 개수) life(초) size endSize stretch speed angle spread gravity drag(%) wind spin alpha(%) area height
+    function setParticles(string name, float value) -> void {
+        if (this.spray == null || !(name in spray.names())) {
+            this.world.note(this.spray == null ? "${this.name}: startParticles를 먼저 쓰세요" : "${this.name}: 모르는 입자 값이에요: ${name}")
+            return
+        }
+        this.spray.set[name] = value
+    }
+    function setParticleColors(string from_, string to) -> void {
+        if (this.spray == null) { return }
+        this.spray.from_ = gfx.parseColor(from_)
+        this.spray.to = gfx.parseColor(to)
+    }
+    // 둥근 점 대신 그림. 칸으로 나누면 사는 동안 차례로 보인다
+    function setParticleImage(string image, float cols, float rows) -> void {
+        if (this.spray == null) { return }
+        this.spray.image = image
+        this.spray.cols = maxInt(int(cols), 1)
+        this.spray.rows = maxInt(int(rows), 1)
+    }
+    function particleCount() -> int { return this.spray == null ? 0 : this.spray.count() }
     function setScale(float percent) -> void {
         float k = maxFloat(percent, 1.0) / 100.0
         this.w = this.baseW * k
@@ -1018,6 +1131,17 @@ class Actor {
     function setEyeHeight(float height) -> void { this.world.space.eyeHeight(height) }
     // 3D 입자를 네모 대신 부드럽게 빛나는 점으로 그린다. 불, 반딧불
     function setSoftParticles(bool on) -> void { this.world.space.glowSparks(on) }
+    // 화면의 밝기 %와 밝은 것 둘레의 번짐 %. 흰색보다 밝은 빛도 부드럽게 보인다. 밝기 0이면 끈다
+    function setTone(float exposure, float bloom) -> void { this.world.space.setTone(exposure, bloom) }
+    // 폭이 radius보다 좁은 구석과 틈을 어둡게 한다. 0이면 끈다
+    function setCornerShade(float radius, float percent) -> void { this.world.space.setCornerShade(radius, percent) }
+    // 그래픽 품질 low medium high. 게임이 정한 그림자, 번짐, 구석 그늘을 사양에 맞게 줄인다. high는 모두 그대로다
+    function setGraphicsQuality(string level) -> void { this.world.space.setGrade(level) }
+    // 초당 장수에 그래픽 카드가 쓴 시간, 삼각형과 입자의 수까지 보인다
+    function showStats(bool on) -> void {
+        this.world.menu.meter = on
+        this.world.menu.detailed = on
+    }
     // 발밑의 둥근 그림자
     function setSpotShadows(bool on) -> void { this.world.space.setShadows(on) }
     // 모델의 정점 색을 땅의 재료 넷이 섞인 양으로 보고 칠한다. ragged는 경계가 거친 정도(0~1)
@@ -1275,6 +1399,7 @@ class World {
         dict<string:list<Actor>> this.groups = {}   // 이름과 "#태그"로 찾는다
         list<Script> this.scripts = []
         list<Spark> this.sparks = []
+        list<spray.Spray> this.sprays = []
         list<Tween> this.tweens = []
         list<Letter> this.letters = []
         list<string> this.log = []      // 문제
@@ -1475,6 +1600,19 @@ class World {
         a.glow = s.glow
         a.glowFar = s.glowFar
         a.gloss = s.gloss
+        a.metal = s.metal
+        a.rough = s.rough
+        a.fileLook = s.fileLook
+        a.relief = s.relief
+        a.reliefStrength = s.reliefStrength
+        a.shine = s.shine
+        a.shineStrength = s.shineStrength
+        a.sway = s.sway
+        a.swaySpeed = s.swaySpeed
+        if (s.spray != null) {
+            a.spray = s.spray.twin(a.id)
+            this.addSpray(a.spray, a)
+        }
         a.angle = s.angle
         a.alpha = s.alpha
         a.visible = true
@@ -1519,6 +1657,7 @@ class World {
         this.groups = {}
         this.scripts = []
         this.sparks = []
+        this.sprays = []
         this.tweens = []
         this.letters = []
         this.camX = 0.0
@@ -1926,6 +2065,40 @@ class World {
             this.deepen(s, z)
             this.sparks.push(s)
         }
+    }
+    function addSpray(spray.Spray s, Actor a) -> void {
+        s.x = a.x
+        s.y = a.y
+        s.z = a.z
+        this.sprays.push(s)
+    }
+    function particlesNow() -> int {
+        int n = this.sparks.len()
+        for s in this.sprays { n += s.count() }
+        return n
+    }
+    function spraysTick() -> void {
+        if (this.sprays.len() == 0) { return }
+        for s in this.sprays { s.kept = false }
+        for a in this.actors {
+            if (a.spray == null || a.dead) { continue }
+            a.spray.kept = true
+            a.spray.shown = a.visible
+            a.spray.x = a.x
+            a.spray.y = a.y
+            a.spray.z = a.z
+        }
+        int room = spray.MOST() - this.particlesNow()
+        bool gone = false
+        for s in this.sprays {
+            // 주인이 없으면 새로 내지 않고, 나온 것은 끝까지 둔다
+            if (!s.kept) { s.on = false }
+            int before = s.count()
+            this.seed = s.step(this.seed, this.space.on, s.shown ? maxInt(room, 0) : 0)
+            room -= maxInt(s.count() - before, 0)
+            if (!s.kept && s.count() == 0) { gone = true }
+        }
+        if (gone) { this.sprays = this.sprays.filter(function(spray.Spray s) -> bool { return s.kept || s.count() > 0 }) }
     }
     // 3D에서는 조각이 바닥의 아무 쪽으로나 퍼진다
     function deepen(Spark s, float z) -> void {
@@ -2704,11 +2877,18 @@ class World {
             this.load(to, true)
         }
     }
+    // 로드한 그림 소스. 없으면 -1
+    function pictureOf(Gfx g, string image) -> int {
+        sources.Source src = this.shelf().find(image)
+        if (src == null || !(this.anySource || src.file in this.loaded)) { return -1 }
+        return g.image(this.shelf().path(src))
+    }
     // 화면이 범위보다 넓으면 가운데에 둔다
     function boxed(float v, float lo, float hi, float half) -> float {
         return hi - lo <= half * 2.0 ? (lo + hi) / 2.0 : minFloat(maxFloat(v, lo + half), hi - half)
     }
     function sparksTick() -> void {
+        this.spraysTick()
         bool gone = false
         for s in this.sparks {
             s.x += s.vx
@@ -2834,6 +3014,10 @@ class World {
                     this.drawActor(g, a, cx, cy, z, true)
                 }
             }
+        }
+        for s in this.sprays {
+            if (this.space.on) { break }
+            s.draw(g, cx, cy, z, s.image == "" ? -1 : this.pictureOf(g, s.image))
         }
         for p in this.sparks {
             if (this.space.on) { break }

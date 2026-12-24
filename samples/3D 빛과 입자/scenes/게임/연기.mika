@@ -1,0 +1,21 @@
+import MikaEngine
+from project import Vars
+
+class Smoke : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("연기", "box")
+        Vars this.vars = vars
+        this.place(290, 70, 4, 4)
+        this.setColor("#4a3426")
+        this.z = 90
+        this.d = 4
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.setAlpha(0)
+            this.startParticles("smoke")
+            this.setParticles("wind", 0.4)
+        })
+    }
+}

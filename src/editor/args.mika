@@ -1,6 +1,7 @@
 // 블록의 값 칸 읽고 쓰기
 import core.blocks
 import core.vigor
+import core.spray
 import core.doll
 import core.gfx
 import core.sources
@@ -72,6 +73,8 @@ function choices(Session app, string kind) -> list<string> {
     if (kind == "flip") { return ["left", "right"] }
     if (kind == "hull") { return ["mesh", "box"] }
     if (kind == "ailment") { return vigor.names() }
+    if (kind == "spray") { return spray.kinds() }
+    if (kind == "sprayvalue") { return spray.names() }
     if (kind == "quality") { return ["low", "medium", "high"] }
     if (kind == "plant") { return ["pine", "tree", "rock", "grass"] }
     if (kind == "mulop") { return ["*=", "/="] }

@@ -1,0 +1,20 @@
+import MikaEngine
+from project import Vars
+
+class Lamp : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("등불", "sphere")
+        Vars this.vars = vars
+        this.place(-250, 200, 34, 34)
+        this.setColor("#66d9e8")
+        this.z = -70
+        this.d = 34
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.setShine("#7be8ff", 420)
+            this.setGlow("#66d9e8", 300)
+        })
+    }
+}

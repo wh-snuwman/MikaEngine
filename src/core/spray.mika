@@ -1,0 +1,260 @@
+// 계속 나오는 입자: 불, 연기, 먼지, 비, 눈, 불똥, 물보라, 나뭇잎. 오브젝트 하나에 하나씩 붙는다
+import core.gfx
+import core.solid
+from core.gfx import Gfx, Color
+
+function kinds() -> list<string> { return ["fire", "smoke", "dust", "rain", "snow", "sparks", "splash", "leaves"] }
+function label(string kind) -> string {
+    dict<string:string> d = {"fire": "불", "smoke": "연기", "dust": "먼지", "rain": "비", "snow": "눈", "sparks": "불똥", "splash": "물보라", "leaves": "나뭇잎"}
+    return kind in d ? d[kind] : kind
+}
+// startParticles 다음에 하나씩 고칠 수 있는 값
+function names() -> list<string> { return ["rate", "life", "size", "endSize", "stretch", "speed", "angle", "spread", "gravity", "drag", "wind", "spin", "alpha", "area", "height"] }
+function valueLabel(string name) -> string {
+    dict<string:string> d = {
+        "rate": "초당 개수", "life": "수명(초)", "size": "처음 크기", "endSize": "끝 크기", "stretch": "길쭉함", "speed": "빠르기", "angle": "나가는 각도",
+        "spread": "퍼짐", "gravity": "중력", "drag": "느려짐(%)", "wind": "바람", "spin": "돌기", "alpha": "불투명도(%)", "area": "나오는 폭", "height": "나오는 높이"
+    }
+    return name in d ? d[name] : name
+}
+// 한 게임에 떠 있을 수 있는 입자의 수
+function MOST() -> int { return 4000 }
+// 입자 하나의 수: x y z  vx vy vz  지난 틱  사는 틱  크기의 배수  각도  도는 빠르기
+function ONE() -> int { return 11 }
+
+class Spray {
+    function init(string kind, int owner) {
+        string this.kind = kind
+        int this.owner = owner          // 오브젝트의 id
+        bool this.on = true
+        bool this.kept = true           // 주인이 살아 있다
+        bool this.shown = true          // 주인이 보인다
+        float this.x = 0.0
+        float this.y = 0.0
+        float this.z = 0.0
+        list<float> this.dots = []
+        float this.debt = 0.0           // 아직 내지 못한 입자
+        Color this.from_ = gfx.parseColor("#ffffff")
+        Color this.to = gfx.parseColor("#ffffff")
+        bool this.glow = false          // 빛을 더한다
+        bool this.lit = false           // 둘레의 밝기를 따른다
+        string this.image = ""
+        int this.cols = 1
+        int this.rows = 1
+        dict<string:float> this.set = {
+            "rate": 20.0, "life": 1.0, "size": 12.0, "endSize": 12.0, "stretch": 1.0, "speed": 1.0, "angle": 90.0, "spread": 20.0,
+            "gravity": 0.0, "drag": 0.0, "wind": 0.0, "spin": 0.0, "alpha": 100.0, "area": 0.0, "height": 0.0
+        }
+        if (kind == "fire") {
+            this.dress("#ffc24a", "#d8300c", true, false)
+            this.shape(45.0, 0.8, 26.0, 6.0, 1.6, 22.0, -0.01, 90.0)
+            this.set["area"] = 10.0
+        } else if (kind == "smoke") {
+            this.dress("#7d8288", "#c4c8cc", false, true)
+            this.shape(14.0, 3.0, 24.0, 90.0, 1.0, 18.0, -0.002, 45.0)
+            this.set["spin"] = 20.0
+        } else if (kind == "dust") {
+            this.dress("#c4b190", "#d8cab0", false, true)
+            this.shape(20.0, 1.2, 14.0, 46.0, 1.2, 160.0, 0.0, 35.0)
+            this.set["drag"] = 5.0
+            this.set["area"] = 20.0
+        } else if (kind == "rain") {
+            this.dress("#bcd3e8", "#bcd3e8", false, true)
+            this.shape(500.0, 0.8, 1.6, 1.6, 15.0, 2.0, 0.0, 45.0)
+            this.set["angle"] = -90.0
+            this.set["stretch"] = 26.0
+            this.set["area"] = 900.0
+            this.set["height"] = 420.0
+        } else if (kind == "snow") {
+            this.dress("#ffffff", "#ffffff", false, true)
+            this.shape(130.0, 6.0, 5.0, 5.0, 1.2, 50.0, 0.0, 90.0)
+            this.set["angle"] = -90.0
+            this.set["area"] = 900.0
+            this.set["height"] = 340.0
+        } else if (kind == "sparks") {
+            this.dress("#ffe08a", "#ff5a1a", true, false)
+            this.shape(40.0, 0.7, 4.0, 1.0, 5.0, 70.0, 0.18, 100.0)
+        } else if (kind == "splash") {
+            this.dress("#d8f0ff", "#ffffff", false, true)
+            this.shape(60.0, 0.6, 7.0, 3.0, 4.5, 40.0, 0.22, 80.0)
+        } else if (kind == "leaves") {
+            this.dress("#7fae45", "#c98a2b", false, true)
+            this.shape(6.0, 5.0, 9.0, 9.0, 1.2, 80.0, 0.012, 100.0)
+            this.set["angle"] = -90.0
+            this.set["drag"] = 2.0
+            this.set["spin"] = 160.0
+            this.set["stretch"] = 0.55
+            this.set["area"] = 400.0
+            this.set["height"] = 160.0
+        }
+    }
+    function dress(string from_, string to, bool glow, bool lit) -> void {
+        this.from_ = gfx.parseColor(from_)
+        this.to = gfx.parseColor(to)
+        this.glow = glow
+        this.lit = lit
+    }
+    function shape(float rate, float life, float size, float endSize, float speed, float spread, float gravity, float alpha) -> void {
+        this.set["rate"] = rate
+        this.set["life"] = life
+        this.set["size"] = size
+        this.set["endSize"] = endSize
+        this.set["speed"] = speed
+        this.set["spread"] = spread
+        this.set["gravity"] = gravity
+        this.set["alpha"] = alpha
+    }
+    // 같은 설정으로 다른 오브젝트에 붙일 것
+    function twin(int owner) -> Spray {
+        Spray out = Spray(this.kind, owner)
+        for n in names() { out.set[n] = this.set[n] }
+        out.from_ = this.from_
+        out.to = this.to
+        out.image = this.image
+        out.cols = this.cols
+        out.rows = this.rows
+        out.on = this.on
+        return out
+    }
+    function count() -> int { return this.dots.len() / ONE() }
+
+    // 한 틱. seed를 받아 새 seed를 준다. room은 더 나올 수 있는 입자의 수
+    function step(int seed, bool deep, int room) -> int {
+        float pull = this.set["gravity"]
+        float keep = 1.0 - minFloat(maxFloat(this.set["drag"], 0.0), 100.0) / 100.0
+        float wind = this.set["wind"]
+        float drift = this.kind == "snow" || this.kind == "leaves" ? 0.03 : 0.0
+        int n = this.count()
+        int i = 0
+        while (i < n) {
+            int k = i * ONE()
+            float age = this.dots[k + 6] + 1.0
+            if (age >= this.dots[k + 7]) {
+                // 끝난 자리에 맨 뒤의 것을 옮긴다
+                n -= 1
+                for j in (0..ONE() - 1) { this.dots[k + j] = this.dots[n * ONE() + j] }
+                for j in (1..ONE()) { this.dots.pop() }
+                continue
+            }
+            float vx = this.dots[k + 3] * keep
+            float vy = this.dots[k + 4] * keep - pull
+            float vz = this.dots[k + 5] * keep
+            if (drift > 0.0) {
+                vx += solid.sinOf(age * 0.05 + this.dots[k + 9]) * drift
+                if (deep) { vz += solid.cosOf(age * 0.043 + this.dots[k + 9]) * drift }
+            }
+            this.dots[k] = this.dots[k] + vx + wind
+            this.dots[k + 1] = this.dots[k + 1] + vy
+            this.dots[k + 2] = this.dots[k + 2] + vz
+            this.dots[k + 3] = vx
+            this.dots[k + 4] = vy
+            this.dots[k + 5] = vz
+            this.dots[k + 6] = age
+            i += 1
+        }
+        if (this.on) {
+            this.debt += maxFloat(this.set["rate"], 0.0) / 60.0
+            int more = int(this.debt)
+            this.debt -= float(more)
+            seed = this.add(seed, deep, minInt(more, room))
+        }
+        return seed
+    }
+    // 입자를 count개 낸다
+    function add(int seed, bool deep, int count) -> int {
+        float half = this.set["spread"] / 2.0
+        float area = this.set["area"]
+        for i in (1..count) {
+            list<float> r = []
+            for k in (1..8) {
+                seed = seed * 48271 % 2147483647
+                r.push(float(seed - 1) / 2147483646.0)
+            }
+            float turn = (this.set["angle"] + (r[0] - 0.5) * 2.0 * half) * 0.01745329252
+            float v = this.set["speed"] * (0.7 + r[1] * 0.6)
+            float side = solid.cosOf(turn) * v
+            float round_ = r[2] * 6.2831853
+            float vx = side
+            float vz = 0.0
+            if (deep) {
+                // 정한 방향을 축으로 하는 원뿔 안
+                float lean = this.set["angle"] * 0.01745329252
+                float off = r[0] * half * 0.01745329252
+                float along = solid.cosOf(off) * v
+                float out = solid.sinOf(off) * v
+                vx = solid.cosOf(lean) * along - solid.sinOf(lean) * out * solid.cosOf(round_)
+                vz = out * solid.sinOf(round_)
+                turn = 0.0
+                this.dots.push(this.x + (r[3] - 0.5) * area)
+                this.dots.push(this.y + this.set["height"])
+                this.dots.push(this.z + (r[4] - 0.5) * area)
+                this.dots.push(vx)
+                this.dots.push(solid.sinOf(lean) * along + solid.cosOf(lean) * out * solid.cosOf(round_))
+            } else {
+                this.dots.push(this.x + (r[3] - 0.5) * area)
+                this.dots.push(this.y + this.set["height"])
+                this.dots.push(0.0)
+                this.dots.push(vx)
+                this.dots.push(solid.sinOf(turn) * v)
+            }
+            this.dots.push(vz)
+            this.dots.push(0.0)
+            this.dots.push(maxFloat(this.set["life"] * 60.0 * (0.75 + r[5] * 0.5), 1.0))
+            this.dots.push(0.75 + r[6] * 0.5)
+            this.dots.push(this.set["spin"] == 0.0 ? 0.0 : r[7] * 6.2831853)
+            this.dots.push(this.set["spin"] * 0.0002909 * (r[7] < 0.5 ? -1.0 : 1.0))
+        }
+        return seed
+    }
+
+    // ---- 그리기 ----
+
+    // 처음에 떠오르고 끝에 사라지는 정도
+    function strength(float t) -> float { return minFloat(t * 8.0, 1.0) * minFloat((1.0 - t) * 2.5, 1.0) * this.set["alpha"] / 100.0 }
+    // 3D에서 그림들로 그릴 수. 색은 빛의 양으로 바꾼다
+    function sprites() -> list<float> {
+        list<float> out = []
+        int cells = this.cols * this.rows
+        list<float> a = [pow(this.from_.r, 2.2), pow(this.from_.g, 2.2), pow(this.from_.b, 2.2)]
+        list<float> b = [pow(this.to.r, 2.2), pow(this.to.g, 2.2), pow(this.to.b, 2.2)]
+        float s0 = this.set["size"]
+        float s1 = this.set["endSize"]
+        float tall = this.set["stretch"]
+        for i in (0..this.count() - 1) {
+            int k = i * ONE()
+            float t = this.dots[k + 6] / this.dots[k + 7]
+            out.push(this.dots[k])
+            out.push(this.dots[k + 1])
+            out.push(this.dots[k + 2])
+            out.push(maxFloat((s0 + (s1 - s0) * t) * this.dots[k + 8], 0.01))
+            out.push(tall)
+            out.push(this.dots[k + 9] + this.dots[k + 10] * this.dots[k + 6])
+            out.push(floor(t * float(cells)))
+            out.push(a[0] + (b[0] - a[0]) * t)
+            out.push(a[1] + (b[1] - a[1]) * t)
+            out.push(a[2] + (b[2] - a[2]) * t)
+            out.push(this.strength(t))
+        }
+        return out
+    }
+    // 2D에서 그린다. picture가 -1이면 둥근 점
+    function draw(Gfx g, float cx, float cy, float zoom, int picture) -> void {
+        int cells = this.cols * this.rows
+        float s0 = this.set["size"]
+        float s1 = this.set["endSize"]
+        for i in (0..this.count() - 1) {
+            int k = i * ONE()
+            float t = this.dots[k + 6] / this.dots[k + 7]
+            float w = (s0 + (s1 - s0) * t) * this.dots[k + 8] * zoom
+            float x = cx + this.dots[k] * zoom
+            float y = cy - this.dots[k + 1] * zoom
+            float deg = (this.dots[k + 9] + this.dots[k + 10] * this.dots[k + 6]) * 57.2957795
+            if (picture >= 0) {
+                g.imageCell(picture, x, y, w, w * this.set["stretch"], deg, this.strength(t), false, this.cols, this.rows, minInt(int(t * float(cells)), cells - 1))
+                continue
+            }
+            Color c = Color(this.from_.r + (this.to.r - this.from_.r) * t, this.from_.g + (this.to.g - this.from_.g) * t, this.from_.b + (this.to.b - this.from_.b) * t, 1.0)
+            g.shapeAt(1, x, y, w, w * this.set["stretch"], deg, c, this.strength(t) * (this.set["size"] > 12.0 ? 0.5 : 1.0), 0.0, c, 0.0)
+        }
+    }
+}

@@ -1,0 +1,20 @@
+import MikaEngine
+from project import Vars
+
+class Wall : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("벽", "box")
+        Vars this.vars = vars
+        this.place(0, 70, 620, 140)
+        this.setColor("#8f8a80")
+        this.z = -120
+        this.d = 30
+        this.physics = "solid"
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.setSurface(0, 80)
+        })
+    }
+}

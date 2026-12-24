@@ -104,6 +104,14 @@ class Uploaded {
         int this.scene = 0
     }
 }
+// 한 모양을 여러 곳에 놓은 것. 자리가 바뀌면 version을 올린다
+class Crowd {
+    function init() {
+        int this.id = 0
+        int this.version = 1
+        list<float> this.places = []    // 하나에 여덟: x y z rx ry rz 크기 밝기
+    }
+}
 class Sheet3D {
     function init() {
         int this.target = -1
@@ -141,6 +149,8 @@ class Gfx {
         dict<string:int> this.models = {}
         dict<int:list<float>> this.modelBoxes = {}      // 모델이 차지하는 자리: 가운데 x y z, 크기 w h d
         dict<int:Uploaded> this.meshes = {}             // 게임이 직접 만든 메시
+        dict<int:Uploaded> this.crowds = {}             // 여러 곳에 놓은 모양
+        dict<int:string> this.crowdKeys = {}
         int this.meshIds = 0
         int this.scenes = 0
         dict<int:Sheet3D> this.sheets = {}              // 창마다 3D를 그려 두는 판
@@ -445,6 +455,46 @@ void main() {
             if (u.handle >= 0) { graphics.unloadModel(u.handle) }
             this.meshes.remove(id)
         }
+        for id in this.crowds.keys() {
+            Uploaded u = this.crowds[id]
+            if (this.scenes - u.scene < 300) { continue }
+            graphics.unloadCopies(u.handle)
+            this.crowds.remove(id)
+            this.crowdKeys.remove(id)
+        }
+    }
+    // 모양 model을 여러 곳에 놓은 것의 손잡이. box는 모양의 가운데와 크기의 배수(cx cy cz sx sy sz)
+    function crowd(Crowd c, int model, list<float> box) -> int {
+        if (c.id == 0) {
+            this.meshIds += 1
+            c.id = this.meshIds
+        }
+        string key = "${c.version} ${model} ${box[0]} ${box[1]} ${box[2]} ${box[3]} ${box[4]} ${box[5]}"
+        if (c.id in this.crowds) {
+            this.crowds[c.id].scene = this.scenes
+            if (this.crowdKeys[c.id] == key) { return this.crowds[c.id].handle }
+            graphics.unloadCopies(this.crowds[c.id].handle)
+        } else {
+            this.crowds[c.id] = Uploaded()
+        }
+        list<float> all = []
+        for i in (0..c.places.len() / 8 - 1) {
+            int k = i * 8
+            float size = c.places[k + 6]
+            list<float> b = solid.axesOf(c.places[k + 3], c.places[k + 4], c.places[k + 5])
+            float cx = box[0] * box[3] * size
+            float cy = box[1] * box[4] * size
+            float cz = box[2] * box[5] * size
+            for j in (0..2) { all.push(c.places[k + j] - b[j] * cx - b[3 + j] * cy - b[6 + j] * cz) }
+            for j in (3..5) { all.push(c.places[k + j]) }
+            for j in (3..5) { all.push(box[j] * size) }
+            all.push(c.places[k + 7])
+        }
+        Uploaded u = this.crowds[c.id]
+        u.scene = this.scenes
+        u.handle = graphics.createCopiesScaled(model, all)
+        this.crowdKeys[c.id] = key
+        return u.handle
     }
     // 한 변이 1인 기본 모양: box sphere cylinder plane
     function basic(string kind) -> int {

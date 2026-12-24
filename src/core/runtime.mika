@@ -1007,6 +1007,17 @@ class Runner : World {
         else if (op == "plant_terrain") { a.plantTerrain(raw, this.num(c, 1, a)) }
         else if (op == "glow") { a.setGlow(raw, this.num(c, 1, a)) }
         else if (op == "gloss") { a.setGloss(this.num(c, 0, a)) }
+        else if (op == "surface") { a.setSurface(this.num(c, 0, a), this.num(c, 1, a)) }
+        else if (op == "shine") { a.setShine(raw, this.num(c, 1, a)) }
+        else if (op == "sway") { a.setSway(this.num(c, 0, a), this.num(c, 1, a)) }
+        else if (op == "scatter") { a.scatterCopies(this.num(c, 0, a), this.num(c, 1, a)) }
+        else if (op == "start_particles") { a.startParticles(raw) }
+        else if (op == "set_particles") { a.setParticles(raw, this.num(c, 1, a)) }
+        else if (op == "particle_colors") { a.setParticleColors(raw, c.args[1].raw) }
+        else if (op == "stop_particles") { a.stopParticles() }
+        else if (op == "tone") { a.setTone(this.num(c, 0, a), this.num(c, 1, a)) }
+        else if (op == "corner_shade") { a.setCornerShade(this.num(c, 0, a), this.num(c, 1, a)) }
+        else if (op == "graphics_quality") { a.setGraphicsQuality(raw) }
         else if (op == "camera_xyz") { a.cameraGoToXYZ(this.num(c, 0, a), this.num(c, 1, a), this.num(c, 2, a)) }
         else if (op == "camera_angle") { a.cameraAngle(this.num(c, 0, a), this.num(c, 1, a)) }
         else if (op == "camera_turn") { a.cameraTurn(this.num(c, 0, a), this.num(c, 1, a)) }

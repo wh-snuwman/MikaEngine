@@ -1,0 +1,21 @@
+import MikaEngine
+from project import Vars
+
+class Leaves : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("나뭇잎", "box")
+        Vars this.vars = vars
+        this.place(0, 60, 4, 4)
+        this.setColor("#7fae45")
+        this.z = 60
+        this.d = 4
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.setAlpha(0)
+            this.startParticles("leaves")
+            this.setParticles("area", 900)
+        })
+    }
+}

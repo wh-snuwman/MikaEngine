@@ -1,0 +1,45 @@
+import MikaEngine
+from project import Vars
+import "바닥.mika" as o1
+import "풀.mika" as o2
+import "쇠구슬1.mika" as o3
+import "돌구슬1.mika" as o4
+import "쇠구슬2.mika" as o5
+import "돌구슬2.mika" as o6
+import "쇠구슬3.mika" as o7
+import "돌구슬3.mika" as o8
+import "쇠구슬4.mika" as o9
+import "돌구슬4.mika" as o10
+import "쇠구슬5.mika" as o11
+import "돌구슬5.mika" as o12
+import "벽.mika" as o13
+import "기둥.mika" as o14
+import "모닥불.mika" as o15
+import "연기.mika" as o16
+import "불똥.mika" as o17
+import "등불.mika" as o18
+import "나뭇잎.mika" as o19
+
+// 먼저 쓴 것이 뒤에 그려진다
+function build(MikaEngine.Game game, Vars vars) -> void {
+    game.background = "#101820"
+    game.add(function() -> MikaEngine.GameObject { return o1.Ground(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o2.Grass(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o3.Metal1(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o4.Stone1(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o5.Metal2(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o6.Stone2(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o7.Metal3(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o8.Stone3(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o9.Metal4(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o10.Stone4(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o11.Metal5(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o12.Stone5(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o13.Wall(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o14.Pillar(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o15.Fire(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o16.Smoke(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o17.Sparks(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o18.Lamp(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o19.Leaves(vars) })
+}

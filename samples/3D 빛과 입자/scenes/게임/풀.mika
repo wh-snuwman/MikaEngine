@@ -1,0 +1,21 @@
+import MikaEngine
+from project import Vars
+
+class Grass : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("풀", "box")
+        Vars this.vars = vars
+        this.place(0, 9, 2.5, 18)
+        this.setColor("#6f9a3c")
+        this.z = 0
+        this.d = 2.5
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.setSway(5, 1.6)
+            this.scatterCopies(6000, 700)
+            this.setCastShadow(false)
+        })
+    }
+}

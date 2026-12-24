@@ -1,0 +1,20 @@
+import MikaEngine
+from project import Vars
+
+class Fire : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("모닥불", "cylinder")
+        Vars this.vars = vars
+        this.place(290, 8, 46, 16)
+        this.setColor("#4a3426")
+        this.z = 90
+        this.d = 46
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.startParticles("fire")
+            this.setGlow("#ff8a3c", 420)
+        })
+    }
+}

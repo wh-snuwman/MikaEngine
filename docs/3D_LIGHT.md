@@ -23,6 +23,6 @@ this.onStart(function() -> void {
 - 비치는 오브젝트는 그림자를 드리우지 않는다. 구멍이 있는 그림은 구멍 모양대로 드리운다.
 - 햇빛 그림자를 켜면 발밑의 둥근 그림자는 옅어진다. `showShadows(false)`로 아예 끌 수 있다.
 
-한계: `setGlow`의 불빛은 그림자를 만들지 않는다. 하늘은 색으로만 그리고 그림이나 구름은 없다.
+한계: `setGlow`의 불빛은 그림자를 만들지 않는다. 구름은 `setAir`로 넣고, 하늘 그림은 없다. 빛 번짐과 구석 그늘은 `3D_LOOK_AND_PARTICLES.md`.
 
 예제: `samples/3D 시드 섬`. 시험: Mika의 `tests/light3d.mika`, `src/terrain_test.mika`.

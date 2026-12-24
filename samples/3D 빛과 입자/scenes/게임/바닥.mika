@@ -1,0 +1,31 @@
+import MikaEngine
+from project import Vars
+
+class Ground : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("바닥", "box")
+        Vars this.vars = vars
+        this.place(0, -20, 1600, 40)
+        this.setColor("#7d7a5c")
+        this.z = 0
+        this.d = 1600
+        this.physics = "solid"
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.setSky("#24386b", "#e0935a")
+            this.setFog("#a87860", 4200, 0, 0)
+            this.setSun(145, 24, 90)
+            this.setAmbient(30)
+            this.setSunShadows(1300, "medium")
+            this.setTone(110, 60)
+            this.setCornerShade(34, 100)
+            this.setSurface(0, 90)
+            this.cameraGoToXYZ(0, 60, 0)
+            this.cameraAngle(0, 14)
+            this.cameraDistance(640)
+            this.cameraMouse(100)
+        })
+    }
+}

@@ -1,0 +1,56 @@
+# 재질, 빛, 입자 예제: 블록과 코드 오가기, 편집기 안에서 실행, exe. 그리고 새 3D 프로젝트를 만들어 실행하고 exe로 내보내기
+wait 20
+embed
+expect kind 3d
+expect problems 0
+pick 모닥불
+wait 10
+expect synced yes
+expect ops on_start,start_particles,glow
+tap 블록
+wait 30
+expect sizes ok
+pick 바닥
+wait 10
+expect synced yes
+expect ops on_start,sky,fog,sun,ambient,sun_shadows,tone,corner_shade,surface,camera_xyz,camera_angle,camera_distance,camera_mouse
+play
+until building no
+until child yes
+wait 120
+expect playing yes
+shot play
+stop
+wait 20
+expect playing no
+expect problems 0
+export
+until building no
+wait 5
+expect exported yes
+# 새 3D 프로젝트를 처음부터
+tap top:파일
+tap menu:새 프로젝트
+wait 2
+tap new:3D
+until picked 바닥
+expect kind 3d
+wait 6
+tap 오브젝트 추가
+tap 새로 만들기
+wait 2
+tap solid:상자
+wait 4
+expect picked 상자
+play
+# 코드 덩어리가 없는 게임은 컴파일하지 않고 편집기 안에서 바로 돈다
+wait 60
+expect native no
+expect playing yes
+stop
+wait 20
+export
+until building no
+wait 5
+expect exported yes
+expect problems 0
