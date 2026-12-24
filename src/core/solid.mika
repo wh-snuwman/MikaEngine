@@ -237,6 +237,7 @@ class MeshSolid : Solid {
         super.init()
         this.meshy = true
         this.plain = false
+        string this.worn = ""           // 모델이면 그 이름
         // 지금 보는 삼각형. 몸의 가운데에서 본 좌표다
         list<float> this.p = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
         float this.hx = 0.0

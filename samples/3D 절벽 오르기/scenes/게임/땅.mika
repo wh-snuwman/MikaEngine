@@ -1,0 +1,13 @@
+import MikaEngine
+from project import Vars
+
+class Ground : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("땅", "box")
+        Vars this.vars = vars
+        this.place(0, -20, 6000, 40)
+        this.setColor("#8ab661")
+        this.d = 6000
+        this.physics = "solid"
+    }
+}

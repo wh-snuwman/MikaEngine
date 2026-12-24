@@ -1,0 +1,19 @@
+import MikaEngine
+from project import Vars
+import "땅.mika" as o1
+import "바위산.mika" as o2
+import "깃발.mika" as o3
+import "등반가.mika" as o4
+import "힘.mika" as o5
+import "안내.mika" as o6
+
+// 먼저 쓴 것이 뒤에 그려진다
+function build(MikaEngine.Game game, Vars vars) -> void {
+    game.background = "#a5d8ff"
+    game.add(function() -> MikaEngine.GameObject { return o1.Ground(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o2.Mountain(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o3.Flag(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o4.Climber(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o5.Power(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o6.Hint(vars) })
+}

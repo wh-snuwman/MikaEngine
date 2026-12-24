@@ -729,6 +729,153 @@ for seed in (1..24) {
     }
 }
 
+// 벽 타기
+string climbs = `,"scripts":[{"op":"on_start","body":[{"op":"platformer","args":[5,15]},{"op":"use_climbing","args":[3,10,"f"]}]}]`
+string cliff = `{"name":"절벽","shape":"box","x":200,"y":200,"w":200,"h":400,"d":300,"physics":"solid"}`
+function atWall(string ground, string wall, string more) -> Runner {
+    Runner w = deep(`[${ground},${wall},${walker(more)}]`)
+    named(w, "p").x = 75.0
+    named(w, "p").dir = 0.0
+    run(w, 5)
+    w.input.held["f"] = true
+    return w
+}
+w = atWall(ground, cliff, climbs)
+p = named(w, "p")
+run(w, 3)
+t.ok("벽을 잡는다 ${p.x}", p.climbing() && fabs(p.x - 79.5) < 0.7)
+run(w, 30)
+t.ok("가만히 매달려 있는다 ${p.y}", p.climbing() && fabs(p.y - 30.0) < 1.0 && p.climbStamina() < 100.0)
+w.input.held["up"] = true
+run(w, 60)
+t.ok("오른다 ${p.y}", p.climbing() && fabs(p.y - 210.0) < 5.0)
+w.input.held["up"] = false
+w.input.held["right"] = true
+run(w, 20)
+t.ok("옆으로 간다 ${p.z}", p.climbing() && fabs(p.z - 60.0) < 3.0 && fabs(p.y - 210.0) < 5.0)
+run(w, 80)
+t.ok("바깥 모서리를 돈다 ${p.x} ${p.z}", p.climbing() && p.x > 100.0 && fabs(p.z - 170.5) < 2.0)
+w.input.held["right"] = false
+w.input.held["up"] = true
+run(w, 120)
+t.ok("꼭대기에 올라선다 ${p.x} ${p.y} ${p.z}", !p.climbing() && p.onGround && fabs(p.y - 430.0) < 0.3 && p.z < 150.0)
+w = atWall(ground, cliff, climbs)
+p = named(w, "p")
+w.input.held["up"] = true
+run(w, 40)
+float high = p.y
+w.input.held["f"] = false
+w.input.held["up"] = false
+run(w, 60)
+t.ok("키를 놓으면 떨어지고 높이를 안다 ${p.fallHeight()} ${high}", p.onGround && fabs(p.fallHeight() - (high - 30.0)) < 4.0)
+run(w, 200)
+t.ok("땅에서 힘이 돌아온다", p.climbStamina() == 100.0)
+w = atWall(ground, cliff, climbs)
+p = named(w, "p")
+run(w, 5)
+w.input.held["up"] = true
+run(w, 30)
+w.input.held["up"] = false
+w.input.pressed.push("space")
+run(w, 4)
+t.ok("벽을 차고 뛴다 ${p.x} ${p.vy}", !p.climbing() && p.x < 70.0 && p.vy > 0.0)
+w = atWall(ground, cliff, climbs.replace("[3,10", "[3,1"))
+p = named(w, "p")
+w.input.held["up"] = true
+run(w, 75)
+t.ok("지치면 떨어진다 ${p.climbStamina()}", !p.climbing() && p.climbStamina() == 0.0)
+w = atWall(ground, cliff.replace(`"physics"`, `"scripts":[{"op":"on_start","body":[{"op":"climb_grip","args":[0]}]}],"physics"`), climbs)
+run(w, 10)
+t.ok("못 잡는 벽", !named(w, "p").climbing())
+w = atWall(ground, cliff.replace(`"physics"`, `"scripts":[{"op":"on_start","body":[{"op":"climb_grip","args":[50]}]}],"physics"`), climbs)
+p = named(w, "p")
+w.input.held["up"] = true
+run(w, 60)
+high = p.y
+w.input.held["up"] = false
+run(w, 20)
+t.ok("미끄러운 벽 ${high} ${p.y}", p.climbing() && p.y < high - 15.0)
+// 튀어나온 절벽과 움직이는 벽
+w = atWall(ground, cliff.replace(`"physics"`, `"angle":20,"physics"`), climbs)
+p = named(w, "p")
+p.x = 45.0
+p.y = 230.0
+w.input.held["right"] = true
+w.input.held["f"] = false
+for i in (1..12) { 
+    w.input.held["f"] = i > 2
+    w.tick()
+ }
+t.ok("기운 벽을 잡는다 ${p.x} ${p.y} ${p.climbNY}", p.climbing() && fabs(p.climbNY) > 0.3)
+w = atWall(ground, cliff, climbs)
+p = named(w, "p")
+run(w, 5)
+Actor slab = named(w, "절벽")
+for i in (1..60) {
+    slab.x += 1.0
+    slab.y += 0.5
+    w.tick()
+}
+t.ok("움직이는 벽에 매달려 간다 ${p.x} ${p.y}", p.climbing() && fabs(p.x - 139.5) < 2.0 && fabs(p.y - 60.0) < 2.0)
+
+// 3D 모델을 보이는 모양대로: 동굴을 지나고, 마구 오르내려도 바위 속에 들어가지 않는다
+string rock = `{"name":"산","shape":"model","image":"바위산","y":528,"w":1041,"h":1076,"d":1074,"physics":"solid","scripts":[{"op":"on_start","body":[{"op":"load_all"},{"op":"collide_as","args":["mesh"]}]}]}`
+w = deep(`[${ground.replace("2000", "4000")},${rock},${walker(climbs.replace("[3,10", "[3,0"))}]`)
+w.folder = "samples/3D 절벽 오르기"
+w.start("")
+p = named(w, "p")
+p.goToXYZ(-700.0, 30.0, -40.0)
+run(w, 3)
+w.input.held["right"] = true
+run(w, 300)
+t.ok("동굴을 지나간다 ${p.x}", p.x > 700.0 && p.y < 60.0)
+w.input.held["right"] = false
+space.Space3D rocky = w.space as space.Space3D
+float worst = 0.0
+float peak = 0.0
+int hung = 0
+int seed = 7
+for round in (1..8) {
+    p.stopClimbing()
+    p.vx = 0.0
+    p.vy = 0.0
+    p.goToXYZ(world.cosDeg(float(round) * 45.0) * 700.0, 30.0, world.sinDeg(float(round) * 45.0) * 700.0)
+    w.input.held["f"] = true
+    for i in (0..1500) {
+        if (i % 40 == 0) {
+            seed = (seed * 1103 + 12345) % 1000003
+            // 산 쪽을 보고 주로 위로 간다
+            rocky.yaw = world.atanDeg(p.x, p.z)
+            w.input.held["up"] = seed % 10 < 8
+            w.input.held["down"] = seed % 10 == 8
+            w.input.held["left"] = seed / 10 % 10 < 2
+            w.input.held["right"] = seed / 10 % 10 > 7
+            if (seed / 100 % 12 == 0) { w.input.pressed.push("space") }
+        }
+        w.tick()
+        w.input.pressed = []
+        peak = maxFloat(peak, p.y)
+        if (p.climbing()) { hung += 1 }
+        if (p.climbPull.len() == 0) {
+            rocky.ready(p, [named(w, "산")], [])
+            if (rocky.sweeper.press(rocky.solids, p.x, p.y - rocky.core, p.z, p.x, p.y + rocky.core, p.z, rocky.radius)) { worst = maxFloat(worst, rocky.sweeper.deep) }
+        }
+    }
+}
+print("등반 ${worst} ${peak} ${hung}")
+t.ok("마구 올라도 파고들지 않는다 깊이 ${worst} 가장 높이 ${peak} 매달린 틱 ${hung}", worst < 1.0 && peak > 700.0 && hung > 2000)
+
+// 벽에 가리면 카메라를 당긴다
+w = deep(`[${ground},{"name":"벽","shape":"box","y":200,"z":200,"w":600,"h":400,"d":20,"physics":"solid"},${walker(`,"scripts":[{"op":"on_start","body":[{"op":"camera_follow","args":["self"]},{"op":"camera_distance","args":[400]},{"op":"camera_angle","args":[0,10]},{"op":"camera_walls","args":["true"]}]}]`)}]`)
+run(w, 30)
+space.Space3D eyes = w.space as space.Space3D
+t.ok("카메라가 벽 앞에 있다 ${eyes.eye.z}", eyes.eye.z < 190.0 && eyes.eye.z > 120.0)
+named(w, "벽").x = 3000.0
+run(w, 5)
+t.ok("천천히 물러난다 ${eyes.eye.z}", eyes.eye.z > 190.0 && eyes.eye.z < 390.0)
+run(w, 200)
+t.ok("제자리로 돌아온다 ${eyes.eye.z}", fabs(eyes.eye.z - 393.9) < 3.0)
+
 // 하루의 시각과 하늘
 w = deep(`[${ground},{"name":"해","shape":"box","scripts":[{"op":"on_start","body":[{"op":"fog","args":["#ffffff","3000","0","50"]},{"op":"time_of_day","args":["12"]},{"op":"sun_shadows","args":["900","low"]}]}]}]`)
 run(w, 2)

@@ -1054,6 +1054,8 @@ class Checker {
             if (!(v in blocks.tweenProps(this.p.space))) { this.bad("모르는 속성이에요: ${v}") }
         } else if (kind == "ease") {
             if (!(v in blocks.easeNames())) { this.bad("모르는 움직임이에요: ${v}") }
+        } else if (kind == "hull") {
+            if (!(v in ["mesh", "box"])) { this.bad("mesh, box 가운데 골라 주세요: ${v}") }
         } else if (kind == "quality") {
             if (!(v in ["low", "medium", "high"])) { this.bad("low, medium, high 가운데 골라 주세요: ${v}") }
         } else if (kind == "plant") {

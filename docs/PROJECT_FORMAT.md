@@ -60,6 +60,7 @@ class Star : MikaEngine.GameObject {
 - this.onWhen(function() -> bool { return 조건 }, function() -> void { ... }): 조건이 거짓에서 참이 되는 순간 실행
 - this.onState(string, function() -> void { ... }): enterState로 그 상태가 되면 실행. 다른 상태로 바뀌면 도중에 멈춘다. 적 AI, 보스 패턴에 쓴다
 - this.onAnimEnd(function() -> void { ... }): 한 번만 재생하는 애니메이션이 끝나면 실행
+- this.onLand(function() -> void { ... }): 3D. 떠 있다가 바닥에 닿는 순간 실행. 떨어진 높이는 fallHeight. 낙하 피해에 쓴다
 
 # 할 수 있는 일
 - this.send(string): 모든 오브젝트에게 보낸다
@@ -160,6 +161,10 @@ class Star : MikaEngine.GameObject {
 - this.spawnXYZ(이름, float, float, float): 3D. 처음 상태의 오브젝트를 그 자리에 새로 만든다
 - this.launchUp(이름, float, float, float): 3D. 각도는 바닥에서 본 방향(dir), 위아래는 +면 위쪽
 - this.useCapsule(float, float): 3D. 상자 대신 둥근 몸으로 부딪혀 울퉁불퉁한 땅을 매끄럽게 걷는다. 비탈보다 가파르면 미끄러지고, 턱보다 낮은 것은 그냥 오른다
+- this.collideAs(string): 3D. mesh는 벽인 3D 모델의 보이는 모양 그대로(튀어나온 절벽, 동굴), box는 상자로 부딪힌다. 움직이는 몸에는 box만 쓰인다
+- this.useClimbing(float, float, string): 3D. 플랫포머 조작과 함께 쓴다. 키를 누르고 있으면 앞의 벽을 잡고 방향키로 움직이며, 위에 설 자리가 있으면 올라선다. 스페이스는 벽을 차고 뛴다. 힘은 땅에서 돌아오고 0초면 지치지 않는다
+- this.setGrip(float): 3D. 벽에 쓴다. 100 보통, 낮으면 미끄러지고 빨리 지친다(얼음). 0이면 잡을 수 없다
+- this.setClimbStamina(float): 3D. 음식, 쉼터. 지금 값은 climbStamina
 - this.setVelocityXYZ(float, float, float): 3D. 프레임마다 움직이는 양
 - this.addVelocityXYZ(float, float, float): 3D. 밀기, 넉백
 - this.setSizeXYZ(float, float, float): 3D. 너비, 높이, 깊이
@@ -174,6 +179,7 @@ class Star : MikaEngine.GameObject {
 - this.cameraDistance(float): 3D. 보는 곳에서 물러난 거리
 - this.cameraFirstPerson(이름, float): 3D. 1인칭. 카메라가 보는 쪽으로 그 오브젝트가 돈다
 - this.cameraMouse(float): 3D. 한 번 실행하면 계속 적용된다. 0이면 해제
+- this.cameraAvoidWalls(bool): 3D. 카메라와 보는 곳 사이에 벽이나 언덕이 있으면 앞으로 당기고, 트이면 천천히 물러난다
 - this.cameraLens(float): 3D. 클수록 넓게 보인다. 보통 50
 - this.setSun(float, float, float): 3D. 방향은 해가 있는 쪽. 높이 90이면 바로 위
 - this.setAmbient(float): 3D. 햇빛이 닿지 않는 곳의 밝기. 밤은 10쯤
@@ -204,7 +210,7 @@ project.mika의 settings()가 MikaEngine.Settings3D("이름", 너비, 높이)를
 - 모양: box, sphere, cylinder(서 있는 원기둥), text(공간에 떠서 카메라를 보는 글), image(세워 둔 그림 판), model(this.image = "소스 이름". glb gltf obj. 먼저 loadSource로 로드합니다). 모델은 w h d에 꼭 맞게 늘어나고 앞면이 +z입니다.
 - init에서: this.place(x, y, 너비, 높이) 다음에 this.z, this.d(깊이, 처음 60), this.rx, this.ry(몸의 방향), this.angle(z축 회전)을 씁니다. 바닥은 d도 크게 합니다. 예) this.place(0, -20, 800, 40)과 this.d = 800이면 윗면이 y 0입니다.
 - this.fixed = true인 오브젝트는 2D처럼 화면에 그립니다. 점수판과 안내 글은 모두 이렇게 만들고, 이때만 rect나 star 같은 2D 모양을 씁니다.
-- 속성(읽고 쓰기): 2D의 것과 this.z d rx ry vz. 읽기만: this.mouseZ(), this.cameraYaw(), this.cameraPitch(). mouseX와 mouseZ는 마우스가 가리키는, 이 오브젝트 높이의 바닥 자리입니다.
+- 속성(읽고 쓰기): 2D의 것과 this.z d rx ry vz. 읽기만: this.mouseZ(), this.cameraYaw(), this.cameraPitch(), this.climbing(), this.climbStamina(), this.fallHeight(). mouseX와 mouseZ는 마우스가 가리키는, 이 오브젝트 높이의 바닥 자리입니다.
 - dir은 바닥에서 본 방향입니다. 0은 +x, 90은 앞(-z)이고 언제나 ry = dir + 90입니다. move, launchUp, follow, turnToward가 이 방향을 씁니다.
 - 조작: usePlatformer(속도, 점프)와 useArrowKeys(속도)는 카메라가 보는 쪽을 앞으로 삼아 바닥을 걷고 몸도 그쪽으로 돕니다. 점프는 스페이스입니다.
 - 카메라: 처음에는 (0, 0, 0)을 앞쪽 위 20도에서 봅니다. 주인공의 onStart에서 this.cameraFollow("self"), this.cameraAngle(0, 25), this.cameraMouse(100)을 부르는 것이 보통입니다. 1인칭은 this.cameraFirstPerson("self", 25)입니다.

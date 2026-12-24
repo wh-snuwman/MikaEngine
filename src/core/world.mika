@@ -170,6 +170,7 @@ class Space {
     function setAmbient(float percent) -> void {}
     function setShadows(bool on) -> void {}
     function setSunShadows(float far, string quality) -> void {}
+    function avoidWalls(bool on) -> void {}
     function setSky(string top, string horizon) -> void {}
     function setFog(string hex, float far, float base, float thick) -> void {}
     function setTime(float hour) -> void {}
@@ -223,12 +224,33 @@ class Actor {
         float this.meshW = 1.0          // setMesh 때의 크기. 지금 크기와 견주어 늘여 그린다
         float this.meshH = 1.0
         float this.meshD = 1.0
+        bool this.hullExact = false         // 모델을 상자가 아니라 보이는 모양으로 부딪힌다
+        list<float> this.hullTris = []   // 그 모델의 삼각형
+        string this.hullFrom = ""      // 어느 파일의 것인가
         bool this.pill = false          // 알약 몸으로 움직인다
         float this.slopeTop = 0.6428    // 설 수 있는 가장 가파른 면의 위 방향 크기 (cos 50도)
         float this.stepHigh = 0.0
         float this.gx = 0.0             // 밟고 선 면의 방향
         float this.gy = 1.0
         float this.gz = 0.0
+        // 벽 타기. climbSpeed가 0이면 하지 않는다
+        float this.climbSpeed = 0.0
+        float this.climbFor = 0.0       // 다 쓸 때까지 오를 수 있는 초. 0이면 지치지 않는다
+        string this.climbKey = ""
+        bool this.climbs = false
+        Actor this.climbHold = null          // 붙잡고 있는 벽
+        float this.climbNX = 0.0          // 그 면의 방향
+        float this.climbNY = 0.0
+        float this.climbNZ = 1.0
+        float this.climbSide = 0.0      // 이번 틱에 누른 방향
+        float this.climbUp = 0.0
+        bool this.climbOff = false      // 벽을 차고 뛴다
+        int this.climbRest = 0          // 놓은 뒤 다시 잡을 때까지 남은 틱
+        list<float> this.climbPull = []      // 턱 위로 올라가는 길 (x, y, z를 차례로)
+        float this.climbPower = 100.0
+        float this.climbGrip = 1.0           // 벽일 때 얼마나 잘 잡히는가. 0이면 못 잡는다
+        float this.fallTop = 0.0        // 떠 있는 동안 가장 높았던 곳
+        float this.fallHigh = 0.0         // 마지막으로 내려선 높이
         bool this.settled = false       // 이번 틱을 바닥에 선 채로 시작했다
         Solid this.solid = null
         Color this.glow = null          // 내는 빛
@@ -590,6 +612,29 @@ class Actor {
         this.stepHigh = maxFloat(step, 0.0)
     }
     function useBox() -> void { this.pill = false }
+    // 모델이 벽일 때의 충돌 모양. box는 상자, mesh는 보이는 삼각형 그대로 (동굴, 튀어나온 절벽)
+    function collideAs(string kind) -> void { this.hullExact = kind == "mesh" }
+    // 벽 타기. key를 누르고 있으면 앞의 벽을 잡고 방향키로 사방으로 움직인다. 위에 설 자리가 있으면 올라선다
+    // seconds는 쉬지 않고 오를 수 있는 시간(0이면 지치지 않는다). speed가 0이면 그만둔다
+    function useClimbing(float speed, float seconds, string key) -> void {
+        this.climbSpeed = maxFloat(speed, 0.0)
+        this.climbFor = maxFloat(seconds, 0.0)
+        this.climbKey = key
+        if (speed <= 0.0) { this.stopClimbing() } else if (!this.pill) { this.useCapsule(50.0, 18.0) }
+    }
+    function stopClimbing() -> void {
+        this.climbs = false
+        this.climbHold = null
+        this.climbPull = []
+        this.climbRest = 12
+    }
+    function climbing() -> bool { return this.climbs || this.climbPull.len() > 0 }
+    function climbStamina() -> float { return this.climbPower }
+    // 마지막으로 내려섰을 때 가장 높던 곳에서 떨어진 높이
+    function fallHeight() -> float { return this.fallHigh }
+    // 이 벽이 얼마나 잘 잡히는가. 100 보통, 낮으면 미끄러지고 빨리 지친다. 0 못 잡는다
+    function setGrip(float percent) -> void { this.climbGrip = minFloat(maxFloat(percent, 0.0), 100.0) / 100.0 }
+    function setClimbStamina(float percent) -> void { this.climbPower = minFloat(maxFloat(percent, 0.0), 100.0) }
     // 밟고 선 면의 방향. 떠 있으면 똑바로 위
     function groundNormal() -> MikaMath.Vec3 { return this.onGround ? MikaMath.vec(this.gx, this.gy, this.gz) : MikaMath.vec(0.0, 1.0, 0.0) }
     // at에서 way 쪽으로 쏜 선이 벽에 닿은 곳. far까지 닿지 않으면 null. 자신은 빼고 본다
@@ -676,6 +721,8 @@ class Actor {
     function cameraMouse(float percent) -> void { this.world.space.mouseTurn(percent) }
     function setSun(float yaw, float pitch, float percent) -> void { this.world.space.setSun(yaw, pitch, percent) }
     function setAmbient(float percent) -> void { this.world.space.setAmbient(percent) }
+    // 벽이 카메라와 보는 곳 사이를 가리면 카메라를 앞으로 당긴다
+    function cameraAvoidWalls(bool on) -> void { this.world.space.avoidWalls(on) }
     // 햇빛이 만드는 그림자. far는 카메라에서 그림자가 보이는 거리(0이면 끈다), quality는 low medium high
     function setSunShadows(float far, string quality) -> void { this.world.space.setSunShadows(far, quality) }
     // 하늘의 색. 둘 다 ""이면 하늘을 없애고 배경색을 쓴다

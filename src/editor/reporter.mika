@@ -44,7 +44,7 @@ function templates() -> dict<string:string> {
     }
 }
 function words() -> dict<string:string> {
-    return {"onGround": "바닥에 닿았는가", "visible": "보이는가", "mouseDown": "마우스를 눌렀는가", "mouseX": "마우스 x", "mouseY": "마우스 y", "time": "타이머", "scale": "배율", "rightDown": "오른쪽을 눌렀는가", "onScreen": "화면 안인가", "onWall": "벽에 붙었는가", "stateName": "상태", "stateTime": "상태 시간", "animFrame": "애니메이션 칸", "received": "받은 값"}
+    return {"onGround": "바닥에 닿았는가", "visible": "보이는가", "mouseDown": "마우스를 눌렀는가", "mouseX": "마우스 x", "mouseY": "마우스 y", "time": "타이머", "scale": "배율", "rightDown": "오른쪽을 눌렀는가", "onScreen": "화면 안인가", "onWall": "벽에 붙었는가", "stateName": "상태", "stateTime": "상태 시간", "animFrame": "애니메이션 칸", "received": "받은 값", "climbing": "벽을 타고 있는가", "climbStamina": "벽 타는 힘", "fallHeight": "떨어진 높이"}
 }
 
 function isBool(Expr e) -> bool {
@@ -52,7 +52,7 @@ function isBool(Expr e) -> bool {
     if (e.kind == "bin") { return e.name in ["&&", "||", "==", "!=", "<", ">", "<=", ">=", "in"] }
     if (e.kind == "call") { return e.name in ["touching", "key", "pressed", "sees", "cooldown", "chance"] }
     if (e.kind == "method") { return e.name in ["startsWith", "endsWith"] }
-    return e.name in ["onGround", "visible", "mouseDown", "rightDown", "onScreen", "onWall"] && (e.kind == "prop" || e.kind == "get")
+    return e.name in ["onGround", "visible", "mouseDown", "rightDown", "onScreen", "onWall", "climbing"] && (e.kind == "prop" || e.kind == "get")
 }
 // 값 블록으로 그리는 식인가. 아니면 한 칸으로 그린다
 function isBlock(Expr e) -> bool {

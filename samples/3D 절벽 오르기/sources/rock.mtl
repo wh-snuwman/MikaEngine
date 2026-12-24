@@ -1,0 +1,6 @@
+newmtl grass
+Kd 0.42 0.62 0.30
+newmtl rock
+Kd 0.62 0.56 0.50
+newmtl dark
+Kd 0.40 0.36 0.36

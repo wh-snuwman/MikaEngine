@@ -400,6 +400,9 @@ class Runner : World {
         if (name == "mouseZ") { return vnum(a.mouseZ()) }
         if (name == "cameraYaw") { return vnum(a.cameraYaw()) }
         if (name == "cameraPitch") { return vnum(a.cameraPitch()) }
+        if (name == "climbStamina") { return vnum(a.climbStamina()) }
+        if (name == "fallHeight") { return vnum(a.fallHeight()) }
+        if (name == "climbing") { return vbool(a.climbing()) }
         if (name == "time") { return vnum(this.now) }
         if (name == "stateName") { return vtext(a.stateName()) }
         if (name == "stateTime") { return vnum(a.stateTime()) }
@@ -1006,6 +1009,11 @@ class Runner : World {
         else if (op == "fog") { a.setFog(raw, this.num(c, 1, a), this.num(c, 2, a), this.num(c, 3, a)) }
         else if (op == "time_of_day") { a.setTime(this.num(c, 0, a)) }
         else if (op == "shadows") { a.showShadows(raw == "true") }
+        else if (op == "camera_walls") { a.cameraAvoidWalls(raw == "true") }
+        else if (op == "collide_as") { a.collideAs(raw) }
+        else if (op == "use_climbing") { a.useClimbing(this.num(c, 0, a), this.num(c, 1, a), c.args[2].raw) }
+        else if (op == "climb_grip") { a.setGrip(this.num(c, 0, a)) }
+        else if (op == "climb_stamina") { a.setClimbStamina(this.num(c, 0, a)) }
         else if (op == "save_text") { a.saveText(raw, this.str(c, 1, a)) }
         else { this.note("${a.name}: 실행할 수 없는 블록 ${op}") }
     }

@@ -101,7 +101,7 @@ function reporters() -> list<Reporter> {
 // 3D 프로젝트에만 있는 값
 function spaceReporters() -> list<Reporter> {
     list<Reporter> out = []
-    for row in [["z", "z 좌표. 보는 사람 쪽이 +"], ["vz", "앞뒤 속도"], ["ry", "몸이 도는 각도. dir + 90과 같다"], ["mouseZ", "마우스가 가리키는 바닥의 z"], ["cameraYaw", "카메라의 좌우 각도"], ["cameraPitch", "카메라의 위아래 각도"]] { out.push(Reporter("연산", row[0], row[1])) }
+    for row in [["z", "z 좌표. 보는 사람 쪽이 +"], ["vz", "앞뒤 속도"], ["ry", "몸이 도는 각도. dir + 90과 같다"], ["mouseZ", "마우스가 가리키는 바닥의 z"], ["cameraYaw", "카메라의 좌우 각도"], ["cameraPitch", "카메라의 위아래 각도"], ["climbing", "벽을 타고 있는지"], ["climbStamina", "벽을 탈 힘 0~100"], ["fallHeight", "마지막으로 떨어진 높이"]] { out.push(Reporter("연산", row[0], row[1])) }
     return out
 }
 
@@ -381,11 +381,17 @@ class Catalog {
         this.add("glide_xyz", c, "glideXYZ", "{0}초 동안 x {1} y {2} z {3} 로 이동", [p("num", "1"), p("num", "0"), p("num", "0"), p("num", "0")], 0, "3D. 도착할 때까지 이 스크립트가 기다린다")
         this.add("move_z", c, "moveZ", "앞뒤로 {0} 이동", [p("num", "5")], 0, "3D. 보는 사람 쪽(뒤)이 +, 앞은 -")
         this.add("attach_xyz", c, "attachXYZ", "{0} 에 붙기  x {1} y {2} z {3}", [p("target", ""), p("num", "30"), p("num", "0"), p("num", "0")], 0, "3D. 그 오브젝트가 도는 대로 함께 돈다. 무기, 모자")
+        c = "이벤트"
+        this.add("on_land", c, "onLand", "땅에 내려설 때", [], 1, "3D. 떠 있다가 바닥에 닿는 순간 실행. 떨어진 높이는 fallHeight. 낙하 피해에 쓴다")
         c = "제어"
         this.add("spawn_xyz", c, "spawnXYZ", "{0} 생성  x {1} y {2} z {3}", [p("target", ""), p("num", "x"), p("num", "y"), p("num", "0")], 0, "3D. 처음 상태의 오브젝트를 그 자리에 새로 만든다")
         this.add("launch_up", c, "launchUp", "{0} 발사  각도 {1} 위아래 {2} 속도 {3}", [p("target", ""), p("num", "dir"), p("num", "0"), p("num", "12")], 0, "3D. 각도는 바닥에서 본 방향(dir), 위아래는 +면 위쪽")
         c = "물리"
         this.add("use_capsule", c, "useCapsule", "알약 몸으로 움직이기  비탈 {0}도 턱 {1}", [p("num", "50"), p("num", "18")], 0, "3D. 상자 대신 둥근 몸으로 부딪혀 울퉁불퉁한 땅을 매끄럽게 걷는다. 비탈보다 가파르면 미끄러지고, 턱보다 낮은 것은 그냥 오른다")
+        this.add("collide_as", c, "collideAs", "모델을 {0} 부딪히기", [p("hull", "mesh")], 0, "3D. mesh는 벽인 3D 모델의 보이는 모양 그대로(튀어나온 절벽, 동굴), box는 상자로 부딪힌다. 움직이는 몸에는 box만 쓰인다")
+        this.add("use_climbing", c, "useClimbing", "벽 타기  속도 {0} 힘 {1}초 {2} 키를 누르는 동안", [p("num", "2.5"), p("num", "12"), p("key", "f")], 0, "3D. 플랫포머 조작과 함께 쓴다. 키를 누르고 있으면 앞의 벽을 잡고 방향키로 움직이며, 위에 설 자리가 있으면 올라선다. 스페이스는 벽을 차고 뛴다. 힘은 땅에서 돌아오고 0초면 지치지 않는다")
+        this.add("climb_grip", c, "setGrip", "이 벽이 잡히는 정도 {0}%", [p("num", "50")], 0, "3D. 벽에 쓴다. 100 보통, 낮으면 미끄러지고 빨리 지친다(얼음). 0이면 잡을 수 없다")
+        this.add("climb_stamina", c, "setClimbStamina", "벽을 탈 힘 {0}%로", [p("num", "100")], 0, "3D. 음식, 쉼터. 지금 값은 climbStamina")
         this.add("velocity_xyz", c, "setVelocityXYZ", "속도 정하기  x {0} y {1} z {2}", [p("num", "0"), p("num", "12"), p("num", "0")], 0, "3D. 프레임마다 움직이는 양")
         this.add("push_xyz", c, "addVelocityXYZ", "속도 더하기  x {0} y {1} z {2}", [p("num", "0"), p("num", "5"), p("num", "0")], 0, "3D. 밀기, 넉백")
         c = "표시"
@@ -402,6 +408,7 @@ class Catalog {
         this.add("camera_distance", c, "cameraDistance", "카메라 거리 {0}", [p("num", "600")], 0, "3D. 보는 곳에서 물러난 거리")
         this.add("camera_first", c, "cameraFirstPerson", "{0} 의 눈으로 보기  높이 {1}", [p("self", "self"), p("num", "25")], 0, "3D. 1인칭. 카메라가 보는 쪽으로 그 오브젝트가 돈다")
         this.add("camera_mouse", c, "cameraMouse", "오른쪽 단추로 끌어 카메라 돌리기 {0}%", [p("num", "100")], 0, "3D. 한 번 실행하면 계속 적용된다. 0이면 해제")
+        this.add("camera_walls", c, "cameraAvoidWalls", "벽에 가리면 카메라 당기기 {0}", [p("onoff", "true")], 0, "3D. 카메라와 보는 곳 사이에 벽이나 언덕이 있으면 앞으로 당기고, 트이면 천천히 물러난다")
         this.add("camera_lens", c, "cameraLens", "카메라 시야각 {0}도", [p("num", "50")], 0, "3D. 클수록 넓게 보인다. 보통 50")
         this.add("sun", c, "setSun", "햇빛  방향 {0} 높이 {1} 밝기 {2}%", [p("num", "145"), p("num", "50"), p("num", "100")], 0, "3D. 방향은 해가 있는 쪽. 높이 90이면 바로 위")
         this.add("ambient", c, "setAmbient", "그늘 밝기 {0}%", [p("num", "42")], 0, "3D. 햇빛이 닿지 않는 곳의 밝기. 밤은 10쯤")

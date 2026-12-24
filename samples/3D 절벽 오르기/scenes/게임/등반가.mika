@@ -1,0 +1,38 @@
+import MikaEngine
+from project import Vars
+
+class Climber : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("등반가", "cylinder")
+        Vars this.vars = vars
+        this.place(0, 30, 26, 48)
+        this.setColor("#ff922b")
+        this.z = 720
+        this.d = 26
+        this.physics = "body"
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.usePlatformer(3, 10)
+            this.useCapsule(50, 12)
+            this.useClimbing(2.2, 9, "f")
+            this.cameraFollow("self")
+            this.cameraDistance(420)
+            this.cameraAngle(0, 15)
+            this.cameraMouse(100)
+            this.cameraAvoidWalls(true)
+        })
+
+        this.onLand(function() -> void {
+            if (this.fallHeight() > 300) {
+                this.goToXYZ(0, 30, 720)
+                this.say("너무 높은 곳에서 떨어졌어", 2)
+            }
+        })
+
+        this.onTouch("깃발", function() -> void {
+            this.say("꼭대기다!", 3)
+        })
+    }
+}

@@ -287,6 +287,7 @@ class Canvas {
         if ((k == "image" || k == "source" || k == "model") && v == "") { return "소스 고르기" }
         if (k == "shape") { return gfx.shapeLabel(v) }
         if (k == "physics") { return blocks.physicsLabel(v) }
+        if (k == "hull") { return v == "box" ? "상자로" : "보이는 모양대로" }
         if (k == "quality") { return v == "low" ? "낮음" : (v == "high" ? "높음" : "보통") }
         if (k == "plant") { return v == "pine" ? "바늘잎나무" : (v == "tree" ? "넓은잎나무" : (v == "rock" ? "바위" : "풀")) }
         if (k == "flip") { return v == "left" ? "왼쪽" : "오른쪽" }

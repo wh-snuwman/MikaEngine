@@ -1,0 +1,24 @@
+import MikaEngine
+from project import Vars
+
+class Mountain : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("바위산", "model")
+        Vars this.vars = vars
+        this.place(0, 528, 1041, 1076)
+        this.setColor("#ffffff")
+        this.image = "바위산"
+        this.d = 1074
+        this.physics = "solid"
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.loadAllSources()
+            this.collideAs("mesh")
+            this.setFog("#c4e2f5", 6000, 0, 0)
+            this.setTime(9)
+            this.setSunShadows(1800, "medium")
+        })
+    }
+}

@@ -1,0 +1,18 @@
+import MikaEngine
+from project import Vars
+
+class Power : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("힘", "rect")
+        Vars this.vars = vars
+        this.place(0, 235, 200, 12)
+        this.setColor("#51cf66")
+        this.fixed = true
+    }
+
+    function scripts() -> void {
+        this.onUpdate(function() -> void {
+            this.w = maxFloat(this.other("등반가").climbStamina() * 2.0, 1.0)
+        })
+    }
+}

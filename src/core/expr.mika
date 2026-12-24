@@ -77,7 +77,8 @@ class Names {
     // 3D 프로젝트에만 있는 이름. 2D에서는 z나 d를 사용자의 변수 이름으로 쓸 수 있다
     function deepen() -> void {
         for n in ["z", "d", "rx", "ry", "vz"] { this.props[n] = "num" }
-        for n in ["mouseZ", "cameraYaw", "cameraPitch"] { this.values[n] = "num" }
+        for n in ["mouseZ", "cameraYaw", "cameraPitch", "climbStamina", "fallHeight"] { this.values[n] = "num" }
+        this.values["climbing"] = "bool"
     }
     function reserved(string name) -> bool {
         return name in this.props || name in this.values || name in this.calls || name in ["true", "false", "this", "vars", "in", "is", "as", "other", "len", "mika", "emptyTexts", "emptyNames",

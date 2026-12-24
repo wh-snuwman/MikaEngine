@@ -4,6 +4,7 @@
 //   방향   dir 0은 +x, 90은 -z(앞). 오브젝트의 앞면은 +z이고 ry = dir + 90
 //   카메라 yaw 0은 앞(-z)을 보고, pitch가 +면 내려다본다
 import graphics
+import core.shell
 import core.solid
 import core.sources
 import core.world
@@ -21,6 +22,28 @@ function turnBetween(float from_, float to) -> float {
 
 function blend(list<float> a, list<float> b, float t) -> list<float> { return [MikaMath.mix(a[0], b[0], t), MikaMath.mix(a[1], b[1], t), MikaMath.mix(a[2], b[2], t)] }
 
+// 삼각형들을 가운데가 0이고 폭, 높이, 깊이가 1인 자리로 옮긴다
+function centered(list<float> tris) -> list<float> {
+    list<float> out = []
+    if (tris.len() == 0) { return out }
+    list<float> low = [tris[0], tris[1], tris[2]]
+    list<float> high = [tris[0], tris[1], tris[2]]
+    for i in (0..tris.len() - 1) {
+        low[i % 3] = minFloat(low[i % 3], tris[i])
+        high[i % 3] = maxFloat(high[i % 3], tris[i])
+    }
+    for i in (0..tris.len() - 1) {
+        int k = i % 3
+        out.push((tris[i] - (low[k] + high[k]) / 2.0) / maxFloat(high[k] - low[k], 0.0001))
+    }
+    return out
+}
+function counting(int n) -> list<int> {
+    list<int> out = []
+    for i in (0..n - 1) { out.push(i) }
+    return out
+}
+
 class Space3D : Space {
     function init(World world) {
         super.init(world)
@@ -33,6 +56,8 @@ class Space3D : Space {
         list<bool> this.tops = []
         float this.radius = 0.0
         float this.core = 0.0
+        dict<string:list<float>> this.outlines = {}     // 모델 파일의 삼각형
+        dict<string:shell.Shell> this.hulls = {}        // 크기를 맞춘 충돌 모양
         this.reset()
     }
     function reset() -> void {
@@ -52,6 +77,8 @@ class Space3D : Space {
         float this.sun = 0.72
         float this.ambient = 0.42
         bool this.shadows = true
+        bool this.avoids = false        // 벽에 가리면 카메라를 당긴다
+        float this.pulled = -1.0        // 당겨진 카메라의 거리. -1이면 아직 재지 않았다
         list<float> this.sunTint = [1.0, 1.0, 0.96]
         list<float> this.shade = [1.0, 1.0, 1.0]    // 그늘의 색
         float this.shadowFar = 0.0      // 햇빛 그림자가 보이는 거리. 0이면 없다
@@ -112,7 +139,23 @@ class Space3D : Space {
         if (still) { s.set(a.x, a.y, a.z, a.w, a.h, a.d, 0.0, 0.0, 0.0) } else { s.set(a.x, a.y, a.z, a.w, a.h, a.d, a.rx, a.ry, a.angle) }
     }
     // 삼각형으로 부딪히는 벽인가
-    function meshWall(Actor a) -> bool { return (a.shape == "mesh" && a.mesh != null || a.shape == "terrain") && a.isFloor() && a.physics != "box" }
+    function meshWall(Actor a) -> bool { return (a.shape == "mesh" && a.mesh != null || a.shape == "terrain" || a.hullExact && a.shape == "model" && this.outlined(a)) && a.isFloor() && a.physics != "box" }
+    // 모델의 삼각형을 읽어 둔다. 아직 로드하지 않았거나 못 읽으면 false이고 상자로 부딪힌다
+    function outlined(Actor a) -> bool {
+        if (a.hullFrom == a.image) { return a.hullTris.len() > 0 }
+        World w = this.world
+        sources.Source src = w.shelf().find(a.image)
+        if (src == null || !w.anySource && !(src.file in w.loaded)) { return false }
+        string path = w.shelf().path(src)
+        if (!(path in this.outlines)) {
+            list<float> tris = graphics.readModelShape(path)
+            if (tris.len() == 0) { w.note("${a.name}: '${a.image}'의 모양을 읽지 못해 상자로 부딪혀요") }
+            this.outlines[path] = centered(tris)
+        }
+        a.hullTris = this.outlines[path]
+        a.hullFrom = a.image
+        return a.hullTris.len() > 0
+    }
     // 메시 벽이면 메시를, 아니면 probe에 상자를 맞춰 준다
     function solidOf(Actor a) -> Solid {
         if (!this.meshWall(a)) {
@@ -136,6 +179,18 @@ class Space3D : Space {
         list<float> stamp = s.stamp
         if (a.shape == "terrain") {
             if (stamp.len() == 0 || stamp[0] != float(a.terrain.edits)) { s.wear(a.terrain.hull, [float(a.terrain.edits)]) }
+            return fresh
+        }
+        if (a.shape == "model") {
+            if (stamp.len() != 3 || stamp[0] != a.w || stamp[1] != a.h || stamp[2] != a.d || s.worn != a.image) {
+                string key = "${a.image} ${a.w} ${a.h} ${a.d}"
+                if (!(key in this.hulls)) {
+                    if (this.hulls.len() > 200) { this.hulls = {} }
+                    this.hulls[key] = shell.shellOf(a.hullTris, counting(a.hullTris.len() / 3), 0, 0, a.w, a.h, a.d)
+                }
+                s.wear(this.hulls[key], [a.w, a.h, a.d])
+                s.worn = a.image
+            }
             return fresh
         }
         float sx = a.w / a.meshW
@@ -816,6 +871,14 @@ class Space3D : Space {
         Input k = this.world.input
         float side = (k.isHeld("right") || k.isHeld("d") ? 1.0 : 0.0) - (k.isHeld("left") || k.isHeld("a") ? 1.0 : 0.0)
         float ahead = (k.isHeld("up") || k.isHeld("w") ? 1.0 : 0.0) - (k.isHeld("down") || k.isHeld("s") ? 1.0 : 0.0)
+        a.climbSide = side
+        a.climbUp = ahead
+        if (a.climbs || a.climbPull.len() > 0) {
+            for key in k.pressed {
+                if (key == "space") { a.climbOff = true }
+            }
+            return
+        }
         if (side != 0.0 || ahead != 0.0) {
             // 카메라가 보는 쪽이 앞이다
             float n = a.ctrlSpeed / world.hypot(side, ahead)
@@ -861,6 +924,250 @@ class Space3D : Space {
             }
         }
     }
+    // ---- 벽 타기 ----
+
+    function holdable(Actor a, Actor on, float ny) -> bool { return on.climbGrip > 0.0 && on.physics != "box" && ny < a.slopeTop && ny > -0.85 }
+    function grab(Actor a, Actor on, float nx, float ny, float nz) -> void {
+        a.climbHold = on
+        a.climbNX = nx
+        a.climbNY = ny
+        a.climbNZ = nz
+    }
+    // 붙잡은 면 쪽으로 몸을 붙인다. 면이 없으면 false
+    function adhere(Actor a, float far) -> bool {
+        solid.Sweeper s = this.sweeper
+        if (!this.ahead(a, 0.0 - a.climbNX, 0.0 - a.climbNY, 0.0 - a.climbNZ, far)) { return false }
+        Actor on = this.ways[s.on]
+        if (!this.holdable(a, on, s.ny)) { return false }
+        float go = s.t - 0.5
+        a.x -= a.climbNX * go
+        a.y -= a.climbNY * go
+        a.z -= a.climbNZ * go
+        // 울퉁불퉁한 면에서 떨리지 않게 조금씩 따라간다
+        float nx = a.climbNX * 0.6 + s.nx * 0.4
+        float ny = a.climbNY * 0.6 + s.ny * 0.4
+        float nz = a.climbNZ * 0.6 + s.nz * 0.4
+        float n = maxFloat(sqrt(nx * nx + ny * ny + nz * nz), 0.001)
+        this.grab(a, on, nx / n, ny / n, nz / n)
+        return true
+    }
+    // 매달려 있거나 올라서는 중이면 이번 틱의 움직임을 모두 하고 true
+    function cling(Actor a, list<Actor> walls) -> bool {
+        a.climbRest = maxInt(a.climbRest - 1, 0)
+        bool held = this.world.input.isHeld(a.climbKey)
+        bool tires = a.climbFor > 0.0
+        if (a.climbPull.len() == 0 && !a.climbs) {
+            if (tires && a.air == 0) { a.climbPower = minFloat(a.climbPower + 100.0 / 150.0, 100.0) }
+            if (!held || a.climbRest > 0 || tires && a.climbPower <= 0.0) { return false }
+            this.ready(a, walls, [])
+            solid.Sweeper s = this.sweeper
+            float c = world.cosDeg(a.dir)
+            float z = 0.0 - world.sinDeg(a.dir)
+            if (!this.ahead(a, c, 0.0, z, 14.0) || !this.holdable(a, this.ways[s.on], s.ny)) { return false }
+            this.grab(a, this.ways[s.on], s.nx, s.ny, s.nz)
+            a.climbs = true
+            a.climbOff = false
+        } else {
+            this.ready(a, walls, [])
+        }
+        // 붙잡은 벽이 움직이면 함께 간다
+        if (a.climbHold != null && a.climbHold.solid != null && a.climbHold.solid.moved) {
+            Solid k = a.climbHold.solid
+            float turn = k.ry - k.pry
+            float c = world.cosDeg(turn)
+            float s = world.sinDeg(turn)
+            float ox = a.x - k.px
+            float oz = a.z - k.pz
+            float dx = k.x + ox * c + oz * s - a.x
+            float dy = k.y - k.py
+            float dz = k.z + oz * c - ox * s - a.z
+            if (fabs(dx) > 60.0 || fabs(dy) > 60.0 || fabs(dz) > 60.0) {
+                a.stopClimbing()
+                return false
+            }
+            a.x += dx
+            a.y += dy
+            a.z += dz
+            for i in (0..a.climbPull.len() / 3 - 1) {
+                a.climbPull[i * 3] += dx
+                a.climbPull[i * 3 + 1] += dy
+                a.climbPull[i * 3 + 2] += dz
+            }
+            float hx = a.climbNX * c + a.climbNZ * s
+            a.climbNZ = a.climbNZ * c - a.climbNX * s
+            a.climbNX = hx
+        }
+        a.vx = 0.0
+        a.vy = 0.0
+        a.vz = 0.0
+        a.drift = 0.0
+        a.driftZ = 0.0
+        a.wallKick = 0.0
+        a.wallKickZ = 0.0
+        a.airUsed = 0
+        a.air = 99
+        a.fallTop = a.y
+        a.mx = 0.0
+        a.my = 0.0
+        a.mz = 0.0
+        if (a.climbPull.len() > 0) {
+            this.heave(a, walls)
+            return true
+        }
+        if (!held || a.climbHold == null || a.climbHold.dead || !a.climbHold.visible) {
+            a.stopClimbing()
+            return false
+        }
+        if (a.climbOff) {
+            // 벽을 차고 뛴다
+            a.stopClimbing()
+            a.climbOff = false
+            a.climbRest = 18
+            if (tires) { a.climbPower = maxFloat(a.climbPower - 12.0, 0.0) }
+            float flat = maxFloat(world.hypot(a.climbNX, a.climbNZ), 0.001)
+            a.wallKick = a.climbNX / flat * a.ctrlSpeed * 1.2
+            a.wallKickZ = a.climbNZ / flat * a.ctrlSpeed * 1.2
+            a.vy = a.ctrlJump * 0.85
+            return false
+        }
+        float grip = a.climbHold.climbGrip
+        float side = a.climbSide
+        float up = a.climbUp
+        bool goes = side != 0.0 || up != 0.0
+        if (tires) {
+            float use = 100.0 / (a.climbFor * 60.0) * (goes ? 1.0 : 0.35) * (a.climbNY < -0.1 ? 1.6 : 1.0) / maxFloat(grip, 0.1)
+            a.climbPower = maxFloat(a.climbPower - use, 0.0)
+            if (a.climbPower <= 0.0) {
+                a.stopClimbing()
+                a.climbRest = 30
+                return false
+            }
+        }
+        if (this.head == null || this.head.id != a.id) { this.face(a, world.atanDeg(a.climbNZ, 0.0 - a.climbNX), 20.0) }
+        if (up > 0.0 && this.mount(a)) { return true }
+        // 면 위에서 위와 옆
+        float flat = maxFloat(world.hypot(a.climbNX, a.climbNZ), 0.001)
+        float ux = 0.0 - a.climbNX * a.climbNY / flat
+        float uy = flat
+        float uz = 0.0 - a.climbNZ * a.climbNY / flat
+        float sx = a.climbNZ / flat
+        float sz = 0.0 - a.climbNX / flat
+        float n = goes ? a.climbSpeed / world.hypot(side, up) : 0.0
+        float down = (1.0 - grip) * a.climbSpeed * 0.8
+        float mx = sx * side * n + ux * (up * n - down)
+        float my = uy * (up * n - down)
+        float mz = sz * side * n + uz * (up * n - down)
+        n = sqrt(mx * mx + my * my + mz * mz)
+        if (n < 0.0001) {
+            if (!this.adhere(a, 24.0)) { a.stopClimbing() }
+            return true
+        }
+        float x0 = a.x
+        float y0 = a.y
+        float z0 = a.z
+        this.advance(a, mx / n, my / n, mz / n, n)
+        solid.Sweeper s = this.sweeper
+        if (s.on >= 0) {
+            Actor on = this.ways[s.on]
+            if (s.ny >= a.slopeTop && my < 0.0) {
+                // 바닥까지 내려왔다
+                a.stopClimbing()
+                return true
+            }
+            // 안쪽 모서리에서는 옆면으로 옮겨 잡는다
+            if (this.holdable(a, on, s.ny)) { this.grab(a, on, s.nx, s.ny, s.nz) }
+            if (!this.adhere(a, 24.0)) { a.stopClimbing() }
+            return true
+        }
+        if (this.adhere(a, 14.0)) { return true }
+        // 바깥 모서리를 돌아간다
+        float r = this.radius
+        float bx = a.x + mx / n * r - a.climbNX * (r * 2.0 + 2.0)
+        float by = a.y + my / n * r - a.climbNY * (r * 2.0 + 2.0)
+        float bz = a.z + mz / n * r - a.climbNZ * (r * 2.0 + 2.0)
+        float cx = a.x + mx / n * r
+        float cy = a.y + my / n * r
+        float cz = a.z + mz / n * r
+        a.x = cx
+        a.y = cy
+        a.z = cz
+        bool open = !this.ahead(a, 0.0 - a.climbNX, 0.0 - a.climbNY, 0.0 - a.climbNZ, r * 2.0 + 2.0)
+        a.x = bx
+        a.y = by
+        a.z = bz
+        bool found = open && this.ahead(a, 0.0 - mx / n, 0.0 - my / n, 0.0 - mz / n, r * 2.5) && this.holdable(a, this.ways[s.on], s.ny)
+        a.x = x0
+        a.y = y0
+        a.z = z0
+        if (found) {
+            this.grab(a, this.ways[s.on], s.nx, s.ny, s.nz)
+            float go = maxFloat(s.t - 0.5, 0.0)
+            a.climbPull = [cx, cy, cz, bx - mx / n * go, by - my / n * go, bz - mz / n * go]
+        }
+        // 갈 데가 없으면 제자리에 붙어 있는다
+        return true
+    }
+    // 턱 위에 설 자리가 있으면 올라가기 시작한다. 몸을 들어 앞으로 옮긴 뒤 내려놓아 본다
+    function mount(Actor a) -> bool {
+        float flat = world.hypot(a.climbNX, a.climbNZ)
+        if (flat < 0.1) { return false }
+        solid.Sweeper s = this.sweeper
+        float hx = 0.0 - a.climbNX / flat
+        float hz = 0.0 - a.climbNZ / flat
+        float x0 = a.x
+        float y0 = a.y
+        float z0 = a.z
+        float lift = a.h * 1.05
+        if (this.ahead(a, 0.0, 1.0, 0.0, lift)) { lift = s.t - 0.5 }
+        if (lift < 2.0) { return false }
+        a.y = y0 + lift
+        bool found = false
+        float y = 0.0
+        float deep = 0.0
+        for k in [0.8, 1.6, 2.6] {
+            deep = this.radius * k
+            if (this.ahead(a, hx, 0.0, hz, deep)) { break }
+            a.x = x0 + hx * deep
+            a.z = z0 + hz * deep
+            if (this.ahead(a, 0.0, -1.0, 0.0, lift) && s.ny >= a.slopeTop) {
+                y = a.y - s.t + 0.5
+                a.climbHold = this.ways[s.on]
+                found = true
+                break
+            }
+            a.x = x0
+            a.z = z0
+        }
+        a.x = x0
+        a.y = y0
+        a.z = z0
+        if (!found) { return false }
+        a.climbs = false
+        a.climbPull = [x0, y, z0, x0 + hx * deep, y, z0 + hz * deep]
+        return true
+    }
+    // 정해 둔 길로 몸을 옮긴다
+    function heave(Actor a, list<Actor> walls) -> void {
+        float left = maxFloat(a.climbSpeed * 1.6, 3.0)
+        while (left > 0.0 && a.climbPull.len() > 0) {
+            float dx = a.climbPull[0] - a.x
+            float dy = a.climbPull[1] - a.y
+            float dz = a.climbPull[2] - a.z
+            float n = sqrt(dx * dx + dy * dy + dz * dz)
+            float k = n <= left ? 1.0 : left / n
+            a.x += dx * k
+            a.y += dy * k
+            a.z += dz * k
+            left -= n
+            if (k == 1.0) { a.climbPull = a.climbPull[3:a.climbPull.len()] }
+        }
+        if (a.climbPull.len() > 0) { return }
+        this.press(a, walls)
+        if (a.climbs) { return }
+        a.climbHold = null
+        a.climbOff = false
+        a.fallTop = a.y
+    }
     function bodyStep(Actor a) -> void {
         bool falls = a.physics != "mover"
         Actor ride = a.ground
@@ -897,6 +1204,7 @@ class Space3D : Space {
                 ride = null
             }
         }
+        if (a.climbSpeed > 0.0 && this.cling(a, walls)) { return }
         bool stuck = false
         bool pill = a.pill && a.physics != "box"
         if (pill) { this.press(a, walls) }
@@ -945,6 +1253,13 @@ class Space3D : Space {
                 a.vx = a.vx * maxFloat(1.0 - a.friction, 0.0)
                 a.vz = a.vz * maxFloat(1.0 - a.friction, 0.0)
             }
+        }
+        // 얼마나 떨어졌는가
+        a.fallTop = settled || a.air == 99 && a.fallTop == 0.0 ? a.y : maxFloat(a.fallTop, a.y)
+        if (a.onGround && !settled && a.vy <= 0.0) {
+            a.fallHigh = maxFloat(a.fallTop - a.y, 0.0)
+            a.fallTop = a.y
+            this.world.fire(a, "on_land", "")
         }
         a.air = a.onGround ? 0 : a.air + 1
         a.mx = 0.0
@@ -1029,6 +1344,37 @@ class Space3D : Space {
     }
     function setAmbient(float percent) -> void { this.ambient = maxFloat(percent, 0.0) / 100.0 }
     function setShadows(bool on) -> void { this.shadows = on }
+    function avoidWalls(bool on) -> void {
+        this.avoids = on
+        this.pulled = -1.0
+    }
+    // 보는 곳에서 카메라까지 벽에 막히지 않는 거리. 막히면 바로 당기고 트이면 천천히 물러난다
+    function dodge() -> void {
+        World w = this.world
+        Eye e = this.eye
+        if (!this.avoids || this.head != null || this.editing) {
+            this.pulled = -1.0
+            return
+        }
+        float want = this.reachOf()
+        list<Actor> on = []
+        list<Solid> solids = []
+        list<bool> tops = []
+        for o in w.actors {
+            if (!o.isSolid() || o.physics == "box" || !o.visible || o.dead || o.fixed || w.camOn != null && o.id == w.camOn.id) { continue }
+            this.dress(o)
+            this.shape(o, o.solid)
+            // 보는 곳을 품고 있는 벽은 가리는 것으로 치지 않는다
+            if (o.solid.hits(w.camX, w.camY, this.camZ, 0.5, 0.5, 0.5)) { continue }
+            solids.push(o.solid)
+            tops.push(false)
+        }
+        list<float> back = this.behind()
+        float far = want
+        solid.Sweeper s = this.caster
+        if (s.go(solids, tops, w.camX, w.camY, this.camZ, w.camX, w.camY, this.camZ, 6.0, back[0], back[1], back[2], want)) { far = maxFloat(s.t, 12.0) }
+        this.pulled = this.pulled < 0.0 || far < this.pulled ? far : minFloat(this.pulled + maxFloat((far - this.pulled) * 0.08, 0.5), far)
+    }
     function setSunShadows(float far, string quality) -> void {
         this.shadowFar = maxFloat(far, 0.0)
         this.shadowFine = quality
@@ -1096,6 +1442,7 @@ class Space3D : Space {
             w.camY += (w.camOn.y + w.camOffY - w.camY) * w.camEase
             this.camZ += (z - this.camZ) * w.camEase
         }
+        this.dodge()
         this.settle()
     }
     // 카메라의 자리를 정한다
@@ -1112,7 +1459,13 @@ class Space3D : Space {
             e.back(this.head.x, this.head.y + this.headHigh, this.head.z, 0.0)
             return
         }
-        e.back(w.camX, w.camY, this.camZ, (this.distance > 0.0 ? this.distance : e.lens) / maxFloat(w.zoom, 0.01))
+        e.back(w.camX, w.camY, this.camZ, this.pulled >= 0.0 ? minFloat(this.pulled, this.reachOf()) : this.reachOf())
+    }
+    function reachOf() -> float { return (this.distance > 0.0 ? this.distance : this.eye.lens) / maxFloat(this.world.zoom, 0.01) }
+    // 보는 곳에서 카메라 쪽
+    function behind() -> list<float> {
+        float c = world.cosDeg(this.pitch)
+        return [world.sinDeg(this.yaw) * c, world.sinDeg(this.pitch), world.cosDeg(this.yaw) * c]
     }
 
     // ---- 그리기 ----

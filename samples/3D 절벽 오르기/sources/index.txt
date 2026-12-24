@@ -1,0 +1,2 @@
+next	2
+1	바위산	rock.obj
