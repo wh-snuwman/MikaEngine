@@ -49,6 +49,7 @@ function choices(Session app, string kind) -> list<string> {
     if (kind == "tweenprop") { return blocks.tweenProps(app.p.space) }
     if (kind == "ease") { return blocks.easeNames() }
     if (kind == "flip") { return ["left", "right"] }
+    if (kind == "quality") { return ["low", "medium", "high"] }
     if (kind == "plant") { return ["pine", "tree", "rock", "grass"] }
     if (kind == "mulop") { return ["*=", "/="] }
     if (kind == "setop") { return ["=", "+=", "-=", "*=", "/="] }

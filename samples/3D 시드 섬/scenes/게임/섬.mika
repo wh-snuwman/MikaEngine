@@ -27,7 +27,11 @@ class Island : MikaEngine.GameObject {
             land.scatter(MikaTerrain.ready("rock", 170.0))
             land.scatter(MikaTerrain.ready("grass", 26.0))
             this.setTerrain(land)
+            this.setFog("#c4e2f5", 7000, 0, 0)
+            this.setTime(8)
+            this.setSunShadows(1600, "medium")
             this.other("탐험가").goToXYZ(low.x, land.heightAt(low.x, low.z) + 40.0, low.z)
+            this.cameraAngle(MikaMath.atanDeg(low.x - high.x, low.z - high.z), 22)
             this.other("깃발").goToXYZ(high.x, land.heightAt(high.x, high.z) + 45.0, high.z)
         })
     }

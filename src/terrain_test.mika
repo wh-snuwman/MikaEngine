@@ -201,7 +201,7 @@ t.ok("시드 24개에 길이 있다", lost == 0)
 for m in [MikaTerrain.pine(3), MikaTerrain.tree(3), MikaTerrain.boulder(3), MikaTerrain.tuft(3)] {
     t.ok("심을 모양 ${m.triangles()}", m.problem() == "" && m.normals.len() == m.positions.len() && m.colors.len() == m.vertices() * 4)
 }
-// 그리기: 걸으며 둘러본다. 재는 것은 그리라고 시키는 데 드는 시간이고 그래픽 카드가 그리는 시간은 아니다
+// 그리기: 걸으며 둘러본다
 gfx.Gfx g = gfx.Gfx(960, 540, "MikaTerrainTest", true)
 model.Project p = model.parseProject(`{"name":"t","dimension":3,"variables":{},"scenes":[{"name":"s","objects":[{"name":"땅","shape":"box","physics":"solid"}]}]}`) else null
 p.space = true
@@ -213,27 +213,49 @@ wide.build()
 for kind in ["pine", "tree", "rock"] { wide.scatter(MikaTerrain.ready(kind, 60.0)) }
 print("262144칸과 심은 것 ${wide.things.len()}개 만들기 ${int((time.now() - began) * 1000.0)} ms")
 w.actors[0].setTerrain(wide)
-float total = 0.0
-float slow = 0.0
-float first = 0.0
-for i in (0..900) {
-    float x = -1500.0 + float(i) * 3.0
-    w.actors[0].cameraDistance(400.0)
-    w.actors[0].cameraAngle(float(i) * 0.8, 15.0)
-    w.actors[0].cameraGoToXYZ(x, maxFloat(wide.heightAt(x, 0.0), 0.0) + 40.0, 0.0)
-    w.tick()
-    began = time.now()
-    w.draw(g, 0.0, 0.0, 960.0, 540.0)
-    float ms = (time.now() - began) * 1000.0
-    if (i == 0) { first = ms } else {
-        total += ms
-        slow = maxFloat(slow, ms)
+extern function glFinish() -> int
+class Trip {
+    function init() {
+        float this.first = 0.0
+        float this.mean = 0.0
+        float this.slow = 0.0
+        float this.card = 0.0
     }
-    g.sweepMeshes()
+    function go(runtime.Runner w, gfx.Gfx g, MikaTerrain.Terrain land) -> void {
+        for i in (0..900) {
+            float x = -1500.0 + float(i) * 3.0
+            w.actors[0].cameraDistance(400.0)
+            w.actors[0].cameraAngle(float(i) * 0.8, 15.0)
+            w.actors[0].cameraGoToXYZ(x, maxFloat(land.heightAt(x, 0.0), 0.0) + 40.0, 0.0)
+            w.tick()
+            glFinish()
+            float began = time.now()
+            w.draw(g, 0.0, 0.0, 960.0, 540.0)
+            float ms = (time.now() - began) * 1000.0
+            glFinish()
+            if (i == 0) { this.first = ms } else {
+                this.mean += ms / 900.0
+                this.card += (time.now() - began) * 1000.0 / 900.0
+                this.slow = maxFloat(this.slow, ms)
+            }
+            g.sweepMeshes()
+        }
+    }
 }
-print("그리기 처음 ${first} ms, 그다음 평균 ${total / 900.0} ms, 가장 느린 것 ${slow} ms, 비디오 메모리 ${graphics.modelBytes() / 1048576} MB")
+Trip bare = Trip()
+bare.go(w, g, wide)
+print("그리기 처음 ${bare.first} ms, 그다음 평균 ${bare.mean} ms, 가장 느린 것 ${bare.slow} ms, 그래픽 카드가 끝날 때까지 ${bare.card} ms, 비디오 메모리 ${graphics.modelBytes() / 1048576} MB")
+for quality in ["low", "medium", "high"] {
+    w.actors[0].setTime(9.0)
+    w.actors[0].setSunShadows(1600.0, quality)
+    w.actors[0].setFog("#c4e2f5", 6000.0, 0.0, 0.0)
+    Trip shaded = Trip()
+    shaded.go(w, g, wide)
+    print("그림자 ${quality}: 평균 ${shaded.mean} ms, 가장 느린 것 ${shaded.slow} ms, 그래픽 카드가 끝날 때까지 ${shaded.card} ms, 그린 것 ${graphics.modelsDrawn()}, 그림자에 그린 것 ${graphics.shadowsDrawn()}")
+    t.ok("그림자를 그렸다 ${quality}", graphics.shadowsDrawn() > 0)
+}
 t.ok("조각을 그렸다", graphics.modelCount() > 10 && w.log.len() == 0)
-t.ok("그리기 속도", total / 900.0 < 8.0)
+t.ok("그리기 속도", bare.mean < 8.0)
 
 print("${t.good}개 통과, ${t.bad}개 실패")
 if (t.bad > 0) { os.exit(1) }

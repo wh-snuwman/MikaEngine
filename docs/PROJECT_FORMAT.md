@@ -177,6 +177,10 @@ class Star : MikaEngine.GameObject {
 - this.cameraLens(float): 3D. 클수록 넓게 보인다. 보통 50
 - this.setSun(float, float, float): 3D. 방향은 해가 있는 쪽. 높이 90이면 바로 위
 - this.setAmbient(float): 3D. 햇빛이 닿지 않는 곳의 밝기. 밤은 10쯤
+- this.setSunShadows(float, string): 3D. 물체와 땅에 지는 진짜 그림자. 거리는 카메라에서 그림자가 보이는 곳까지이고 0이면 끈다. 짧을수록 또렷하다. 품질은 low medium high
+- this.setSky(string, string): 3D. 배경색 대신 위에서 지평선으로 이어지는 하늘과 해를 그린다
+- this.setFog(string, float, float, float): 3D. 거리만큼 떨어지면 거의 보이지 않는다. 0이면 끈다. 두께가 0보다 크면 바닥 높이까지 깔리고 그 위로 옅어진다
+- this.setTime(float): 3D. 0~24. 해와 달의 자리, 하늘과 안개의 색, 그늘의 밝기를 함께 바꾼다. 조금씩 늘리면 하루가 흐른다
 - this.showShadows(bool): 3D. 움직이는 오브젝트 아래의 둥근 그림자
 
 속성(읽고 쓰기): this.x y w h angle dir vx vy. 읽기만: this.onGround, this.visible, this.scale(), this.mouseX(), this.mouseY(), this.mouseDown(), this.time(), this.stateName(), this.stateTime(), this.animFrame(), this.received()(sendValue로 받은 값), this.rightDown(), this.onScreen(), this.onWall()

@@ -1001,6 +1001,10 @@ class Runner : World {
         else if (op == "camera_mouse") { a.cameraMouse(this.num(c, 0, a)) }
         else if (op == "sun") { a.setSun(this.num(c, 0, a), this.num(c, 1, a), this.num(c, 2, a)) }
         else if (op == "ambient") { a.setAmbient(this.num(c, 0, a)) }
+        else if (op == "sun_shadows") { a.setSunShadows(this.num(c, 0, a), c.args[1].raw) }
+        else if (op == "sky") { a.setSky(raw, c.args[1].raw) }
+        else if (op == "fog") { a.setFog(raw, this.num(c, 1, a), this.num(c, 2, a), this.num(c, 3, a)) }
+        else if (op == "time_of_day") { a.setTime(this.num(c, 0, a)) }
         else if (op == "shadows") { a.showShadows(raw == "true") }
         else if (op == "save_text") { a.saveText(raw, this.str(c, 1, a)) }
         else { this.note("${a.name}: 실행할 수 없는 블록 ${op}") }

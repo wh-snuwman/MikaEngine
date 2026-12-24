@@ -19,6 +19,8 @@ function turnBetween(float from_, float to) -> float {
     return d - 360.0 * floor((d + 180.0) / 360.0)
 }
 
+function blend(list<float> a, list<float> b, float t) -> list<float> { return [MikaMath.mix(a[0], b[0], t), MikaMath.mix(a[1], b[1], t), MikaMath.mix(a[2], b[2], t)] }
+
 class Space3D : Space {
     function init(World world) {
         super.init(world)
@@ -50,6 +52,16 @@ class Space3D : Space {
         float this.sun = 0.72
         float this.ambient = 0.42
         bool this.shadows = true
+        list<float> this.sunTint = [1.0, 1.0, 0.96]
+        list<float> this.shade = [1.0, 1.0, 1.0]    // 그늘의 색
+        float this.shadowFar = 0.0      // 햇빛 그림자가 보이는 거리. 0이면 없다
+        string this.shadowFine = "medium"
+        list<float> this.skyTop = []    // 비면 하늘 대신 배경색
+        list<float> this.skyEdge = []
+        list<float> this.fog = [1.0, 1.0, 1.0]
+        float this.fogFar = 0.0
+        float this.fogBase = 0.0
+        float this.fogThick = 0.0
         if (!this.editing) { this.settle() }
     }
 
@@ -1017,6 +1029,43 @@ class Space3D : Space {
     }
     function setAmbient(float percent) -> void { this.ambient = maxFloat(percent, 0.0) / 100.0 }
     function setShadows(bool on) -> void { this.shadows = on }
+    function setSunShadows(float far, string quality) -> void {
+        this.shadowFar = maxFloat(far, 0.0)
+        this.shadowFine = quality
+    }
+    function setSky(string top, string horizon) -> void {
+        this.skyTop = []
+        this.skyEdge = []
+        if (top == "" && horizon == "") { return }
+        Color a = parseColor(top == "" ? horizon : top)
+        Color b = parseColor(horizon == "" ? top : horizon)
+        this.skyTop = [a.r, a.g, a.b]
+        this.skyEdge = [b.r, b.g, b.b]
+    }
+    function setFog(string hex, float far, float base, float thick) -> void {
+        Color c = parseColor(hex)
+        this.fog = [c.r, c.g, c.b]
+        this.fogFar = maxFloat(far, 0.0)
+        this.fogBase = base
+        this.fogThick = maxFloat(thick, 0.0)
+    }
+    // 6시에 오른쪽(+x)에서 떠서 18시에 왼쪽으로 진다. 밤에는 맞은편에 달이 뜬다
+    function setTime(float hour) -> void {
+        float turn = (hour - 6.0) * 15.0
+        float high = world.sinDeg(turn)
+        float day = MikaMath.smooth(-0.08, 0.3, high)
+        float dusk = 1.0 - MikaMath.smooth(0.0, 0.42, fabs(high))
+        bool up = high >= 0.0
+        this.sunYaw = (up ? 270.0 : 90.0) - turn
+        this.sunPitch = fabs(high) * 62.0
+        this.sun = (up ? 0.85 : 0.16) * MikaMath.smooth(0.0, 0.12, fabs(high))
+        this.sunTint = up ? blend([1.0, 0.98, 0.92], [1.0, 0.58, 0.3], dusk) : [0.65, 0.78, 1.0]
+        this.ambient = MikaMath.mix(0.1, 0.4, day)
+        this.shade = blend([0.62, 0.76, 1.0], [0.95, 0.98, 1.0], day)
+        this.skyTop = blend([0.03, 0.05, 0.13], [0.22, 0.5, 0.85], day)
+        this.skyEdge = blend(blend([0.08, 0.12, 0.24], [0.75, 0.88, 0.96], day), [0.98, 0.6, 0.36], dusk * 0.8)
+        this.fog = this.skyEdge
+    }
 
     function follow() -> void {
         World w = this.world
@@ -1221,9 +1270,11 @@ class Space3D : Space {
             float cy = a.y + b[1] * mx + b[4] * my + b[7] * mz - e.y
             float cz = a.z + b[2] * mx + b[5] * my + b[8] * mz - e.z
             float ahead = cx * e.ahead[0] + cy * e.ahead[1] + cz * e.ahead[2]
-            if (ahead < 0.0 - r) { continue }
-            if (fabs(cx * e.right[0] + cy * e.right[1] + cz * e.right[2]) > ahead * slantX + r * leanX) { continue }
-            if (fabs(cx * e.up[0] + cy * e.up[1] + cz * e.up[2]) > ahead * slantY + r * leanY) { continue }
+            // 화면 밖이라도 가까우면 화면 안으로 그림자를 드리울 수 있다
+            bool throws = far < minFloat(this.shadowFar, 1200.0)
+            if (!throws && ahead < 0.0 - r) { continue }
+            if (!throws && fabs(cx * e.right[0] + cy * e.right[1] + cz * e.right[2]) > ahead * slantX + r * leanX) { continue }
+            if (!throws && fabs(cx * e.up[0] + cy * e.up[1] + cz * e.up[2]) > ahead * slantY + r * leanY) { continue }
             int level = t.levelFor(k, far)
             if (k.levels[level] == null && t.made >= most) {
                 // 만들어 둔 것 가운데 가장 가까운 세밀함으로 잠시 버틴다
@@ -1299,7 +1350,8 @@ class Space3D : Space {
         }
         graphics.setTexture3D(-1, 1.0, 1.0)
         graphics.setGloss3D(0.0, 8.0)
-        graphics.setColor3D(0.0, 0.0, 0.0, 0.38 * size * a.alpha)
+        // 진짜 그림자가 있으면 어디 위에 떠 있는지만 옅게 알린다
+        graphics.setColor3D(0.0, 0.0, 0.0, (this.shadowFar > 0.0 ? 0.12 : 0.38) * size * a.alpha)
         graphics.drawModelScaled(g.basic("cylinder"), a.x, a.y - best + 0.6, a.z, rx, ry, rz, a.w * 1.3 * size, 0.4, a.d * 1.3 * size)
     }
     function drawGrid(Gfx g) -> void {
@@ -1326,9 +1378,17 @@ class Space3D : Space {
     }
     function lights() -> void {
         float a = this.ambient
-        graphics.setAmbientLight(a, a, a)
+        graphics.setAmbientLight(a * this.shade[0], a * this.shade[1], a * this.shade[2])
         float c = world.cosDeg(this.sunPitch)
-        graphics.setSunLight(world.sinDeg(this.sunYaw) * c, 0.0 - world.sinDeg(this.sunPitch), world.cosDeg(this.sunYaw) * c, this.sun, this.sun, this.sun * 0.96)
+        graphics.setSunLight(world.sinDeg(this.sunYaw) * c, 0.0 - world.sinDeg(this.sunPitch), world.cosDeg(this.sunYaw) * c, this.sun * this.sunTint[0], this.sun * this.sunTint[1], this.sun * this.sunTint[2])
+        int fine = this.shadowFine == "high" ? 4096 : (this.shadowFine == "low" ? 1024 : 2048)
+        graphics.setShadows3D(this.shadowFar, fine, fine == 4096 ? 2 : 1, 1.0)
+        if (this.skyTop.len() == 3) {
+            list<float> t = this.skyTop
+            list<float> h = this.skyEdge
+            graphics.setSky3D(t[0], t[1], t[2], h[0], h[1], h[2], h[0] * 0.55, h[1] * 0.55, h[2] * 0.55, 2.4)
+        } else { graphics.clearSky3D() }
+        graphics.setFog3D(this.fog[0], this.fog[1], this.fog[2], this.fogFar, this.fogBase, this.fogThick)
         graphics.clearPointLights()
         // 한 번에 8개까지. 카메라에 가까운 것부터
         list<Actor> all = []
@@ -1400,6 +1460,7 @@ class Space3D : Space {
         for a in clear_ { this.paint(g, a, a.alpha) }
         graphics.setTexture3D(-1, 1.0, 1.0)
         graphics.setGloss3D(0.0, 8.0)
+        graphics.castShadow3D(false)
         for p in o.sparks {
             graphics.setColor3D(p.color.r, p.color.g, p.color.b, p.life)
             graphics.drawModel(g.basic("box"), p.x, p.y, p.z, p.life * 300.0, p.life * 200.0, 0.0, maxFloat(p.size * p.life, 0.01))

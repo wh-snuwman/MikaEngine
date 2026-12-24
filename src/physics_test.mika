@@ -729,5 +729,25 @@ for seed in (1..24) {
     }
 }
 
+// 하루의 시각과 하늘
+w = deep(`[${ground},{"name":"해","shape":"box","scripts":[{"op":"on_start","body":[{"op":"fog","args":["#ffffff","3000","0","50"]},{"op":"time_of_day","args":["12"]},{"op":"sun_shadows","args":["900","low"]}]}]}]`)
+run(w, 2)
+space.Space3D sky = w.space as space.Space3D
+t.ok("한낮", fabs(sky.sunPitch - 62.0) < 0.01 && sky.sun > 0.8 && sky.shadowFar == 900.0 && sky.shadowFine == "low" && sky.fogFar == 3000.0 && sky.fogThick == 50.0 && sky.fog[2] > 0.9)
+named(w, "해").setTime(0.0)
+t.ok("한밤", sky.sun < 0.2 && sky.sunPitch > 61.0 && sky.ambient < 0.15 && sky.skyTop[2] < 0.2)
+float last = -1.0
+float jump = 0.0
+for i in (0..240) {
+    named(w, "해").setTime(float(i) * 0.1)
+    if (last >= 0.0) { jump = maxFloat(jump, fabs(sky.sun - last)) }
+    last = sky.sun
+}
+t.ok("해와 달이 바뀔 때 번쩍이지 않는다 ${jump}", jump < 0.35)
+named(w, "해").setSky("", "")
+t.ok("하늘 없애기", sky.skyTop.len() == 0)
+w.start("")
+t.ok("다시 시작하면 처음으로", sky.shadowFar == 0.0 && sky.fogFar == 0.0)
+
 print("물리 통과 ${t.pass}, 실패 ${t.fail}")
 os.exit(t.fail == 0 ? 0 : 1)

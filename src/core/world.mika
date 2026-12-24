@@ -169,6 +169,10 @@ class Space {
     function setSun(float yaw, float pitch, float percent) -> void {}
     function setAmbient(float percent) -> void {}
     function setShadows(bool on) -> void {}
+    function setSunShadows(float far, string quality) -> void {}
+    function setSky(string top, string horizon) -> void {}
+    function setFog(string hex, float far, float base, float thick) -> void {}
+    function setTime(float hour) -> void {}
 }
 
 class Actor {
@@ -672,6 +676,14 @@ class Actor {
     function cameraMouse(float percent) -> void { this.world.space.mouseTurn(percent) }
     function setSun(float yaw, float pitch, float percent) -> void { this.world.space.setSun(yaw, pitch, percent) }
     function setAmbient(float percent) -> void { this.world.space.setAmbient(percent) }
+    // 햇빛이 만드는 그림자. far는 카메라에서 그림자가 보이는 거리(0이면 끈다), quality는 low medium high
+    function setSunShadows(float far, string quality) -> void { this.world.space.setSunShadows(far, quality) }
+    // 하늘의 색. 둘 다 ""이면 하늘을 없애고 배경색을 쓴다
+    function setSky(string top, string horizon) -> void { this.world.space.setSky(top, horizon) }
+    // far만큼 떨어지면 거의 보이지 않는다(0이면 끈다). thick이 0보다 크면 높이 base까지 깔리고 그 위로 옅어진다
+    function setFog(string hex, float far, float base, float thick) -> void { this.world.space.setFog(hex, far, base, thick) }
+    // 하루의 시각 0~24. 해와 달의 자리, 하늘과 안개의 색, 그늘의 밝기를 함께 바꾼다
+    function setTime(float hour) -> void { this.world.space.setTime(hour) }
     function showShadows(bool on) -> void { this.world.space.setShadows(on) }
     function cameraZoom(float percent) -> void { this.world.zoom = minFloat(maxFloat(percent, 5.0), 2000.0) / 100.0 }
     function cameraShake(float n) -> void { this.world.shake = maxFloat(this.world.shake, n) }

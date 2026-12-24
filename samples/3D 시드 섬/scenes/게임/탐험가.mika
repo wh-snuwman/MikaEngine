@@ -16,7 +16,6 @@ class Explorer : MikaEngine.GameObject {
             this.usePlatformer(2.6, 10)
             this.useCapsule(50, 10)
             this.cameraFollow("self")
-            this.cameraAngle(-20, 22)
             this.cameraDistance(380)
             this.cameraMouse(100)
         })
