@@ -1,2 +1,3 @@
-next	2
+next	3
 1	바위산	rock.obj
+2	사람	person.glb

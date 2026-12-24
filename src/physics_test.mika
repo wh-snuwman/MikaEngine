@@ -3,6 +3,7 @@ import core.model
 import core.blocks
 import core.runtime
 import core.sound
+import core.doll
 import core.solid
 import core.space
 import core.world
@@ -864,6 +865,104 @@ for round in (1..8) {
 }
 print("등반 ${worst} ${peak} ${hung}")
 t.ok("마구 올라도 파고들지 않는다 깊이 ${worst} 가장 높이 ${peak} 매달린 틱 ${hung}", worst < 1.0 && peak > 700.0 && hung > 2000)
+
+// 뼈대가 있는 모델의 몸짓
+string person = `{"name":"p","shape":"model","image":"사람","y":30,"w":26,"h":48,"d":26,"physics":"body","scripts":[{"op":"on_start","body":[{"op":"load_all"},{"op":"platformer","args":[5,15]},{"op":"use_climbing","args":[3,0,"f"]},{"op":"auto_clips","args":[5]},{"op":"auto_limbs","args":["hand.L","hand.R","foot.L","foot.R"]}]}]}`
+function people(string objects) -> Runner {
+    Runner w = deep(objects)
+    w.folder = "samples/3D 절벽 오르기"
+    w.start("")
+    return w
+}
+w = people(`[${ground},${cliff},${person},{"name":"칼","shape":"box","w":4,"h":20,"d":4,"scripts":[{"op":"on_start","body":[{"op":"attach_bone","args":["p","hand.R",0,0,0]}]}]}]`)
+p = named(w, "p")
+run(w, 30)
+t.ok("서 있기 ${p.clipName()}", p.clipName() == "idle")
+t.ok("발이 바닥에, 머리가 위에 ${p.boneY("foot.L")} ${p.boneY("head")}", fabs(p.boneY("foot.L") - 2.1) < 1.0 && p.boneY("head") > 36.0 && p.boneY("head") < 48.0)
+Actor knife = named(w, "칼")
+w.tick()
+t.ok("손에 든 것이 손을 따라간다", world.hypot(knife.x - p.boneX("hand.R"), knife.y - p.boneY("hand.R")) < 0.5)
+w.input.held["left"] = true
+run(w, 30)
+t.ok("뛰기 ${p.clipName()}", p.clipName() == "run")
+w.input.held["left"] = false
+run(w, 30)
+t.ok("다시 서기 ${p.clipName()}", p.clipName() == "idle")
+w.input.pressed.push("space")
+run(w, 8)
+t.ok("뛰어오르기 ${p.clipName()}", p.clipName() == "jump")
+run(w, 20)
+t.ok("떨어지기 ${p.clipName()}", p.clipName() == "fall")
+run(w, 60)
+p.setBoneReach("hand.L", p.x + 8.0, p.y + 10.0, p.z + 12.0, 100.0)
+run(w, 30)
+t.ok("손 뻗기 ${p.boneX("hand.L") - p.x} ${p.boneY("hand.L") - p.y} ${p.boneZ("hand.L") - p.z}", world.hypot(p.boneX("hand.L") - p.x - 8.0, p.boneY("hand.L") - p.y - 10.0) < 0.3 && fabs(p.boneZ("hand.L") - p.z - 12.0) < 0.3)
+p.setBoneReach("hand.L", 0.0, 0.0, 0.0, 0.0)
+run(w, 30)
+t.ok("손 되돌리기", p.boneY("hand.L") < p.y + 3.0)
+p.x = 85.0
+p.dir = 0.0
+w.input.held["f"] = true
+w.input.held["up"] = true
+run(w, 40)
+t.ok("벽 타기 ${p.clipName()}", p.clipName() == "climb" && p.climbing())
+float off = 0.0
+int moved = 0
+for i in (1..60) {
+    w.tick()
+    // 벽은 x 100이다
+    int touching = 0
+    for limb in ["hand.L", "hand.R", "foot.L", "foot.R"] {
+        off = maxFloat(off, p.boneX(limb) - 100.0)
+        if (fabs(p.boneX(limb) - 98.5) < 2.0) { touching += 1 }
+    }
+    moved += touching >= 2 ? 1 : 0
+}
+t.ok("손발이 벽을 짚는다 ${moved}", moved > 45 && off < 0.5)
+w.input.held["up"] = false
+w.input.held["f"] = false
+p.goLimp()
+run(w, 300)
+float low = 999.0
+float tall = 0.0
+for bone in ["hips", "head", "hand.L", "hand.R", "foot.L", "foot.R", "knee.L", "chest"] {
+    low = minFloat(low, p.boneY(bone))
+    tall = maxFloat(tall, p.boneY(bone))
+}
+t.ok("힘 빠져 바닥에 눕는다 ${low} ${tall}", p.isLimp() && low > -0.5 && tall < 16.0)
+float arm = doll.far3(p.boneX("elbow.L") - p.boneX("arm.L"), p.boneY("elbow.L") - p.boneY("arm.L"), p.boneZ("elbow.L") - p.boneZ("arm.L"))
+p.getUp()
+run(w, 60)
+t.ok("일어난다 ${p.y} ${p.clipName()}", !p.isLimp() && fabs(p.y - 24.0) < 0.3 && p.onGround && p.boneY("head") > 36.0)
+t.ok("뼈가 늘어나지 않는다", fabs(arm - doll.far3(p.boneX("elbow.L") - p.boneX("arm.L"), p.boneY("elbow.L") - p.boneY("arm.L"), p.boneZ("elbow.L") - p.boneZ("arm.L"))) < 0.01)
+// 비탈에서 두 발의 높이가 다르다
+w = people(`[${ground},{"name":"비탈","shape":"box","y":-10,"w":600,"h":40,"d":400,"angle":25,"physics":"solid"},${person}]`)
+p = named(w, "p")
+p.y = 60.0
+run(w, 90)
+float slope = (p.boneY("foot.L") - p.boneY("foot.R")) / (p.boneX("foot.L") - p.boneX("foot.R"))
+t.ok("비탈에 발을 맞춘다 ${slope}", p.onGround && slope > 0.3 && slope < 0.6)
+// 멀리서 여러 번 떨어뜨려도 땅속으로 들어가거나 흩어지지 않는다
+w = people(`[${ground.replace("2000", "6000")},${rock},${person}]`)
+p = named(w, "p")
+low = 999.0
+float wide = 0.0
+for round in (1..12) {
+    p.getUp()
+    p.goToXYZ(world.cosDeg(float(round) * 30.0) * 330.0, 700.0, world.sinDeg(float(round) * 30.0) * 330.0)
+    p.vx = 6.0
+    run(w, 1)
+    p.goLimp()
+    for i in (1..300) {
+        w.tick()
+        for bone in ["head", "hand.L", "foot.R", "hips"] {
+            low = minFloat(low, p.boneY(bone))
+            wide = maxFloat(wide, doll.far3(p.boneX(bone) - p.x, p.boneY(bone) - p.y, p.boneZ(bone) - p.z))
+        }
+    }
+}
+t.ok("바위에 떨어져도 멀쩡하다 가장 낮은 곳 ${low} 가장 먼 뼈 ${wide}", low > -1.0 && wide < 48.0)
+w.start("")
 
 // 벽에 가리면 카메라를 당긴다
 w = deep(`[${ground},{"name":"벽","shape":"box","y":200,"z":200,"w":600,"h":400,"d":20,"physics":"solid"},${walker(`,"scripts":[{"op":"on_start","body":[{"op":"camera_follow","args":["self"]},{"op":"camera_distance","args":[400]},{"op":"camera_angle","args":[0,10]},{"op":"camera_walls","args":["true"]}]}]`)}]`)

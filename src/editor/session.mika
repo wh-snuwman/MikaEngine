@@ -1,5 +1,6 @@
 // 편집기의 상태와, 어느 화면에서나 쓰는 작은 동작
 import graphics
+import core.doll
 import core.gfx
 import core.sources
 import core.input
@@ -230,6 +231,8 @@ class Session {
         string this.chooseFor = ""
         int this.addTab = 1             // 오브젝트 창: 0 기본 제공, 1 가져오기, 2 새로 만들기
         sources.Shelf this.srcs = sources.Shelf("")
+        doll.Bones this.rig = null      // 지금 오브젝트의 모델에 든 뼈와 동작의 이름
+        string this.rigFor = ""
         int this.sure = 0               // 한 번 더 눌러야 지우는 소스
         string this.fresh2 = ""
         int this.problemAt = -1

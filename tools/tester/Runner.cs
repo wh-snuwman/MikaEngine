@@ -87,6 +87,8 @@ sealed class Runner(string root)
                 env["CLAUDE_CONFIG_DIR"] = Path.Combine(folder, "claude");
             }
             string flag = Path.Combine(folder, @".mika\shot.txt");
+            // 게임을 여러 번 빌드하는 시험은 오래 걸린다
+            TimeSpan limit = run.Test.Id == "cli" ? Limit * 2 : Limit;
             bool late = false;
             int code = 0;
             // 이어 할 시험이 있으면 같은 폴더에서 편집기를 다시 켠다
@@ -98,7 +100,7 @@ sealed class Runner(string root)
                 long wait = 0;
                 while (!child.Wait(0))
                 {
-                    if (stop.IsCancellationRequested || (late = run.Clock.Elapsed > Limit)) { child.Kill(); break; }
+                    if (stop.IsCancellationRequested || (late = run.Clock.Elapsed > limit)) { child.Kill(); break; }
                     if (File.Exists(flag)) Shoot(run, folder, flag);
                     if (Environment.TickCount64 > wait) { run.Pull(folder); wait = Environment.TickCount64 + 250; }
                     if (run.Stamp > 0) Started();
@@ -111,7 +113,7 @@ sealed class Runner(string root)
                 code = child.ExitCode;
                 if (late || code != 0 || stop.IsCancellationRequested) break;
             }
-            if (late) run.Add($"시간 초과 ({Limit.TotalSeconds:n0}초)");
+            if (late) run.Add($"시간 초과 ({limit.TotalSeconds:n0}초)");
             run.Late = late;
             run.State = stop.IsCancellationRequested ? State.Stopped : late || code != 0 ? State.Failed : State.Passed;
         }

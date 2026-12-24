@@ -1,5 +1,6 @@
 // 게임 세계: 오브젝트(Actor), 물리, 카메라, 효과, 이벤트.
 // 편집기의 즉시 실행기(runtime.mika)와 컴파일된 게임(MikaEngine.mika)이 이 파일 하나를 함께 쓴다.
+import core.doll
 import core.gfx
 import core.blocks
 from core.gfx import Gfx, Color
@@ -170,6 +171,11 @@ class Space {
     function setAmbient(float percent) -> void {}
     function setShadows(bool on) -> void {}
     function setSunShadows(float far, string quality) -> void {}
+    function hang(Actor a) -> bool { return false }             // 뼈에 붙은 것의 자리
+    function dollOf(Actor a) -> doll.Doll { return null }       // 뼈대. 없으면 null
+    function boneOf(Actor a, string bone) -> int { return -1 }
+    function limpen(Actor a) -> void {}
+    function rise(Actor a) -> void {}
     function avoidWalls(bool on) -> void {}
     function setSky(string top, string horizon) -> void {}
     function setFog(string hex, float far, float base, float thick) -> void {}
@@ -233,6 +239,8 @@ class Actor {
         float this.gx = 0.0             // 밟고 선 면의 방향
         float this.gy = 1.0
         float this.gz = 0.0
+        doll.Doll this.doll = null      // 뼈대가 있는 모델의 몸짓
+        string this.hungBone = ""       // 붙어 있는 뼈
         // 벽 타기. climbSpeed가 0이면 하지 않는다
         float this.climbSpeed = 0.0
         float this.climbFor = 0.0       // 다 쓸 때까지 오를 수 있는 초. 0이면 지치지 않는다
@@ -456,6 +464,7 @@ class Actor {
     }
     function chasePath(string name, float speed) -> void { this.world.walkPath(this, name, speed) }
     function attachTo(string name, float x, float y) -> void {
+        this.hungBone = ""
         this.hungOn = this.world.nearest(this, name)
         this.hungX = x
         this.hungY = y
@@ -463,6 +472,11 @@ class Actor {
     function attachXYZ(string name, float x, float y, float z) -> void {
         this.attachTo(name, x, y)
         this.hungZ = z
+    }
+    // 모델의 뼈에 붙는다. 손에 든 물건, 모자. x y z는 뼈에서 떨어진 거리(그 뼈의 방향으로)
+    function attachToBone(string name, string bone, float x, float y, float z) -> void {
+        this.attachXYZ(name, x, y, z)
+        this.hungBone = bone
     }
     function detach() -> void { this.hungOn = null }
     function setOther(string name, string prop, float value) -> void {
@@ -614,6 +628,90 @@ class Actor {
     function useBox() -> void { this.pill = false }
     // 모델이 벽일 때의 충돌 모양. box는 상자, mesh는 보이는 삼각형 그대로 (동굴, 튀어나온 절벽)
     function collideAs(string kind) -> void { this.hullExact = kind == "mesh" }
+    // ---- 뼈대가 있는 모델의 몸짓 ----
+
+    // 동작(clip)을 되풀이해서 재생한다. seconds 동안 지금 자세에서 부드럽게 넘어간다
+    function playClip(string clip, float seconds) -> void { this.startClip(clip, seconds, true) }
+    // 한 번만 재생하고 마지막 자세로 멈춘다. 끝나면 onClipEnd
+    function playClipOnce(string clip, float seconds) -> void { this.startClip(clip, seconds, false) }
+    function startClip(string clip, float seconds, bool loops) -> void {
+        doll.Doll d = this.world.space.dollOf(this)
+        if (d == null) { return }
+        d.runAt = 0.0
+        if (!d.play(clip, seconds, loops, !loops)) { this.noClip(clip) }
+    }
+    function noClip(string clip) -> void {
+        doll.Doll d = this.world.space.dollOf(this)
+        this.world.note("${this.name}: '${this.image}'에 '${clip}' 동작이 없어요. 있는 것: ${", ".join(d.rig.clipNames)}")
+    }
+    // 그 뼈와 거기 달린 것만 다른 동작을 한다. 달리면서 손 흔들기
+    function playClipOn(string bone, string clip, float seconds) -> void {
+        int b = this.world.space.boneOf(this, bone)
+        if (b >= 0 && !this.doll.playOn(b, clip, seconds, true)) { this.noClip(clip) }
+    }
+    function playClipOnceOn(string bone, string clip, float seconds) -> void {
+        int b = this.world.space.boneOf(this, bone)
+        if (b >= 0 && !this.doll.playOn(b, clip, seconds, false)) { this.noClip(clip) }
+    }
+    function stopClipOn(string bone, float seconds) -> void {
+        int b = this.world.space.boneOf(this, bone)
+        if (b >= 0) { this.doll.stopOn(b, seconds) }
+    }
+    function setClipSpeed(float percent) -> void {
+        doll.Doll d = this.world.space.dollOf(this)
+        if (d != null) { d.speed = percent / 100.0 }
+    }
+    function clipName() -> string { return this.doll == null || this.doll.base == null ? "" : this.doll.base.name }
+    function clipTime() -> float { return this.doll == null || this.doll.base == null ? 0.0 : this.doll.base.time }
+    // 움직임에 맞는 동작(idle walk run jump fall climb hang)을 저절로 고른다. run은 뛰는 동작이 자연스러운 빠르기. 0이면 그만둔다
+    function autoClips(float run) -> void {
+        doll.Doll d = this.world.space.dollOf(this)
+        if (d != null) { d.runAt = maxFloat(run, 0.0) }
+    }
+    // 뼈를 돌려 둔다 (도, 모델의 앞을 보고). 모두 0이면 되돌린다. 고개 돌리기, 허리 숙이기
+    function setBoneTurn(string bone, float rx, float ry, float rz) -> void {
+        int b = this.world.space.boneOf(this, bone)
+        if (b < 0) { return }
+        if (rx == 0.0 && ry == 0.0 && rz == 0.0) {
+            if (b in this.doll.turns) { this.doll.turns.remove(b) }
+            return
+        }
+        this.doll.turns[b] = [rx, ry, rz]
+    }
+    // 손이나 발을 그 자리로 뻗는다. percent가 0이면 천천히 되돌린다
+    function setBoneReach(string bone, float x, float y, float z, float percent) -> void {
+        int b = this.world.space.boneOf(this, bone)
+        if (b < 0) { return }
+        doll.Reach r = this.doll.reachOf(b)
+        if (percent > 0.0) {
+            r.x = x
+            r.y = y
+            r.z = z
+        }
+        r.goal = minFloat(maxFloat(percent, 0.0), 100.0) / 100.0
+    }
+    // 손과 발이 벽과 바닥을 저절로 짚는다. 뼈 이름을 넷 준다. 손이 ""이면 발만, 발이 ""이면 손만
+    function autoLimbs(string handLeft, string handRight, string footLeft, string footRight) -> void {
+        doll.Doll d = this.world.space.dollOf(this)
+        if (d == null) { return }
+        d.limbs = []
+        for n in [handLeft, handRight, footLeft, footRight] {
+            int b = n == "" ? -1 : this.world.space.boneOf(this, n)
+            d.limbs.push(doll.Reach(b))
+        }
+    }
+    function boneAt(string bone, int axis) -> float {
+        int b = this.world.space.boneOf(this, bone)
+        return b < 0 ? (axis == 0 ? this.x : (axis == 1 ? this.y : this.z)) : this.doll.where(this.doll.pose, b)[axis]
+    }
+    function boneX(string bone) -> float { return this.boneAt(bone, 0) }
+    function boneY(string bone) -> float { return this.boneAt(bone, 1) }
+    function boneZ(string bone) -> float { return this.boneAt(bone, 2) }
+    // 힘이 빠져 쓰러진다. getUp으로 일어난다
+    function goLimp() -> void { this.world.space.limpen(this) }
+    function getUp() -> void { this.world.space.rise(this) }
+    function isLimp() -> bool { return this.doll != null && this.doll.limp }
+
     // 벽 타기. key를 누르고 있으면 앞의 벽을 잡고 방향키로 사방으로 움직인다. 위에 설 자리가 있으면 올라선다
     // seconds는 쉬지 않고 오를 수 있는 시간(0이면 지치지 않는다). speed가 0이면 그만둔다
     function useClimbing(float speed, float seconds, string key) -> void {
@@ -1612,6 +1710,7 @@ class World {
                 continue
             }
             if (this.space.on && !a.fixed) {
+                if (a.hungBone != "" && this.space.hang(a)) { continue }
                 // 대상이 도는 대로 함께 돈다
                 float c = cosDeg(a.hungOn.ry)
                 float s = sinDeg(a.hungOn.ry)

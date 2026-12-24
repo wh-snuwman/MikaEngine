@@ -1,6 +1,8 @@
 // 블록의 값 칸 읽고 쓰기
 import core.blocks
+import core.doll
 import core.gfx
+import core.sources
 import core.model
 import core.expr
 from core.model import Block
@@ -10,7 +12,7 @@ from core.expr import Expr
 import editor.widgets
 from editor.session import Session
 
-function typedKind(Session app, string kind) -> bool { return kind in ["num", "any", "cond", "test", "text", "list", "dict", "args", "name", "params", "word", "comment", "mika", "type", "ret", "sig"] }
+function typedKind(Session app, string kind) -> bool { return kind in ["clip", "bone"] && rigOf(app) == null || kind in ["num", "any", "cond", "test", "text", "list", "dict", "args", "name", "params", "word", "comment", "mika", "type", "ret", "sig"] }
 function localsIn(Session app, list<Block> bs, list<string> out) -> void {
     for b in bs {
         if (b.op in ["local", "for_range", "for_each"] && b.args.len() > 0 && !(b.args[0] in out)) { out.push(b.args[0]) }
@@ -29,6 +31,16 @@ function localNames(Session app) -> list<string> {
     }
     return out
 }
+// 이 오브젝트의 3D 모델에 든 뼈대. 없으면 null
+function rigOf(Session app) -> doll.Bones {
+    sources.Source src = app.obj().shape == "model" ? app.srcs.find(app.obj().image) : null
+    if (src == null) { return null }
+    if (app.rigFor != src.file + app.obj().image) {
+        app.rig = doll.Bones(app.srcs.path(src))
+        app.rigFor = src.file + app.obj().image
+    }
+    return app.rig.rig < 0 ? null : app.rig
+}
 // 블록 칸에서 고를 수 있는 값들
 function choices(Session app, string kind) -> list<string> {
     list<string> out = []
@@ -40,6 +52,14 @@ function choices(Session app, string kind) -> list<string> {
         return out
     }
     if (kind == "music") { return app.srcs.sounds() }
+    if (kind == "clip" || kind == "bone") {
+        doll.Bones rig = rigOf(app)
+        if (rig == null) { return out }
+        for n in kind == "clip" ? rig.clipNames : rig.boneNames {
+            if (n != "") { out.push(n) }
+        }
+        return out
+    }
     if (kind == "model") { return app.srcs.models() }
     if (kind == "image") { return app.srcs.pictures() }
     if (kind == "shape" && app.p.space && !app.obj().fixed) { return gfx.solidNames() }

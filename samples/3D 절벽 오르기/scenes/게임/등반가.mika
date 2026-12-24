@@ -3,10 +3,11 @@ from project import Vars
 
 class Climber : MikaEngine.GameObject {
     function init(Vars vars) {
-        super.init("등반가", "cylinder")
+        super.init("등반가", "model")
         Vars this.vars = vars
         this.place(0, 30, 26, 48)
-        this.setColor("#ff922b")
+        this.setColor("#ffffff")
+        this.image = "사람"
         this.z = 720
         this.d = 26
         this.physics = "body"
@@ -14,7 +15,10 @@ class Climber : MikaEngine.GameObject {
 
     function scripts() -> void {
         this.onStart(function() -> void {
+            this.loadAllSources()
             this.usePlatformer(3, 10)
+            this.autoClips(3)
+            this.autoLimbs("hand.L", "hand.R", "foot.L", "foot.R")
             this.useCapsule(50, 12)
             this.useClimbing(2.2, 9, "f")
             this.cameraFollow("self")
@@ -25,9 +29,10 @@ class Climber : MikaEngine.GameObject {
         })
 
         this.onLand(function() -> void {
-            if (this.fallHeight() > 300) {
-                this.goToXYZ(0, 30, 720)
-                this.say("너무 높은 곳에서 떨어졌어", 2)
+            if (this.fallHeight() > 160) {
+                this.goLimp()
+                this.wait(2.5)
+                this.getUp()
             }
         })
 

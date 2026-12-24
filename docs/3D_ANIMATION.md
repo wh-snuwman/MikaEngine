@@ -1,0 +1,29 @@
+# 3D 모델의 동작, 뼈, 쓰러지기
+
+뼈대와 애니메이션이 든 `glb`, `gltf` 모델에 쓴다. 블록은 `표시` 묶음에 있다. 예제: `samples/3D 절벽 오르기`(모델과 동작도 이 저장소에서 만든 것이다).
+
+```mika
+this.loadAllSources()
+this.usePlatformer(5, 15)
+this.autoClips(5)                                          // 5는 뛰는 동작이 자연스러운 빠르기
+this.autoLimbs("hand.L", "hand.R", "foot.L", "foot.R")     // 손은 벽을, 발은 바닥을 짚는다
+this.onKey("e", function() -> void { this.playClipOnceOn("chest", "wave", 0.1) })
+```
+
+| 이름 | 하는 일 |
+|---|---|
+| `playClip(동작, 초)` `playClipOnce` | 되풀이 / 한 번. 초 동안 지금 자세에서 부드럽게 넘어간다. 한 번짜리가 끝나면 `onClipEnd` |
+| `playClipOn(뼈, 동작, 초)` `playClipOnceOn` `stopClipOn(뼈, 초)` | 그 뼈와 거기 달린 것만 다른 동작을 한다 |
+| `setClipSpeed(%)` `clipName()` `clipTime()` | 빠르기, 지금 동작, 흐른 초 |
+| `autoClips(뛰는 빠르기)` | `idle walk run jump fall climb hang`을 움직임에 맞춰 고른다. 없는 이름은 건너뛴다. `playClip`을 부르면 풀린다 |
+| `setBoneTurn(뼈, 끄덕, 좌우, 갸웃)` | 동작 위에 더 돌린다. 고개 돌리기 |
+| `setBoneReach(뼈, x, y, z, 세기%)` | 손이나 발이 그 자리에 닿게 팔다리를 굽힌다. 0이면 되돌린다 |
+| `autoLimbs(왼손, 오른손, 왼발, 오른발)` | 벽을 탈 때 손발이 벽을 짚고, 비탈에서 발이 바닥에 닿는다. 안 쓰는 것은 `""` |
+| `boneX(뼈)` `boneY` `boneZ` | 뼈가 있는 자리 |
+| `attachToBone(이름, 뼈, x, y, z)` | 다른 모델의 뼈에 붙는다. 손에 든 물건 |
+| `goLimp()` `getUp()` `isLimp()` | 힘이 빠져 쓰러지고, 그 자리에서 다시 일어난다 |
+
+- 동작이나 뼈를 쓰는 모델은 `h`(키)에 맞추어 고르게 커지고, 파일의 원점이 몸의 가운데, 가장 낮은 곳이 발밑이 된다. 쓰지 않는 모델은 예전처럼 `w h d`에 꼭 맞게 늘어난다.
+- 앞은 +z다. 이름은 대소문자를 가리지 않는다. 없는 이름을 쓰면 있는 이름을 알려 준다.
+- 뻗는 뼈는 위로 두 마디가 있어야 한다(손 - 팔꿈치 - 어깨).
+- 한계: 모프 타깃(표정)과 루트 모션은 없다. 쓰러진 몸은 다른 몸이나 밀리는 상자를 밀지 않고, 마디가 사람처럼 꺾이는 각도까지 지키지는 않는다.

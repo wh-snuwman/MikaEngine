@@ -60,6 +60,7 @@ class Star : MikaEngine.GameObject {
 - this.onWhen(function() -> bool { return 조건 }, function() -> void { ... }): 조건이 거짓에서 참이 되는 순간 실행
 - this.onState(string, function() -> void { ... }): enterState로 그 상태가 되면 실행. 다른 상태로 바뀌면 도중에 멈춘다. 적 AI, 보스 패턴에 쓴다
 - this.onAnimEnd(function() -> void { ... }): 한 번만 재생하는 애니메이션이 끝나면 실행
+- this.onClipEnd(function() -> void { ... }): 3D. playClipOnce로 한 번 재생한 동작이 끝나면 실행
 - this.onLand(function() -> void { ... }): 3D. 떠 있다가 바닥에 닿는 순간 실행. 떨어진 높이는 fallHeight. 낙하 피해에 쓴다
 
 # 할 수 있는 일
@@ -158,6 +159,7 @@ class Star : MikaEngine.GameObject {
 - this.glideXYZ(float, float, float, float): 3D. 도착할 때까지 이 스크립트가 기다린다
 - this.moveZ(float): 3D. 보는 사람 쪽(뒤)이 +, 앞은 -
 - this.attachXYZ(이름, float, float, float): 3D. 그 오브젝트가 도는 대로 함께 돈다. 무기, 모자
+- this.attachToBone(이름, string, float, float, float): 3D. 뼈대가 있는 모델의 손에 물건을 들린다. 뼈가 움직이고 도는 대로 따라간다
 - this.spawnXYZ(이름, float, float, float): 3D. 처음 상태의 오브젝트를 그 자리에 새로 만든다
 - this.launchUp(이름, float, float, float): 3D. 각도는 바닥에서 본 방향(dir), 위아래는 +면 위쪽
 - this.useCapsule(float, float): 3D. 상자 대신 둥근 몸으로 부딪혀 울퉁불퉁한 땅을 매끄럽게 걷는다. 비탈보다 가파르면 미끄러지고, 턱보다 낮은 것은 그냥 오른다
@@ -169,6 +171,18 @@ class Star : MikaEngine.GameObject {
 - this.addVelocityXYZ(float, float, float): 3D. 밀기, 넉백
 - this.setSizeXYZ(float, float, float): 3D. 너비, 높이, 깊이
 - this.setModel(string): 3D. 소스에 넣은 glb, gltf, obj 파일로 보인다. 먼저 로드해야 보인다
+- this.playClip(string, float): 3D. 뼈대가 있는 glb, gltf 모델의 동작. 이미 하고 있으면 그대로 둔다
+- this.playClipOnce(string, float): 3D. 끝나면 마지막 자세로 멈추고 onClipEnd를 부른다
+- this.playClipOn(string, string, float): 3D. 그 뼈와 거기 달린 것만 다른 동작을 되풀이한다. 달리면서 조준하기
+- this.playClipOnceOn(string, string, float): 3D. 끝나면 저절로 풀린다. 걸으면서 손 흔들기, 때리기
+- this.stopClipOn(string, float): 3D.
+- this.setClipSpeed(float): 3D. 모델의 동작이 흐르는 빠르기
+- this.autoClips(float): 3D. 서고 걷고 뛰고 뛰어오르고 떨어지고 벽을 탈 때 idle walk run jump fall climb hang 동작을 저절로 고른다. 없는 것은 건너뛴다. 0이면 그만둔다
+- this.setBoneTurn(string, float, float, float): 3D. 동작 위에 더해진다. 모두 0이면 되돌린다
+- this.setBoneReach(string, float, float, float, float): 3D. 손이나 발이 그 자리에 닿게 팔다리를 굽힌다. 세기 0이면 되돌린다
+- this.autoLimbs(string, string, string, string): 3D. 벽을 탈 때 손과 발이 벽을 짚고, 비탈과 계단에서 발이 바닥에 닿는다
+- this.goLimp(): 3D. 뼈대가 있는 모델이 뼈마디마다 떨어지고 벽과 바닥에 부딪힌다
+- this.getUp(): 3D. 쓰러진 자리에서 다시 일어선다
 - this.makeTerrain(float, float, float): 3D. 시드가 같으면 같은 섬이 나온다. 보이는 땅 그대로 부딪힌다. 물의 높이는 이 오브젝트의 y다
 - this.plantTerrain(string, float): 3D. pine 바늘잎나무, tree 넓은잎나무, rock 바위, grass 풀. 알맞은 자리에만 심는다. 지형을 만든 다음에 쓴다
 - this.setGlow(string, float): 3D. 이 오브젝트가 둘레를 비춘다. 범위 0이면 끈다. 한 화면에 8개까지
@@ -210,7 +224,7 @@ project.mika의 settings()가 MikaEngine.Settings3D("이름", 너비, 높이)를
 - 모양: box, sphere, cylinder(서 있는 원기둥), text(공간에 떠서 카메라를 보는 글), image(세워 둔 그림 판), model(this.image = "소스 이름". glb gltf obj. 먼저 loadSource로 로드합니다). 모델은 w h d에 꼭 맞게 늘어나고 앞면이 +z입니다.
 - init에서: this.place(x, y, 너비, 높이) 다음에 this.z, this.d(깊이, 처음 60), this.rx, this.ry(몸의 방향), this.angle(z축 회전)을 씁니다. 바닥은 d도 크게 합니다. 예) this.place(0, -20, 800, 40)과 this.d = 800이면 윗면이 y 0입니다.
 - this.fixed = true인 오브젝트는 2D처럼 화면에 그립니다. 점수판과 안내 글은 모두 이렇게 만들고, 이때만 rect나 star 같은 2D 모양을 씁니다.
-- 속성(읽고 쓰기): 2D의 것과 this.z d rx ry vz. 읽기만: this.mouseZ(), this.cameraYaw(), this.cameraPitch(), this.climbing(), this.climbStamina(), this.fallHeight(). mouseX와 mouseZ는 마우스가 가리키는, 이 오브젝트 높이의 바닥 자리입니다.
+- 속성(읽고 쓰기): 2D의 것과 this.z d rx ry vz. 읽기만: this.mouseZ(), this.cameraYaw(), this.cameraPitch(), this.climbing(), this.climbStamina(), this.fallHeight(), this.clipName(), this.isLimp(), this.boneX("뼈"), this.boneY("뼈"), this.boneZ("뼈"). mouseX와 mouseZ는 마우스가 가리키는, 이 오브젝트 높이의 바닥 자리입니다.
 - dir은 바닥에서 본 방향입니다. 0은 +x, 90은 앞(-z)이고 언제나 ry = dir + 90입니다. move, launchUp, follow, turnToward가 이 방향을 씁니다.
 - 조작: usePlatformer(속도, 점프)와 useArrowKeys(속도)는 카메라가 보는 쪽을 앞으로 삼아 바닥을 걷고 몸도 그쪽으로 돕니다. 점프는 스페이스입니다.
 - 카메라: 처음에는 (0, 0, 0)을 앞쪽 위 20도에서 봅니다. 주인공의 onStart에서 this.cameraFollow("self"), this.cameraAngle(0, 25), this.cameraMouse(100)을 부르는 것이 보통입니다. 1인칭은 this.cameraFirstPerson("self", 25)입니다.

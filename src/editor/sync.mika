@@ -133,7 +133,7 @@ function makeHints(Session app, Obj o) -> void {
         out.push(Hint("this.", n.split("(")[0].split(" ")[0], n, ""))
     }
     if (app.p.space) {
-        for n in ["z", "d", "rx", "ry", "vz", "mouseZ()", "cameraYaw()", "cameraPitch()", "climbing()", "climbStamina()", "fallHeight()"] { out.push(Hint("this.", n.split("(")[0], n, "3D")) }
+        for n in ["z", "d", "rx", "ry", "vz", "mouseZ()", "cameraYaw()", "cameraPitch()", "climbing()", "climbStamina()", "fallHeight()", "clipName()", "isLimp()", "boneX(\"", "boneY(\"", "boneZ(\""] { out.push(Hint("this.", n.split("(")[0], n, "3D")) }
     }
     for n in ["function", "return", "continue", "break", "string", "float", "this.", "super", "true", "false", "null", "list<float>"] { out.push(Hint("", n, n, "")) }
     out.push(Hint("", "while", "while (true) {\n    \n}", "계속 반복. 안에서 this.tick()을 부른다"))

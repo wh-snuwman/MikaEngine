@@ -255,7 +255,7 @@ function argPopup(Session app) -> void {
     app.ui.startEdit("fresh", "")
 }
 function exprPopup(Session app, Block b, int n, string kind) -> void {
-    bool plain = kind in ["name", "params", "word", "comment", "mika", "sig"]
+    bool plain = kind in ["clip", "bone", "name", "params", "word", "comment", "mika", "sig"]
     bool typing = kind in ["type", "ret"]
     bool letters = kind == "text"
     // 아래 단추를 누르면 글 칸이 먼저 닫히므로 커서 자리를 기억해 둔다

@@ -79,6 +79,9 @@ class Names {
         for n in ["z", "d", "rx", "ry", "vz"] { this.props[n] = "num" }
         for n in ["mouseZ", "cameraYaw", "cameraPitch", "climbStamina", "fallHeight"] { this.values[n] = "num" }
         this.values["climbing"] = "bool"
+        this.values["isLimp"] = "bool"
+        this.values["clipName"] = "str"
+        for f in [Fn("boneX", "str", "num", "3D 모델의 뼈가 있는 자리"), Fn("boneY", "str", "num", "3D 모델의 뼈가 있는 자리"), Fn("boneZ", "str", "num", "3D 모델의 뼈가 있는 자리")] { this.calls[f.name] = f }
     }
     function reserved(string name) -> bool {
         return name in this.props || name in this.values || name in this.calls || name in ["true", "false", "this", "vars", "in", "is", "as", "other", "len", "mika", "emptyTexts", "emptyNames",

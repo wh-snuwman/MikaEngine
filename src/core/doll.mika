@@ -1,0 +1,430 @@
+// 뼈대가 있는 3D 모델(glb, gltf)의 몸짓. 동작을 고르고 섞고, 손발을 뻗고, 힘이 빠지면 뼈마다 떨어뜨린다.
+// 모델 안의 좌표는 모델의 단위이고, 가운데 아래가 오브젝트의 발밑이다.
+
+import graphics
+import core.solid
+import MikaMath
+
+function smooth(float t) -> float { return t * t * (3.0 - 2.0 * t) }
+function far3(float x, float y, float z) -> float { return sqrt(x * x + y * y + z * z) }
+
+// 파일 하나의 뼈대. 같은 모델을 쓰는 오브젝트가 함께 쓴다
+class Bones {
+    function init(string path) {
+        int this.rig = graphics.loadRig(path)
+        string this.why = this.rig < 0 ? graphics.modelError() : ""
+        dict<string:int> this.bones = {}
+        dict<string:int> this.clips = {}
+        list<string> this.clipNames = []
+        list<string> this.boneNames = []
+        list<int> this.ups = []
+        for i in (0..graphics.boneCount(this.rig) - 1) {
+            string n = graphics.boneName(this.rig, i)
+            this.ups.push(graphics.boneParent(this.rig, i))
+            this.boneNames.push(n)
+            if (n != "" && !(n in this.bones)) { this.bones[n] = i }
+        }
+        for i in (0..graphics.clipCount(this.rig) - 1) {
+            string n = graphics.clipName(this.rig, i)
+            this.clipNames.push(n)
+            if (!(n in this.clips)) { this.clips[n] = i }
+        }
+        float this.low = graphics.rigMin(this.rig, 1)
+        float this.high = maxFloat(graphics.rigMax(this.rig, 1), this.low + 0.0001)
+    }
+    // 이름의 대소문자는 가리지 않는다. 없으면 -1
+    function find(dict<string:int> all, string name) -> int {
+        if (name in all) { return all[name] }
+        string want = name.lower()
+        for k in all.keys() {
+            if (k.lower() == want) { return all[k] }
+        }
+        return -1
+    }
+}
+
+// 돌아가는 동작 하나
+class Part {
+    function init(int clip, string name, float length, bool loops, int bone) {
+        int this.clip = clip
+        string this.name = name
+        float this.length = length
+        bool this.loops = loops
+        int this.bone = bone            // -1이면 온몸
+        float this.time = 0.0
+        bool this.over = false          // 한 번짜리가 끝났다
+        float this.weight = 0.0
+        float this.goal = 1.0
+        float this.step = 1.0           // 한 틱에 바뀌는 무게
+    }
+    function go(float seconds) -> bool {
+        this.time += seconds
+        this.weight = this.weight < this.goal ? minFloat(this.weight + this.step, this.goal) : maxFloat(this.weight - this.step, this.goal)
+        if (this.length <= 0.0) { return false }
+        if (this.loops) {
+            this.time = this.time - floor(this.time / this.length) * this.length
+            return false
+        }
+        if (this.time < this.length) { return false }
+        this.time = this.length
+        bool first = !this.over
+        this.over = true
+        return first
+    }
+}
+// 손이나 발이 갈 곳
+class Reach {
+    function init(int bone) {
+        int this.bone = bone
+        float this.x = 0.0
+        float this.y = 0.0
+        float this.z = 0.0
+        float this.weight = 0.0
+        float this.goal = 0.0
+        // 굽는 쪽 (게임 세계의 방향). 모두 0이면 지금 굽은 쪽
+        float this.bx = 0.0
+        float this.by = 0.0
+        float this.bz = 0.0
+        // 벽을 짚고 옮겨 딛는 중
+        bool this.placed = false
+        float this.fx = 0.0
+        float this.fy = 0.0
+        float this.fz = 0.0
+        float this.tx = 0.0
+        float this.ty = 0.0
+        float this.tz = 0.0
+        float this.move = 1.0           // 0에서 1까지 가면 다 옮겼다
+        float this.drop = 0.0           // 바닥에 맞추어 발을 올리고 내린 양
+    }
+}
+
+class Doll {
+    function init(Bones rig) {
+        Bones this.rig = rig
+        int this.pose = graphics.createPose(rig.rig)    // 화면에 보이는 자세
+        int this.plain = graphics.createPose(rig.rig)   // 동작만 섞은 자세
+        int this.last = graphics.createPose(rig.rig)    // 넘어오기 전의 자세
+        Part this.base = null
+        list<Part> this.tops = []       // 몸의 일부에만 얹는 동작
+        float this.fade = 0.0           // 남은 틱
+        float this.fadeFor = 1.0
+        float this.speed = 1.0
+        dict<int:list<float>> this.turns = {}
+        list<Reach> this.reaches = []
+        list<Reach> this.limbs = []     // 저절로 짚는 손 둘, 발 둘
+        float this.leanX = 0.0          // 벽을 탈 때 벽 쪽으로 붙인 양
+        float this.leanY = 0.0
+        float this.leanZ = 0.0
+        float this.sink = 0.0           // 발을 맞추느라 골반을 내린 양
+        // 저절로 고르는 몸짓
+        float this.runAt = 0.0          // 뛰는 빠르기. 0이면 저절로 고르지 않는다
+        float this.wasX = 0.0
+        float this.wasY = 0.0
+        float this.wasZ = 0.0
+        float this.pace = 0.0
+        bool this.known = false
+        // 힘이 빠진 몸
+        bool this.limp = false
+        list<int> this.used = []        // 흔들리는 뼈
+        list<float> this.px = []
+        list<float> this.py = []
+        list<float> this.pz = []
+        list<float> this.ox = []        // 지난 틱의 자리
+        list<float> this.oy = []
+        list<float> this.oz = []
+        list<int> this.tieA = []
+        list<int> this.tieB = []
+        list<float> this.tieLen = []
+        float this.quiet = 0.0          // 가만히 누워 있은 틱
+        // 모델 -> 세계
+        float this.size = 1.0
+        list<float> this.axes = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+        float this.cx = 0.0
+        float this.cy = 0.0
+        float this.cz = 0.0
+    }
+    function free() -> void {
+        graphics.freePose(this.pose)
+        graphics.freePose(this.plain)
+        graphics.freePose(this.last)
+    }
+    // 오브젝트의 자리에 맞춘다. 키에 맞추어 고르게 늘이고 발을 바닥에 둔다
+    function fit(float x, float y, float z, float h, float rx, float ry, float rz) -> void {
+        this.size = h / (this.rig.high - this.rig.low)
+        this.axes = solid.axesOf(rx, ry, rz)
+        float mid = (this.rig.low + this.rig.high) / 2.0 * this.size
+        this.cx = x - this.axes[3] * mid + this.leanX
+        this.cy = y - this.axes[4] * mid + this.leanY
+        this.cz = z - this.axes[5] * mid + this.leanZ
+    }
+    function outX(float x, float y, float z) -> float { return this.cx + (this.axes[0] * x + this.axes[3] * y + this.axes[6] * z) * this.size }
+    function outY(float x, float y, float z) -> float { return this.cy + (this.axes[1] * x + this.axes[4] * y + this.axes[7] * z) * this.size }
+    function outZ(float x, float y, float z) -> float { return this.cz + (this.axes[2] * x + this.axes[5] * y + this.axes[8] * z) * this.size }
+    // 세계의 방향을 모델 안의 방향으로
+    function into(int axis, float x, float y, float z) -> float { return this.axes[axis * 3] * x + this.axes[axis * 3 + 1] * y + this.axes[axis * 3 + 2] * z }
+    function where(int pose, int bone) -> list<float> {
+        float x = graphics.boneAt(pose, bone, 0)
+        float y = graphics.boneAt(pose, bone, 1)
+        float z = graphics.boneAt(pose, bone, 2)
+        return [this.outX(x, y, z), this.outY(x, y, z), this.outZ(x, y, z)]
+    }
+
+    // ---- 동작 ----
+
+    function playing(string name) -> bool { return this.base != null && this.base.name == name && !this.base.over }
+    function play(string name, float seconds, bool loops, bool again) -> bool {
+        int clip = this.rig.find(this.rig.clips, name)
+        if (clip < 0) { return false }
+        if (!again && this.base != null && this.base.clip == clip && this.base.loops == loops) { return true }
+        if (this.base != null || this.limp) {
+            graphics.copyPose(this.last, this.limp ? this.pose : this.plain)
+            this.fadeFor = maxFloat(seconds * 60.0, 1.0)
+            this.fade = seconds > 0.0 ? this.fadeFor : 0.0
+        }
+        this.base = Part(clip, name, graphics.clipLength(this.rig.rig, clip), loops, -1)
+        return true
+    }
+    function playOn(int bone, string name, float seconds, bool loops) -> bool {
+        int clip = this.rig.find(this.rig.clips, name)
+        if (clip < 0) { return false }
+        for t in this.tops {
+            if (t.bone == bone) { t.goal = 0.0 }
+        }
+        Part p = Part(clip, name, graphics.clipLength(this.rig.rig, clip), loops, bone)
+        p.step = 1.0 / maxFloat(seconds * 60.0, 1.0)
+        this.tops.push(p)
+        return true
+    }
+    function stopOn(int bone, float seconds) -> void {
+        for t in this.tops {
+            if (t.bone == bone) {
+                t.goal = 0.0
+                t.step = 1.0 / maxFloat(seconds * 60.0, 1.0)
+            }
+        }
+    }
+    function reachOf(int bone) -> Reach {
+        for r in this.reaches {
+            if (r.bone == bone) { return r }
+        }
+        Reach r = Reach(bone)
+        this.reaches.push(r)
+        return r
+    }
+    // 한 틱. 한 번짜리 동작이 막 끝났으면 true
+    function tick() -> bool {
+        bool ended = false
+        if (this.base != null) { ended = this.base.go(this.speed / 60.0) }
+        bool gone = false
+        for t in this.tops {
+            t.go(this.speed / 60.0)
+            if (t.over && !t.loops) { t.goal = 0.0 }
+            if (t.goal == 0.0 && t.weight == 0.0) { gone = true }
+        }
+        if (gone) { this.tops = this.tops.filter(function(Part t) -> bool { return t.goal > 0.0 || t.weight > 0.0 }) }
+        this.fade = maxFloat(this.fade - 1.0, 0.0)
+        for r in this.reaches { r.weight += maxFloat(minFloat(r.goal - r.weight, 0.12), -0.12) }
+        return ended
+    }
+    // 동작을 섞어 자세를 만든다
+    function mix() -> void {
+        int p = this.plain
+        graphics.poseRest(p)
+        if (this.base != null) { graphics.poseClip(p, this.base.clip, this.base.time, 1.0, -1) }
+        if (this.fade > 0.0) { graphics.poseMix(p, this.last, smooth(this.fade / this.fadeFor)) }
+        graphics.copyPose(this.pose, p)
+        for t in this.tops { graphics.poseClip(this.pose, t.clip, t.time, smooth(t.weight), t.bone) }
+        for b in this.turns.keys() {
+            list<float> r = this.turns[b]
+            graphics.turnBone(this.pose, b, r[0], r[1], r[2])
+        }
+    }
+    function pull(Reach r) -> void {
+        if (r.weight <= 0.001) { return }
+        float x = (r.x - this.cx) / this.size
+        float y = (r.y - this.cy) / this.size
+        float z = (r.z - this.cz) / this.size
+        graphics.reachBone(this.pose, r.bone, this.into(0, x, y, z), this.into(1, x, y, z), this.into(2, x, y, z), smooth(r.weight),
+            this.into(0, r.bx, r.by, r.bz), this.into(1, r.bx, r.by, r.bz), this.into(2, r.bx, r.by, r.bz))
+    }
+
+    // ---- 힘이 빠진 몸 ----
+
+    // 지금 자세에서 뼈마디를 점으로 바꾼다. (vx, vy, vz)는 몸이 가던 빠르기
+    function fall(float vx, float vy, float vz) -> void {
+        this.limp = true
+        this.quiet = 0.0
+        this.used = []
+        this.px = []
+        this.py = []
+        this.pz = []
+        this.ox = []
+        this.oy = []
+        this.oz = []
+        this.tieA = []
+        this.tieB = []
+        this.tieLen = []
+        // 이름이 있고 다른 뼈와 이어진 것만 흔든다
+        list<int> spot = []
+        for i in (0..this.rig.ups.len() - 1) {
+            bool tied = this.rig.ups[i] >= 0 || i in this.rig.ups
+            spot.push(tied ? this.used.len() : -1)
+            if (!tied) { continue }
+            list<float> at = this.where(this.pose, i)
+            this.used.push(i)
+            this.px.push(at[0])
+            this.py.push(at[1])
+            this.pz.push(at[2])
+            // 마디마다 조금 다르게 밀어야 뻣뻣하게 넘어지지 않는다
+            float k = 0.8 + float(i * 37 % 10) * 0.04
+            this.ox.push(at[0] - vx * k)
+            this.oy.push(at[1] - vy)
+            this.oz.push(at[2] - vz * k)
+        }
+        for i in (0..this.rig.ups.len() - 1) {
+            int up = this.rig.ups[i]
+            if (spot[i] < 0 || up < 0) { continue }
+            this.tie(spot[i], spot[up])
+            // 한 뼈에 매달린 것끼리 이으면 가슴과 골반이 찌그러지지 않는다
+            for k in (0..i - 1) {
+                if (this.rig.ups[k] == up) { this.tie(spot[i], spot[k]) }
+            }
+            // 등과 목은 덜 접힌다
+            int top = this.rig.ups[up]
+            if (top >= 0 && this.branches(up) + this.branches(i) >= 3) { this.tie(spot[i], spot[top]) }
+        }
+    }
+    function branches(int bone) -> int {
+        int n = 0
+        for u in this.rig.ups { n += u == bone ? 1 : 0 }
+        return n
+    }
+    function tie(int a, int b) -> void {
+        this.tieA.push(a)
+        this.tieB.push(b)
+        this.tieLen.push(far3(this.px[a] - this.px[b], this.py[a] - this.py[b], this.pz[a] - this.pz[b]))
+    }
+    // 점들을 한 틱 움직인다. s는 부딪힐 것들을 든 sweeper
+    function flop(solid.Sweeper s, list<solid.Solid> walls, list<bool> tops, float gravity) -> void {
+        float r = maxFloat((this.rig.high - this.rig.low) * this.size * 0.035, 0.5)
+        float most = 0.0
+        for i in (0..this.px.len() - 1) {
+            float vx = (this.px[i] - this.ox[i]) * 0.985
+            float vy = (this.py[i] - this.oy[i]) * 0.985 - 0.8 * gravity
+            float vz = (this.pz[i] - this.oz[i]) * 0.985
+            float n = far3(vx, vy, vz)
+            float cap = n > 24.0 ? 24.0 / n : 1.0
+            this.ox[i] = this.px[i]
+            this.oy[i] = this.py[i]
+            this.oz[i] = this.pz[i]
+            this.px[i] += vx * cap
+            this.py[i] += vy * cap
+            this.pz[i] += vz * cap
+        }
+        for turn in (1..10) {
+            for k in (0..this.tieA.len() - 1) {
+                int a = this.tieA[k]
+                int b = this.tieB[k]
+                float dx = this.px[b] - this.px[a]
+                float dy = this.py[b] - this.py[a]
+                float dz = this.pz[b] - this.pz[a]
+                float n = maxFloat(far3(dx, dy, dz), 0.0001)
+                float g = (n - this.tieLen[k]) / n * 0.5
+                this.px[a] += dx * g
+                this.py[a] += dy * g
+                this.pz[a] += dz * g
+                this.px[b] -= dx * g
+                this.py[b] -= dy * g
+                this.pz[b] -= dz * g
+            }
+        }
+        for i in (0..this.px.len() - 1) {
+            // 지난 자리에서 여기까지 가는 길을 막는 벽
+            float dx = this.px[i] - this.ox[i]
+            float dy = this.py[i] - this.oy[i]
+            float dz = this.pz[i] - this.oz[i]
+            float n = far3(dx, dy, dz)
+            most = maxFloat(most, n)
+            if (n < 0.0001) { continue }
+            float x = this.ox[i]
+            float y = this.oy[i]
+            float z = this.oz[i]
+            if (s.go(walls, tops, x, y, z, x, y, z, r, dx / n, dy / n, dz / n, n)) {
+                float went = maxFloat(s.t - 0.05, 0.0)
+                x += dx / n * went
+                y += dy / n * went
+                z += dz / n * went
+                // 남은 만큼은 면을 따라 미끄러지되 많이 문질린다
+                float left = (n - went) / n * 0.6
+                float into = (dx * s.nx + dy * s.ny + dz * s.nz) * left
+                float sx = dx * left - s.nx * into
+                float sy = dy * left - s.ny * into
+                float sz = dz * left - s.nz * into
+                float m = far3(sx, sy, sz)
+                if (m > 0.0001) {
+                    float k = m
+                    if (s.go(walls, tops, x, y, z, x, y, z, r, sx / m, sy / m, sz / m, m)) { k = maxFloat(s.t - 0.05, 0.0) }
+                    x += sx / m * k
+                    y += sy / m * k
+                    z += sz / m * k
+                }
+                this.px[i] = x
+                this.py[i] = y
+                this.pz[i] = z
+            }
+            if (s.press(walls, x, y, z, x, y, z, r) && s.on >= 0 && !tops[s.on]) {
+                this.px[i] += s.nx * s.deep
+                this.py[i] += s.ny * s.deep
+                this.pz[i] += s.nz * s.deep
+            }
+        }
+        this.quiet = most < 0.6 ? this.quiet + 1.0 : 0.0
+    }
+    // 점들이 있는 곳에 뼈를 맞춘다
+    function lay() -> void {
+        int p = this.pose
+        graphics.copyPose(p, this.plain)
+        list<int> spot = []
+        for i in this.rig.ups { spot.push(-1) }
+        for k in (0..this.used.len() - 1) { spot[this.used[k]] = k }
+        for b in this.used {
+            int at = spot[b]
+            float x = (this.px[at] - this.cx) / this.size
+            float y = (this.py[at] - this.cy) / this.size
+            float z = (this.pz[at] - this.cz) / this.size
+            if (this.rig.ups[b] < 0) {
+                graphics.moveBone(p, b, this.into(0, x, y, z) - graphics.boneAt(p, b, 0), this.into(1, x, y, z) - graphics.boneAt(p, b, 1), this.into(2, x, y, z) - graphics.boneAt(p, b, 2))
+            }
+        }
+        // 위에 있는 뼈부터. used는 파일의 순서라 부모가 뒤에 있을 수 있어 깊이대로 한다
+        list<int> turn = []
+        for b in this.used {
+            if (this.rig.ups[b] < 0) { turn.push(b) }
+        }
+        int n = 0
+        while (n < turn.len()) {
+            int b = turn[n]
+            n += 1
+            int main = -1
+            int side = -1
+            for c in this.used {
+                if (this.rig.ups[c] != b) { continue }
+                turn.push(c)
+                if (main < 0) { main = c } else if (side < 0) { side = c }
+            }
+            if (main < 0) { continue }
+            list<float> to = this.inside(spot[main])
+            graphics.aimBone(p, b, main, to[0], to[1], to[2])
+            if (side >= 0) {
+                to = this.inside(spot[side])
+                graphics.spinBone(p, b, main, side, to[0], to[1], to[2])
+            }
+        }
+    }
+    function inside(int k) -> list<float> {
+        float x = (this.px[k] - this.cx) / this.size
+        float y = (this.py[k] - this.cy) / this.size
+        float z = (this.pz[k] - this.cz) / this.size
+        return [this.into(0, x, y, z), this.into(1, x, y, z), this.into(2, x, y, z)]
+    }
+}

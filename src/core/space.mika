@@ -4,6 +4,7 @@
 //   방향   dir 0은 +x, 90은 -z(앞). 오브젝트의 앞면은 +z이고 ry = dir + 90
 //   카메라 yaw 0은 앞(-z)을 보고, pitch가 +면 내려다본다
 import graphics
+import core.doll
 import core.shell
 import core.solid
 import core.sources
@@ -58,9 +59,16 @@ class Space3D : Space {
         float this.core = 0.0
         dict<string:list<float>> this.outlines = {}     // 모델 파일의 삼각형
         dict<string:shell.Shell> this.hulls = {}        // 크기를 맞춘 충돌 모양
+        dict<string:doll.Bones> this.rigs = {}
+        list<Actor> this.dolled = []                    // 몸짓이 있는 것
         this.reset()
     }
     function reset() -> void {
+        for a in this.dolled {
+            if (a.doll != null) { a.doll.free() }
+            a.doll = null
+        }
+        this.dolled = []
         float this.camZ = 0.0
         float this.yaw = 0.0
         float this.pitch = 20.0
@@ -924,6 +932,306 @@ class Space3D : Space {
             }
         }
     }
+    // ---- 뼈대가 있는 모델 ----
+
+    function dollOf(Actor a) -> doll.Doll {
+        if (a.doll != null) { return a.doll }
+        if (a.shape != "model") {
+            this.world.note("${a.name}: 3D 모델이 아니라서 동작이 없어요")
+            return null
+        }
+        string path = this.pathOf(a, a.image)
+        if (path == "") { return null }
+        if (!(path in this.rigs)) { this.rigs[path] = doll.Bones(path) }
+        doll.Bones rig = this.rigs[path]
+        if (rig.rig < 0) {
+            this.world.note("${a.name}: '${a.image}'에는 뼈대가 없어요")
+            return null
+        }
+        a.doll = doll.Doll(rig)
+        this.dolled.push(a)
+        this.fitDoll(a)
+        a.doll.mix()
+        return a.doll
+    }
+    function boneOf(Actor a, string bone) -> int {
+        doll.Doll d = this.dollOf(a)
+        if (d == null) { return -1 }
+        int b = d.rig.find(d.rig.bones, bone)
+        if (b < 0) { this.world.note("${a.name}: '${a.image}'에 '${bone}' 뼈가 없어요. 있는 것: ${", ".join(d.rig.boneNames)}") }
+        return b
+    }
+    function fitDoll(Actor a) -> void { a.doll.fit(a.x, a.y, a.z, a.h, a.rx, a.ry, a.angle) }
+    function dollTick() -> void {
+        if (this.dolled.len() == 0) { return }
+        bool gone = false
+        for a in this.dolled {
+            if (a.dead || a.doll == null) {
+                gone = true
+                if (a.doll != null) { a.doll.free() }
+                a.doll = null
+                continue
+            }
+            if (a.doll.limp) {
+                this.flopTick(a)
+                continue
+            }
+            float near = a.climbs && a.doll.limbs.len() == 4 ? a.w * 0.24 : 0.0
+            a.doll.leanX += (0.0 - a.climbNX * near - a.doll.leanX) * 0.15
+            a.doll.leanY += (0.0 - a.climbNY * near - a.doll.leanY) * 0.15
+            a.doll.leanZ += (0.0 - a.climbNZ * near - a.doll.leanZ) * 0.15
+            this.fitDoll(a)
+            if (a.doll.runAt > 0.0) { this.pickClip(a) }
+            if (a.doll.tick()) { this.world.fire(a, "on_clip_end", "") }
+            a.doll.mix()
+            if (a.doll.limbs.len() == 4) { this.placeLimbs(a) }
+            for r in a.doll.reaches { a.doll.pull(r) }
+        }
+        if (gone) { this.dolled = this.dolled.filter(function(Actor a) -> bool { return a.doll != null }) }
+    }
+    // 움직임에 맞는 동작
+    function pickClip(Actor a) -> void {
+        doll.Doll d = a.doll
+        float dx = a.x - d.wasX
+        float dy = a.y - d.wasY
+        float dz = a.z - d.wasZ
+        if (a.ground != null && a.ground.solid != null && a.ground.solid.moved) {
+            dx -= a.drift
+            dz -= a.driftZ
+        }
+        d.wasX = a.x
+        d.wasY = a.y
+        d.wasZ = a.z
+        bool up = a.climbing()
+        float n = up ? doll.far3(dx, dy, dz) : world.hypot(dx, dz)
+        if (!d.known || n > 60.0) { n = 0.0 }
+        d.known = true
+        d.pace = d.pace * 0.7 + n * 0.3
+        string want = "idle"
+        float speed = 1.0
+        if (up) {
+            want = d.pace > 0.15 ? "climb" : "hang"
+            if (want == "climb") { speed = minFloat(maxFloat(d.pace / maxFloat(a.climbSpeed, 0.1), 0.5), 2.0) }
+        } else if (a.isBlocked() && !a.onGround && a.air > 5) {
+            want = a.vy > 1.0 ? "jump" : "fall"
+        } else if (d.pace > d.runAt * 0.65 || d.pace > d.runAt * 0.05 && d.rig.find(d.rig.clips, "walk") < 0) {
+            want = "run"
+            speed = d.pace / d.runAt
+        } else if (d.pace > d.runAt * 0.05) {
+            want = "walk"
+            speed = maxFloat(d.pace / (d.runAt * 0.4), 0.4)
+        }
+        if (want == "hang" && d.rig.find(d.rig.clips, "hang") < 0) { want = "climb" }
+        if (d.rig.find(d.rig.clips, want) < 0) { want = d.rig.find(d.rig.clips, "idle") >= 0 ? "idle" : "" }
+        d.speed = speed
+        if (want != "") { d.play(want, want == "jump" ? 0.1 : 0.18, want != "jump", false) }
+    }
+    // 몸 둘레의 벽으로 쏜 선. 닿은 곳은 caster에 있다
+    function feel(Actor a, list<Solid> solids, list<bool> tops, float x, float y, float z, float ux, float uy, float uz, float far) -> bool {
+        return this.caster.go(solids, tops, x, y, z, x, y, z, 0.05, ux, uy, uz, far)
+    }
+    // 매달렸으면 손발로 벽을 짚고, 서 있으면 발을 바닥에 맞춘다
+    function placeLimbs(Actor a) -> void {
+        doll.Doll d = a.doll
+        list<Solid> solids = []
+        list<bool> tops = []
+        for o in this.near(a, this.world.walls, a.h * 1.5) {
+            solids.push(o.solid)
+            tops.push(false)
+        }
+        for o in this.near(a, this.world.ledges, a.h * 1.5) {
+            solids.push(o.solid)
+            tops.push(true)
+        }
+        solid.Sweeper s = this.caster
+        bool hangs = a.climbs
+        float least = 0.0
+        int moving = 0
+        for r in d.limbs { moving += r.bone >= 0 && r.move < 1.0 ? 1 : 0 }
+        for i in (0..3) {
+            doll.Reach r = d.limbs[i]
+            if (r.bone < 0) { continue }
+            bool hand = i < 2
+            list<float> at = d.where(d.pose, r.bone)
+            r.goal = 0.0
+            if (hangs) {
+                // 동작이 두려는 자리에서 벽으로
+                float back = a.w * 0.9
+                bool hit = this.feel(a, solids, tops, at[0] + a.climbNX * back, at[1] + a.climbNY * back, at[2] + a.climbNZ * back, 0.0 - a.climbNX, 0.0 - a.climbNY, 0.0 - a.climbNZ, back + a.w * 1.6)
+                float skin = a.h * (hand ? 0.025 : 0.05)
+                if (hit) {
+                    float hx = s.x + s.nx * skin
+                    float hy = s.y + s.ny * skin
+                    float hz = s.z + s.nz * skin
+                    if (!r.placed) {
+                        r.placed = true
+                        r.x = hx
+                        r.y = hy
+                        r.z = hz
+                        r.move = 1.0
+                    }
+                    // 잡은 곳에서 멀어지면 옮겨 잡는다. 한꺼번에 둘까지만 뗀다
+                    float gap = doll.far3(hx - r.x, hy - r.y, hz - r.z)
+                    if (r.move >= 1.0 && gap > a.h * 0.16 && (moving < 2 || gap > a.h * 0.4)) {
+                        r.move = 0.0
+                        moving += 1
+                        r.fx = r.x
+                        r.fy = r.y
+                        r.fz = r.z
+                    }
+                    if (r.move < 1.0) {
+                        // 가는 쪽으로 조금 더 멀리 잡는다
+                        r.tx = hx + (a.x - d.wasX) * 6.0
+                        r.ty = hy + (a.y - d.wasY) * 6.0
+                        r.tz = hz + (a.z - d.wasZ) * 6.0
+                        r.move = minFloat(r.move + 0.14, 1.0)
+                        float k = doll.smooth(r.move)
+                        float off = world.sinDeg(r.move * 180.0) * a.h * 0.06
+                        r.x = r.fx + (r.tx - r.fx) * k + s.nx * off
+                        r.y = r.fy + (r.ty - r.fy) * k + s.ny * off
+                        r.z = r.fz + (r.tz - r.fz) * k + s.nz * off
+                    }
+                    r.goal = 1.0
+                }
+                // 팔꿈치와 무릎은 벽에서 먼 쪽으로, 몸 바깥으로
+                float out = i % 2 == 0 ? 1.0 : -1.0
+                r.bx = a.climbNX * 0.8 + d.axes[0] * out * 0.7
+                r.by = hand ? -0.7 : 0.4
+                r.bz = a.climbNZ * 0.8 + d.axes[2] * out * 0.7
+            } else {
+                r.placed = false
+                if (!hand && a.onGround && !a.climbing()) {
+                    float feet = a.y - a.h / 2.0
+                    float high = a.h * 0.3
+                    float want = 0.0
+                    if (this.feel(a, solids, tops, at[0], feet + high, at[2], 0.0, -1.0, 0.0, high * 1.9) && s.ny > 0.3) { want = s.y - feet }
+                    r.drop += (want - r.drop) * 0.35
+                    least = minFloat(least, r.drop)
+                    r.x = at[0]
+                    r.y = at[1]
+                    r.z = at[2]
+                    r.goal = 1.0
+                    r.weight = 1.0
+                    r.bx = 0.0
+                    r.by = 0.0
+                    r.bz = 0.0
+                } else {
+                    r.drop = r.drop * 0.7
+                }
+            }
+            r.weight += maxFloat(minFloat(r.goal - r.weight, 0.15), -0.15)
+        }
+        d.sink += (least - d.sink) * 0.4
+        if (!hangs && fabs(d.sink) > 0.01) {
+            // 낮은 쪽 발이 닿게 골반을 내린다
+            int foot = d.limbs[2].bone >= 0 ? d.limbs[2].bone : d.limbs[3].bone
+            for i in (1..3) { foot = foot >= 0 ? d.rig.ups[foot] : -1 }
+            if (foot >= 0) { graphics.moveBone(d.pose, foot, 0.0, d.sink / d.size, 0.0) }
+        }
+        for i in (0..3) {
+            doll.Reach r = d.limbs[i]
+            if (r.bone < 0) { continue }
+            if (hangs || r.weight > 0.0 && i < 2) {
+                d.pull(r)
+            } else if (i >= 2 && a.onGround) {
+                r.y += r.drop
+                d.pull(r)
+            }
+        }
+    }
+    function limpen(Actor a) -> void {
+        doll.Doll d = this.dollOf(a)
+        if (d == null || d.limp) { return }
+        a.stopClimbing()
+        this.fitDoll(a)
+        // 점들은 붙어 있던 자리에서 시작한다
+        d.leanX = 0.0
+        d.leanY = 0.0
+        d.leanZ = 0.0
+        d.fall(a.vx + a.mx + a.wallKick, a.vy, a.vz + a.mz + a.wallKickZ)
+        a.vx = 0.0
+        a.vy = 0.0
+        a.vz = 0.0
+    }
+    function rise(Actor a) -> void {
+        doll.Doll d = a.doll
+        if (d == null || !d.limp) { return }
+        // 누운 자리 위에 바로 선다. 천장이 낮으면 밀려난다
+        solid.Sweeper s = this.caster
+        list<Solid> solids = []
+        list<bool> tops = []
+        for o in this.world.walls {
+            solids.push(o.solid)
+            tops.push(false)
+        }
+        float y = a.y
+        if (this.feel(a, solids, tops, a.x, a.y + 2.0, a.z, 0.0, -1.0, 0.0, a.h)) { y = s.y + a.h / 2.0 + 0.5 }
+        string clip = d.base == null ? "" : d.base.name
+        graphics.copyPose(d.last, d.pose)
+        // 누운 자세는 지금 자리에서 본 것이라 옮긴 만큼 되돌린다
+        for b in (0..d.rig.ups.len() - 1) {
+            if (d.rig.ups[b] < 0 && b in d.used) { graphics.moveBone(d.last, b, 0.0, (a.y - y) / d.size, 0.0) }
+        }
+        a.y = y
+        d.limp = false
+        d.fadeFor = 36.0
+        d.fade = 36.0
+        d.known = false
+        a.air = 0
+        a.fallTop = a.y
+    }
+    function flopTick(Actor a) -> void {
+        doll.Doll d = a.doll
+        list<Solid> solids = []
+        list<bool> tops = []
+        for o in this.near(a, this.world.walls, a.h * 2.0) {
+            if (!(o.id == a.id)) {
+                solids.push(o.solid)
+                tops.push(false)
+            }
+        }
+        d.flop(this.caster, solids, tops, a.gravity)
+        // 오브젝트는 몸의 가운데를 따라간다
+        a.x = d.px[0]
+        a.y = d.py[0]
+        a.z = d.pz[0]
+        for i in (0..d.used.len() - 1) {
+            if (d.rig.ups[d.used[i]] < 0) {
+                a.x = d.px[i]
+                a.y = d.py[i]
+                a.z = d.pz[i]
+                break
+            }
+        }
+        this.fitDoll(a)
+        d.lay()
+    }
+    // 뼈에 붙은 것
+    function hang(Actor a) -> bool {
+        Actor on = a.hungOn
+        int b = this.boneOf(on, a.hungBone)
+        if (b < 0) {
+            a.hungBone = ""
+            return false
+        }
+        doll.Doll d = on.doll
+        list<float> at = d.where(d.pose, b)
+        list<float> m = solid.axesOf(graphics.boneAt(d.pose, b, 3), graphics.boneAt(d.pose, b, 4), graphics.boneAt(d.pose, b, 5))
+        // 뼈의 방향을 세계로 옮긴다
+        list<float> r = []
+        for c in (0..2) {
+            for k in (0..2) { r.push(d.axes[k] * m[c * 3] + d.axes[3 + k] * m[c * 3 + 1] + d.axes[6 + k] * m[c * 3 + 2]) }
+        }
+        a.x = at[0] + r[0] * a.hungX + r[3] * a.hungY + r[6] * a.hungZ
+        a.y = at[1] + r[1] * a.hungX + r[4] * a.hungY + r[7] * a.hungZ
+        a.z = at[2] + r[2] * a.hungX + r[5] * a.hungY + r[8] * a.hungZ
+        float down = maxFloat(minFloat(0.0 - r[7], 1.0), -1.0)
+        a.rx = MikaMath.atanDeg(down, sqrt(maxFloat(1.0 - down * down, 0.0)))
+        a.ry = MikaMath.atanDeg(r[6], r[8])
+        a.angle = MikaMath.atanDeg(r[1], r[4])
+        return true
+    }
+
     // ---- 벽 타기 ----
 
     function holdable(Actor a, Actor on, float ny) -> bool { return on.climbGrip > 0.0 && on.physics != "box" && ny < a.slopeTop && ny > -0.85 }
@@ -1169,6 +1477,7 @@ class Space3D : Space {
         a.fallTop = a.y
     }
     function bodyStep(Actor a) -> void {
+        if (a.doll != null && a.doll.limp) { return }
         bool falls = a.physics != "mover"
         Actor ride = a.ground
         if (ride != null && (ride.dead || !ride.visible || !ride.isFloor() || ride.solid == null || !falls || a.passes.len() > 0 && this.world.ignores(a, ride))) { ride = null }
@@ -1310,6 +1619,7 @@ class Space3D : Space {
                 a.solid.moved = a.solid.x != a.solid.px || a.solid.y != a.solid.py || a.solid.z != a.solid.pz
             }
         }
+        this.dollTick()
         for a in w.actors {
             if (a.measured == w.ticks && a.solid != null) { a.solid.keep() }
         }
@@ -1550,6 +1860,16 @@ class Space3D : Space {
         if (handle < 0) {
             this.world.note("${a.name}: 3D 모델 '${a.image}'을(를) 읽지 못했어요")
             this.blank(g, a, 0.6)
+            return
+        }
+        if (a.doll != null) {
+            // 뼈대가 있으면 키에 맞추어 고르게 늘인다
+            doll.Doll d = a.doll
+            d.fit(a.x, a.y, a.z, a.h, a.rx, a.ry, a.angle)
+            graphics.setTexture3D(-1, 1.0, 1.0)
+            graphics.setPose3D(d.pose)
+            graphics.drawModelScaled(handle, d.cx, d.cy, d.cz, a.rx, a.ry, a.angle, d.size, d.size, d.size)
+            graphics.setPose3D(-1)
             return
         }
         // 모델이 차지하는 자리를 오브젝트의 크기에 맞춘다

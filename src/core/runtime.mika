@@ -402,6 +402,8 @@ class Runner : World {
         if (name == "cameraPitch") { return vnum(a.cameraPitch()) }
         if (name == "climbStamina") { return vnum(a.climbStamina()) }
         if (name == "fallHeight") { return vnum(a.fallHeight()) }
+        if (name == "isLimp") { return vbool(a.isLimp()) }
+        if (name == "clipName") { return vtext(a.clipName()) }
         if (name == "climbing") { return vbool(a.climbing()) }
         if (name == "time") { return vnum(this.now) }
         if (name == "stateName") { return vtext(a.stateName()) }
@@ -484,6 +486,9 @@ class Runner : World {
         string f = e.name
         Val v = this.eval(e.kids[0], a)
         if (f == "len") { return vnum(float(v.k == 1 ? v.s.len() : (v.k == 4 ? v.map.len() : v.items.len()))) }
+        if (f == "boneX") { return vnum(a.boneX(v.text())) }
+        if (f == "boneY") { return vnum(a.boneY(v.text())) }
+        if (f == "boneZ") { return vnum(a.boneZ(v.text())) }
         if (f == "sees") { return vbool(a.sees(v.text())) }
         if (f == "chance") { return vbool(a.chance(v.n)) }
         if (f == "touching") { return vbool(a.touching(v.text())) }
@@ -1009,6 +1014,19 @@ class Runner : World {
         else if (op == "fog") { a.setFog(raw, this.num(c, 1, a), this.num(c, 2, a), this.num(c, 3, a)) }
         else if (op == "time_of_day") { a.setTime(this.num(c, 0, a)) }
         else if (op == "shadows") { a.showShadows(raw == "true") }
+        else if (op == "play_clip") { a.playClip(raw, this.num(c, 1, a)) }
+        else if (op == "play_clip_once") { a.playClipOnce(raw, this.num(c, 1, a)) }
+        else if (op == "play_clip_on") { a.playClipOn(raw, c.args[1].raw, this.num(c, 2, a)) }
+        else if (op == "play_once_on") { a.playClipOnceOn(raw, c.args[1].raw, this.num(c, 2, a)) }
+        else if (op == "stop_clip_on") { a.stopClipOn(raw, this.num(c, 1, a)) }
+        else if (op == "clip_speed") { a.setClipSpeed(this.num(c, 0, a)) }
+        else if (op == "auto_clips") { a.autoClips(this.num(c, 0, a)) }
+        else if (op == "bone_turn") { a.setBoneTurn(raw, this.num(c, 1, a), this.num(c, 2, a), this.num(c, 3, a)) }
+        else if (op == "bone_reach") { a.setBoneReach(raw, this.num(c, 1, a), this.num(c, 2, a), this.num(c, 3, a), this.num(c, 4, a)) }
+        else if (op == "auto_limbs") { a.autoLimbs(raw, c.args[1].raw, c.args[2].raw, c.args[3].raw) }
+        else if (op == "attach_bone") { a.attachToBone(raw, c.args[1].raw, this.num(c, 2, a), this.num(c, 3, a), this.num(c, 4, a)) }
+        else if (op == "go_limp") { a.goLimp() }
+        else if (op == "get_up") { a.getUp() }
         else if (op == "camera_walls") { a.cameraAvoidWalls(raw == "true") }
         else if (op == "collide_as") { a.collideAs(raw) }
         else if (op == "use_climbing") { a.useClimbing(this.num(c, 0, a), this.num(c, 1, a), c.args[2].raw) }

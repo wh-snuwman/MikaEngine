@@ -102,6 +102,7 @@ class GameObject : Actor {
     function onTouchEnd(string name, function() -> void run) -> void { this.hook("on_touch_end", name, run) }
     function onState(string name, function() -> void run) -> void { this.hook("on_state", name, run) }
     function onAnimEnd(function() -> void run) -> void { this.hook("on_anim_end", "", run) }
+    function onClipEnd(function() -> void run) -> void { this.hook("on_clip_end", "", run) }
     function onLand(function() -> void run) -> void { this.hook("on_land", "", run) }
     // 조건이 거짓에서 참이 될 때마다 한 번
     function onWhen(function() -> bool test, function() -> void run) -> void {
