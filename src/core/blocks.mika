@@ -28,6 +28,37 @@ class Spec {
 
 function p(string kind, string def) -> Param { return Param(kind, def) }
 
+// 비슷한 블록의 무리. 목록에는 하나만 나오고, 블록의 칸 하나로 서로 바뀐다.
+// 저장되는 op와 코드는 저마다 그대로라서 예전 파일도 같은 뜻으로 읽힌다
+class Form {
+    function init(string op, string name, string face, string sign) {
+        string this.op = op
+        string this.name = name            // 고르는 칸에 보이는 글
+        string this.face = face            // 블록의 글. {@}가 고르는 칸, {0}은 값 칸
+        string this.sign = sign            // 비어 있지 않으면 1번 값이 이것일 때만 (*=, /=)
+    }
+}
+class Family {
+    function init(list<Form> forms) { list<Form> this.forms = forms }
+    function of(string op, list<string> args) -> Form {
+        for f in this.forms {
+            if (f.op == op && (f.sign == "" || args.len() > 1 && args[1] == f.sign)) { return f }
+        }
+        for f in this.forms {
+            if (f.op == op) { return f }
+        }
+        return null
+    }
+    function named(string name) -> Form {
+        for f in this.forms {
+            if (f.name == name) { return f }
+        }
+        return null
+    }
+}
+// 고르는 칸의 번호. 값 칸의 번호와 겹치지 않는다
+function FORM() -> int { return 99 }
+
 // 값 블록: 칸에 끼워 넣는 식. 판단은 육각형, 연산은 둥근 모양이다
 class Reporter {
     function init(string cat, string expr, string help) {
@@ -85,8 +116,10 @@ class Catalog {
             "이벤트": "#1f9d57", "제어": "#2a82e4", "동작": "#8a5cf0", "물리": "#0c919c", "표시": "#e0486c",
             "카메라": "#a8703a", "소스": "#b7791f", "판단": "#5563d6", "연산": "#d9721f", "데이터": "#c149b0", "함수": "#64758d", "Mika": "#3f6f8f"
         }
+        dict<string:Family> this.families = {}
         this.fill()
         this.fillSpace()
+        this.fillFamilies()
         // 떼어 둔 값 블록. 목록에는 없고 블록 화면의 빈 곳에 놓은 값이 된다. 실행되지 않는다
         this.byOp["spare"] = Spec("spare", "연산", "", "{0}", [p("any", "0")], 0, "떼어 둔 값")
     }
@@ -281,6 +314,62 @@ class Catalog {
         this.add("m_module", c, "", "모듈이 처음 불릴 때", [], 1, "클래스와 함수 밖에 쓴 문장. 오브젝트 파일은 가져와서 쓰기 때문에 실행되지 않는다")
         this.add("code", c, "", "{0}", [p("code", "print(\"hello\")")], 0, "Mika 코드를 그대로 쓴다. 이 블록이 있으면 컴파일해서 실행한다")
         this.add("member", c, "", "{0}", [p("code", "function area() -> float {\n    return this.w * this.h\n}")], 0, "클래스에 넣을 Mika 함수. 값을 돌려주는 함수를 만들 때 쓴다")
+    }
+    function family(list<list<string>> rows) -> void {
+        list<Form> forms = []
+        for r in rows { forms.push(Form(r[0], r[1], r[2], r.len() > 3 ? r[3] : "")) }
+        Family made = Family(forms)
+        for f in forms { this.families[f.op] = made }
+    }
+    function fillFamilies() -> void {
+        this.family([["on_key", "누를 때", "{0} 키를 {@}"], ["on_key_up", "뗄 때", "{0} 키를 {@}"]])
+        this.family([["on_click", "클릭할 때", "{@}"], ["on_right_click", "오른쪽 클릭할 때", "{@}"]])
+        this.family([["on_touch", "닿을 때", "{0} 에 {@}"], ["on_touch_end", "떨어질 때", "{0} 에서 {@}"]])
+        this.family([["send", "모두에게", "{@} 신호 {0} 보내기"], ["send_to", "골라서", "{@} {0} 에게 신호 {1} 보내기"], ["send_value", "모두에게 값과", "{@} 신호 {0} 값 {1} 보내기"], ["send_value_to", "골라서 값과", "{@} {0} 에게 신호 {1} 값 {2}"]])
+        for kind in ["prop", "var"] {
+            this.family([["set_" + kind, "=", "{0} {@} {1}"], ["add_" + kind, "+=", "{0} {@} {1}"], ["calc_" + kind, "×=", "{0} {@} {2}", "*="], ["calc_" + kind, "÷=", "{0} {@} {2}", "/="]])
+        }
+        this.family([["set_other", "가까운", "{@} {0} 의 {1} = {2}"], ["set_group", "모든", "{@} {0} 의 {1} = {2}"]])
+        this.family([["move_x", "가로로", "{@} {0} 이동"], ["move_y", "세로로", "{@} {0} 이동"], ["move_z", "앞뒤로", "{@} {0} 이동"]])
+        this.family([["wrap", "반대편으로 나오기", "화면 끝에서 {@}"], ["keep_inside", "막히기", "화면 끝에서 {@}"]])
+        this.family([["set_velocity", "정하기", "속도 {@}  x {0} y {1}"], ["add_velocity", "더하기", "속도 {@}  x {0} y {1}"]])
+        this.family([["velocity_xyz", "정하기", "속도 {@}  x {0} y {1} z {2}"], ["push_xyz", "더하기", "속도 {@}  x {0} y {1} z {2}"]])
+        this.family([["show", "보이기", "{@}"], ["hide", "숨기기", "{@}"]])
+        this.family([["set_scale", "정하기", "배율 {@} {0}%"], ["add_scale", "더하기", "배율 {@} {0}%"]])
+        this.family([["stop_music", "배경음악", "{@} 끄기"], ["stop_sounds", "모든 소리", "{@} 끄기"]])
+        this.family([["volume", "효과음", "{@} 크기 {0}%"], ["music_volume", "배경음악", "{@} 크기 {0}%"]])
+        this.family([["camera_angle", "정하기", "카메라 각도 {@}  좌우 {0} 위아래 {1}"], ["camera_turn", "더하기", "카메라 각도 {@}  좌우 {0} 위아래 {1}"]])
+        this.family([["load_all", "모든 소스", "{@} 로드하기"], ["load_source", "고른 소스", "{@} {0} 로드하기"]])
+        this.family([["list_clear", "비우기", "목록 {0} {@}"], ["list_sort", "정렬", "목록 {0} {@}"], ["list_reverse", "뒤집기", "목록 {0} {@}"]])
+    }
+    function familyOf(string op) -> Family { return op in this.families ? this.families[op] : null }
+    // 이 프로젝트에서 고를 수 있는 것들
+    function formNames(string op) -> list<string> {
+        list<string> out = []
+        for f in this.families[op].forms {
+            if (f.op == op || this.offers(this.byOp[f.op])) { out.push(f.name) }
+        }
+        return out
+    }
+    // 다른 모양으로 바꿀 때의 값들. 종류가 같은 값은 차례대로 옮기고 없는 것은 처음 값으로 채운다
+    function reform(string op, list<string> args, Form to) -> list<string> {
+        list<Param> old = this.byOp[op].params
+        list<Param> want = this.byOp[to.op].params
+        list<int> used = []
+        list<string> out = []
+        for q in want {
+            string v = q.def
+            for i in (0..old.len() - 1) {
+                bool same = old[i].kind == q.kind || old[i].kind in ["num", "any"] && q.kind in ["num", "any"]
+                if (i < args.len() && !(i in used) && same) {
+                    v = args[i]
+                    used.push(i)
+                    break
+                }
+            }
+            out.push(q.kind == "mulop" && to.sign != "" ? to.sign : v)
+        }
+        return out
     }
     // 이 프로젝트의 블록 목록에 내놓는가
     function offers(Spec s) -> bool { return s.only == 0 || (s.only == 3) == this.space }

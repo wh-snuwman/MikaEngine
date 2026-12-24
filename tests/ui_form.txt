@@ -1,0 +1,41 @@
+# 비슷한 블록은 목록에 하나만 나오고, 칸 하나로 서로 바뀐다
+wait 10
+tap 분할
+wait 4
+tap top:파일
+tap menu:새 프로젝트
+wait 2
+tap new:2D
+wait 10
+press N
+wait 5
+tap cat:동작
+wait 5
+shot f1_palette
+tap add:move_x
+wait 5
+expect args:move_x 5
+tap arg:move_x:99
+wait 3
+shot f2_menu
+tap menu:세로로
+wait 5
+expect args:move_y 5
+tap cat:표시
+wait 5
+tap add:show
+wait 5
+tap arg:show:99
+wait 3
+tap menu:숨기기
+wait 5
+shot f3_done
+expect problems 0
+ctrl 90
+wait 5
+expect args:move_y 5
+tap arg:move_y:99
+wait 3
+tap menu:가로로
+wait 5
+expect args:move_x 5

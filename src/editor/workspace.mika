@@ -171,7 +171,7 @@ function settle(Session app, float fk) -> void {
         Spec s = app.cat.find(app.editBlock.op)
         while (app.editBlock.args.len() < s.params.len()) { app.editBlock.args.push(s.params[app.editBlock.args.len()].def) }
         // 여러 줄은 칸에서 고칠 수 없으므로 코드에서 고친다
-        if ("\n" in args.argValue(app)) {
+        if (app.editKind != "form" && "\n" in args.argValue(app)) {
             app.canvas.codeBlock = app.editBlock
             return
         }

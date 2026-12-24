@@ -390,6 +390,24 @@ function spared(string text) -> model.Block {
     v.args = [text]
     return v
 }
+// 비슷한 블록의 무리: 값 칸이 빠짐없이 보이고, 바꿨다가 되돌려도 값이 남는다
+for op in cat.families.keys() {
+    blocks.Family kin = cat.familyOf(op)
+    for form in kin.forms {
+        blocks.Spec fs = cat.find(form.op)
+        t.ok("무리의 블록 ${form.op}", fs != null && "{@}" in form.face)
+        for i in (0..fs.params.len() - 1) {
+            t.ok("${form.op} 의 ${i}번 칸", "{${i}}" in form.face || fs.params[i].kind == "mulop")
+        }
+        t.same("${form.op} 이름", kin.named(form.name).op, form.op)
+    }
+}
+blocks.Family sums = cat.familyOf("set_var")
+t.same("변수 곱하기로", ",".join(cat.reform("set_var", ["n", "3"], sums.named("×="))), "n,*=,3")
+t.same("변수 나누기에서 정하기로", ",".join(cat.reform("calc_var", ["n", "/=", "4"], sums.named("="))), "n,4")
+t.same("나누기의 이름", sums.of("calc_var", ["n", "/=", "4"]).name, "÷=")
+t.same("신호에 대상과 값", ",".join(cat.reform("send", ["시작"], cat.familyOf("send").named("골라서 값과"))[1:2]), "시작")
+
 list<model.Block> every = []
 for s in cat.all {
     // Mika 코드 블록은 적은 글이 블록으로 읽히면 그 블록이 된다

@@ -203,6 +203,14 @@ function argPopup(Session app) -> void {
     Block b = app.editBlock
     Spec s = app.cat.find(b.op)
     int n = app.editParam
+    if (app.editKind == "form") {
+        list<string> names = args.choices(app, "form")
+        int at = widgets.menu(app, names, app.cat.familyOf(b.op).of(b.op, b.args).name, 200.0)
+        if (at < 0) { return }
+        args.setForm(app, names[at])
+        app.closePopup()
+        return
+    }
     Param par = Param(app.editKind, s.params[n].def)
     if (par.kind == "color") {
         string c = colorPopup(app, b.args[n])

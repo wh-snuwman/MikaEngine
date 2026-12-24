@@ -404,11 +404,19 @@ class Canvas {
         if (out == null) {
             out = Line_()
             string rest = b.op == "m_method" && b.args[0] == "init" ? "만들어질 때 받는 값 {1}" : s.label
+            blocks.Family kin = this.cat.familyOf(b.op)
+            blocks.Form form = kin == null ? null : kin.of(b.op, b.args)
+            if (form != null) { rest = form.face }
             while (rest != "") {
                 int open = rest.indexOf("{")
                 string text = (open < 0 ? rest : rest[0:open]).trim()
                 if (text != "") { this.word(out, text) }
                 if (open < 0) { break }
+                if (rest[open + 1:open + 2] == "@") {
+                    rest = rest[open + 3:]
+                    out.bits.push(Bit(form.name, blocks.FORM(), "pick", this.g.monoWidth(form.name, this.size) + 27.0))
+                    continue
+                }
                 int n = int(rest[open + 1:open + 2]) else 0
                 rest = rest[open + 3:]
                 string look = this.lookOf(s.params[n].kind)
@@ -581,7 +589,7 @@ class Canvas {
                         this.askFunc = true
                         this.askDef = b
                     } else {
-                        this.ask(b, bit.param, "expr", [], s.params[bit.param].kind, cx, top + high)
+                        this.ask(b, bit.param, "expr", [], bit.param == blocks.FORM() ? "form" : s.params[bit.param].kind, cx, top + high)
                     }
                 }
             }
@@ -1406,7 +1414,8 @@ class Canvas {
     function shortLabel(Spec s) -> string {
         if (s.op == "code") { return "Mika 코드" }
         if (s.op == "member") { return "Mika 함수 (값 돌려주기)" }
-        string out = s.label
+        blocks.Family kin = this.cat.familyOf(s.op)
+        string out = kin == null ? s.label : kin.of(s.op, []).face.replace("{@}", kin.of(s.op, []).name)
         for i in (0..s.params.len() - 1) { out = out.replace("{${i}}", "…") }
         return s.op == "if" ? "만약 … 아니면" : out.replace("  ", " ")
     }
@@ -1429,9 +1438,16 @@ class Canvas {
                 this.localItems(out, name, word)
                 this.classItems(out, name, word)
             }
+            list<string> shown = []
             for s in this.cat.all {
                 if (s.cat != name || s.op == "def" || s.op == "call" || blocks.retired(s.op) || !this.cat.offers(s)) { continue }
                 if (word != "" && !(word in this.shortLabel(s).lower() || word in s.method.lower() || word in s.op || word in s.cat)) { continue }
+                // 비슷한 블록은 하나만 내놓는다
+                if (s.op in shown) { continue }
+                blocks.Family kin = this.cat.familyOf(s.op)
+                if (kin != null) {
+                    for f in kin.forms { shown.push(f.op) }
+                }
                 Item it = Item(name, "block")
                 it.spec = s
                 it.block = this.sample(s)

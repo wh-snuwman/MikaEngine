@@ -32,6 +32,7 @@ function localNames(Session app) -> list<string> {
 // 블록 칸에서 고를 수 있는 값들
 function choices(Session app, string kind) -> list<string> {
     list<string> out = []
+    if (kind == "form") { return app.cat.formNames(app.editBlock.op) }
     if (kind == "key") { return blocks.keyNames() }
     if (kind == "sound") {
         for n in blocks.soundNames() { out.push(n) }
@@ -86,6 +87,18 @@ function choices(Session app, string kind) -> list<string> {
     }
     for t in tags { out.push("#" + t) }
     return out
+}
+// 비슷한 다른 블록으로 바꾼다
+function setForm(Session app, string name) -> void {
+    Block b = app.editBlock
+    blocks.Family kin = app.cat.familyOf(b.op)
+    blocks.Form to = kin == null ? null : kin.named(name)
+    if (to == null) { return }
+    list<string> old = b.args
+    b.args = app.cat.reform(b.op, old, to)
+    b.op = to.op
+    app.canvas.furnish(b)
+    app.changed()
 }
 function argId(Session app) -> string {
     string id = "arg:${app.editBlock.id}:${app.editParam}"
