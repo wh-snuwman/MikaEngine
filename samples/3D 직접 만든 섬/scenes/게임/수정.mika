@@ -7,7 +7,7 @@ class Crystal : MikaEngine.GameObject {
     function init(Vars vars) {
         super.init("수정", "box")
         Vars this.vars = vars
-        this.place(0, 340, 60, 60)
+        this.place(0, 250, 60, 60)
         this.setColor("#e599f7")
     }
 

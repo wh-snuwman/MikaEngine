@@ -5,6 +5,7 @@
 // 행렬은 열 우선이고 벡터는 오른쪽에 곱한다. a.times(b)는 b를 먼저, a를 나중에 한다.
 // 벡터의 계산은 새 벡터를 돌려주고 원래 것은 그대로 둔다.
 import core.solid
+import core.shell
 
 function pi() -> float { return 3.141592653589793 }
 function sinDeg(float a) -> float { return solid.sinOf(a * 3.141592653589793 / 180.0) }
@@ -318,6 +319,7 @@ class Hit {
         float this.u = 0.0              // 삼각형 안의 자리: a + (b - a) * u + (c - a) * v
         float this.v = 0.0
         int this.triangle = -1
+        string this.name = ""           // 엔진이 찾아 준 것이면 닿은 오브젝트의 이름
     }
 }
 class Ray {
@@ -606,6 +608,19 @@ class MeshData {
         int this.id = 0                     // 엔진이 붙인다
         int this.version = 1
         int this.moves = 1
+        int this.cols = 0                   // sheet()로 만든 격자의 칸 수
+        int this.rows = 0
+        shell.Shell this.hull = null        // 충돌 모양. 처음 부딪힐 때 만든다
+        list<float> this.hullFor = []       // 어떤 판과 크기로 만든 것인가
+    }
+    function shellFor(float sx, float sy, float sz) -> shell.Shell {
+        list<float> now = [float(this.version), float(this.moves), sx, sy, sz]
+        bool same = this.hull != null
+        for i in (0..this.hullFor.len() - 1) { same = same && this.hullFor[i] == now[i] }
+        if (same) { return this.hull }
+        this.hull = this.problem() == "" ? shell.shellOf(this.positions, this.indices, this.cols, this.rows, sx, sy, sz) : shell.Shell()
+        this.hullFor = now
+        return this.hull
     }
     function vertices() -> int { return this.positions.len() / 3 }
     function triangles() -> int { return this.indices.len() / 3 }
@@ -759,6 +774,8 @@ class MeshData {
 // 가운데가 (0, 0, 0)인 바닥 판. 칸의 꼭짓점을 height(x, z)로 올린다
 function sheet(float wide, float deep, int cols, int rows, function(float, float) -> float height) -> MeshData {
     MeshData out = MeshData()
+    out.cols = cols
+    out.rows = rows
     for r in (0..rows) {
         for c in (0..cols) {
             float u = float(c) / float(cols)

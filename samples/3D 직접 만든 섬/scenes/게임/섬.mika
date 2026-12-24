@@ -9,6 +9,7 @@ class Island : MikaEngine.GameObject {
         Vars this.vars = vars
         this.place(0, 0, 60, 60)
         this.setColor("#ffffff")
+        this.physics = "solid"
     }
 
     function scripts() -> void {
@@ -16,23 +17,19 @@ class Island : MikaEngine.GameObject {
             MikaMath.Noise noise = MikaMath.Noise(2026)
             MikaMath.MeshData land = MikaMath.sheet(900.0, 900.0, 96, 96, function(float x, float z) -> float {
                 float far = sqrt(x * x + z * z) / 450.0
-                float hill = noise.ridges(x * 0.004, 0.0, z * 0.004, 5)
-                return (hill * hill * 330.0 + 20.0) * (1.0 - MikaMath.smooth(0.25, 0.95, far)) - 30.0
+                float hill = noise.ridges(x * 0.0024, 0.0, z * 0.0024, 3)
+                return (hill * hill * 210.0 + 20.0) * (1.0 - MikaMath.smooth(0.25, 0.95, far)) - 30.0
             })
             land.smoothNormals()
             for i in (0..int(land.vertices() - 1)) {
                 float high = land.at(i).y + noise.at(float(i) * 0.37, 1.5, 0.0) * 8.0
                 float steep = land.normalAt(i).y
-                list<float> color = high < 12 ? [0.93, 0.85, 0.62, 1] : (steep < 0.62 ? [0.5, 0.47, 0.45, 1] : (high > 150 ? [0.96, 0.97, 1, 1] : [0.42, 0.66, 0.31, 1]))
+                list<float> color = high < 12 ? [0.93, 0.85, 0.62, 1] : (steep < 0.62 ? [0.5, 0.47, 0.45, 1] : (high > 125 ? [0.96, 0.97, 1, 1] : [0.42, 0.66, 0.31, 1]))
                 for v in color {
                     land.colors.push(v)
                 }
             }
             this.setMesh(land)
-            this.cameraFollow("self")
-            this.cameraAngle(20, 28)
-            this.cameraDistance(1050)
-            this.cameraMouse(100)
         })
     }
 }

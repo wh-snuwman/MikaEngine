@@ -1,0 +1,672 @@
+// 삼각형으로 된 충돌 모양. 좌표는 오브젝트의 자리에서 본 것이고 회전은 뺀 것이다.
+// 삼각형은 앞에서 볼 때 시계 반대 방향이며, 몸은 앞쪽에서 올 때만 막힌다.
+// 모으고(gather) 하나씩 꺼내(load) 쓴다. 새 객체를 만들지 않아야 틱마다 많이 볼 수 있다.
+
+class Shell {
+    function init() {
+        list<float> this.tris = []      // 삼각형마다 꼭짓점 아홉 수와 앞 방향 세 수
+        list<float> this.low = [0.0, 0.0, 0.0]
+        list<float> this.high = [0.0, 0.0, 0.0]
+        list<int> this.found = []
+        int this.hit = -1               // ray가 닿은 삼각형
+        // load가 꺼낸 삼각형
+        float this.ax = 0.0
+        float this.ay = 0.0
+        float this.az = 0.0
+        float this.bx = 0.0
+        float this.by = 0.0
+        float this.bz = 0.0
+        float this.cx = 0.0
+        float this.cy = 0.0
+        float this.cz = 0.0
+        float this.nx = 0.0
+        float this.ny = 0.0
+        float this.nz = 0.0
+    }
+    function count() -> int { return this.tris.len() / 12 }
+    // 넓이가 없는 삼각형은 넣지 않는다
+    function put(float ax, float ay, float az, float bx, float by, float bz, float cx, float cy, float cz) -> void {
+        float ux = bx - ax
+        float uy = by - ay
+        float uz = bz - az
+        float vx = cx - ax
+        float vy = cy - ay
+        float vz = cz - az
+        float nx = uy * vz - uz * vy
+        float ny = uz * vx - ux * vz
+        float nz = ux * vy - uy * vx
+        float n = sqrt(nx * nx + ny * ny + nz * nz)
+        if (!(n > 0.000001)) { return }
+        list<float> t = this.tris
+        t.push(ax)
+        t.push(ay)
+        t.push(az)
+        t.push(bx)
+        t.push(by)
+        t.push(bz)
+        t.push(cx)
+        t.push(cy)
+        t.push(cz)
+        t.push(nx / n)
+        t.push(ny / n)
+        t.push(nz / n)
+    }
+    function measure() -> void {
+        list<float> t = this.tris
+        for i in (0..this.count() * 3 - 1) {
+            int at = i / 3 * 12 + i % 3 * 3
+            for k in (0..2) {
+                float v = t[at + k]
+                if (i == 0 || v < this.low[k]) { this.low[k] = v }
+                if (i == 0 || v > this.high[k]) { this.high[k] = v }
+            }
+        }
+    }
+    function load(int i) -> void {
+        list<float> t = this.tris
+        int k = i * 12
+        this.ax = t[k]
+        this.ay = t[k + 1]
+        this.az = t[k + 2]
+        this.bx = t[k + 3]
+        this.by = t[k + 4]
+        this.bz = t[k + 5]
+        this.cx = t[k + 6]
+        this.cy = t[k + 7]
+        this.cz = t[k + 8]
+        this.nx = t[k + 9]
+        this.ny = t[k + 10]
+        this.nz = t[k + 11]
+    }
+    // 이 삼각형을 둘러싼 상자가 주어진 상자와 닿는가
+    function near(int i, float x0, float y0, float z0, float x1, float y1, float z1) -> bool {
+        list<float> t = this.tris
+        int k = i * 12
+        if (t[k] < x0 && t[k + 3] < x0 && t[k + 6] < x0 || t[k] > x1 && t[k + 3] > x1 && t[k + 6] > x1) { return false }
+        if (t[k + 1] < y0 && t[k + 4] < y0 && t[k + 7] < y0 || t[k + 1] > y1 && t[k + 4] > y1 && t[k + 7] > y1) { return false }
+        return !(t[k + 2] < z0 && t[k + 5] < z0 && t[k + 8] < z0 || t[k + 2] > z1 && t[k + 5] > z1 && t[k + 8] > z1)
+    }
+    // 이 상자에 닿을 수 있는 삼각형을 found에 모은다
+    function gather(float x0, float y0, float z0, float x1, float y1, float z1) -> void {
+        this.found = []
+        for i in (0..this.count() - 1) {
+            if (this.near(i, x0, y0, z0, x1, y1, z1)) { this.found.push(i) }
+        }
+    }
+    // 꺼내 둔 삼각형에 선이 닿는 거리. 닿지 않으면 -1. 앞뒤를 가리지 않는다
+    function pierce(float x, float y, float z, float ux, float uy, float uz) -> float {
+        float ex = this.bx - this.ax
+        float ey = this.by - this.ay
+        float ez = this.bz - this.az
+        float fx = this.cx - this.ax
+        float fy = this.cy - this.ay
+        float fz = this.cz - this.az
+        float px = uy * fz - uz * fy
+        float py = uz * fx - ux * fz
+        float pz = ux * fy - uy * fx
+        float det = ex * px + ey * py + ez * pz
+        if (fabs(det) < 0.000000000001) { return -1.0 }
+        float sx = x - this.ax
+        float sy = y - this.ay
+        float sz = z - this.az
+        float u = (sx * px + sy * py + sz * pz) / det
+        // 이웃한 삼각형 사이의 금으로 새지 않게 아주 조금 넉넉히 본다
+        if (u < -0.0000001 || u > 1.0000001) { return -1.0 }
+        float qx = sy * ez - sz * ey
+        float qy = sz * ex - sx * ez
+        float qz = sx * ey - sy * ex
+        float v = (ux * qx + uy * qy + uz * qz) / det
+        if (v < -0.0000001 || u + v > 1.0000001) { return -1.0 }
+        float n = (fx * qx + fy * qy + fz * qz) / det
+        return n < 0.0 ? -1.0 : n
+    }
+    // 방향의 길이는 1. far보다 가까이서 처음 닿는 거리. 닿지 않으면 -1
+    function ray(float x, float y, float z, float ux, float uy, float uz, float far) -> float {
+        float best = -1.0
+        this.hit = -1
+        for i in (0..this.count() - 1) {
+            this.load(i)
+            float n = this.pierce(x, y, z, ux, uy, uz)
+            if (n >= 0.0 && n <= far) {
+                far = n
+                best = n
+                this.hit = i
+            }
+        }
+        return best
+    }
+}
+
+function boxShell(float w, float h, float d) -> Shell {
+    Shell out = Shell()
+    float x = w / 2.0
+    float y = h / 2.0
+    float z = d / 2.0
+    float m = 0.0 - x
+    float l = 0.0 - y
+    float b = 0.0 - z
+    out.put(m, l, z, x, l, z, x, y, z)
+    out.put(m, l, z, x, y, z, m, y, z)
+    out.put(x, l, b, m, l, b, m, y, b)
+    out.put(x, l, b, m, y, b, x, y, b)
+    out.put(x, l, z, x, l, b, x, y, b)
+    out.put(x, l, z, x, y, b, x, y, z)
+    out.put(m, l, b, m, l, z, m, y, z)
+    out.put(m, l, b, m, y, z, m, y, b)
+    out.put(m, y, z, x, y, z, x, y, b)
+    out.put(m, y, z, x, y, b, m, y, b)
+    out.put(m, l, b, x, l, b, x, l, z)
+    out.put(m, l, b, x, l, z, m, l, z)
+    out.low = [m, l, b]
+    out.high = [x, y, z]
+    return out
+}
+
+// 삼각형을 상자로 묶고 또 묶어, 멀리 있는 것은 통째로 건너뛴다 (BVH)
+class Tree : Shell {
+    function init() {
+        super.init()
+        list<float> this.boxes = []     // 마디마다 작은 쪽 셋, 큰 쪽 셋
+        list<int> this.first = []       // 잎이면 첫 삼각형, 아니면 첫 자식 마디. 둘째 자식은 바로 다음이다
+        list<int> this.size = []        // 잎이면 삼각형 수, 아니면 0
+        list<int> this.stack = []
+    }
+    // 삼각형을 다 넣은 다음 부른다
+    function grow() -> void {
+        this.measure()
+        int n = this.count()
+        if (n == 0) { return }
+        list<float> t = this.tris
+        list<int> order = []
+        list<float> mid = []
+        for i in (0..n - 1) {
+            order.push(i)
+            for k in (0..2) { mid.push((t[i * 12 + k] + t[i * 12 + 3 + k] + t[i * 12 + 6 + k]) / 3.0) }
+        }
+        this.room()
+        this.first[0] = 0
+        this.size[0] = n
+        list<int> todo = [0]
+        while (todo.len() > 0) {
+            int node = todo.pop()
+            int from_ = this.first[node]
+            int many = this.size[node]
+            // 둘러싼 상자와, 가운데 점들이 가장 넓게 퍼진 축
+            list<float> lo = [0.0, 0.0, 0.0]
+            list<float> hi = [0.0, 0.0, 0.0]
+            for i in (from_..from_ + many - 1) {
+                int o = order[i]
+                for k in (0..2) {
+                    float m = mid[o * 3 + k]
+                    if (i == from_ || m < lo[k]) { lo[k] = m }
+                    if (i == from_ || m > hi[k]) { hi[k] = m }
+                    float a = t[o * 12 + k]
+                    float b = t[o * 12 + 3 + k]
+                    float c = t[o * 12 + 6 + k]
+                    float small = minFloat(minFloat(a, b), c)
+                    float big = maxFloat(maxFloat(a, b), c)
+                    if (i == from_ || small < this.boxes[node * 6 + k]) { this.boxes[node * 6 + k] = small }
+                    if (i == from_ || big > this.boxes[node * 6 + 3 + k]) { this.boxes[node * 6 + 3 + k] = big }
+                }
+            }
+            if (many <= 4) { continue }
+            int axis = hi[0] - lo[0] >= hi[1] - lo[1] ? 0 : 1
+            if (hi[2] - lo[2] > hi[axis] - lo[axis]) { axis = 2 }
+            float cut = (lo[axis] + hi[axis]) / 2.0
+            int at = from_
+            for i in (from_..from_ + many - 1) {
+                if (mid[order[i] * 3 + axis] < cut) {
+                    int keep = order[i]
+                    order[i] = order[at]
+                    order[at] = keep
+                    at += 1
+                }
+            }
+            // 모두 한곳에 겹쳐 있으면 수로 나눈다. 한쪽에 몰려도 깊이가 끝없이 늘지 않는다
+            if (at - from_ < many / 16 + 1 || from_ + many - at < many / 16 + 1) { at = this.halve(order, mid, axis, from_, many) }
+            int child = this.size.len()
+            this.room()
+            this.room()
+            this.first[child] = from_
+            this.size[child] = at - from_
+            this.first[child + 1] = at
+            this.size[child + 1] = from_ + many - at
+            this.first[node] = child
+            this.size[node] = 0
+            todo.push(child)
+            todo.push(child + 1)
+        }
+        // 잎의 삼각형이 이어지도록 다시 줄 세운다
+        list<float> sorted = []
+        for o in order {
+            for k in (0..11) { sorted.push(t[o * 12 + k]) }
+        }
+        this.tris = sorted
+    }
+    function room() -> void {
+        for k in (0..5) { this.boxes.push(0.0) }
+        this.first.push(0)
+        this.size.push(0)
+    }
+    // 가운데 순서의 삼각형을 기준으로 반씩 나눈다
+    function halve(list<int> order, list<float> mid, int axis, int from_, int many) -> int {
+        int half = from_ + many / 2
+        int lo = from_
+        int hi = from_ + many - 1
+        while (lo < hi) {
+            float cut = mid[order[(lo + hi) / 2] * 3 + axis]
+            int i = lo
+            int j = hi
+            while (i <= j) {
+                while (mid[order[i] * 3 + axis] < cut) { i += 1 }
+                while (mid[order[j] * 3 + axis] > cut) { j -= 1 }
+                if (i <= j) {
+                    int keep = order[i]
+                    order[i] = order[j]
+                    order[j] = keep
+                    i += 1
+                    j -= 1
+                }
+            }
+            if (half <= j) { hi = j } else if (half >= i) { lo = i } else { return half }
+        }
+        return half
+    }
+    function gather(float x0, float y0, float z0, float x1, float y1, float z1) -> void {
+        this.found = []
+        if (this.size.len() == 0) { return }
+        list<float> b = this.boxes
+        list<int> stack = this.stack
+        stack.push(0)
+        while (stack.len() > 0) {
+            int node = stack.pop()
+            int k = node * 6
+            if (b[k] > x1 || b[k + 3] < x0 || b[k + 1] > y1 || b[k + 4] < y0 || b[k + 2] > z1 || b[k + 5] < z0) { continue }
+            int at = this.first[node]
+            int many = this.size[node]
+            if (many == 0) {
+                stack.push(at)
+                stack.push(at + 1)
+                continue
+            }
+            for i in (at..at + many - 1) {
+                if (this.near(i, x0, y0, z0, x1, y1, z1)) { this.found.push(i) }
+            }
+        }
+    }
+    // 마디의 상자에 선이 들어가는 거리. 지나지 않으면 -1
+    function enter(int node, float x, float y, float z, float ix, float iy, float iz, float far) -> float {
+        list<float> b = this.boxes
+        int k = node * 6
+        float p = (b[k] - x) * ix
+        float q = (b[k + 3] - x) * ix
+        float lo = minFloat(p, q)
+        float hi = maxFloat(p, q)
+        p = (b[k + 1] - y) * iy
+        q = (b[k + 4] - y) * iy
+        lo = maxFloat(lo, minFloat(p, q))
+        hi = minFloat(hi, maxFloat(p, q))
+        p = (b[k + 2] - z) * iz
+        q = (b[k + 5] - z) * iz
+        lo = maxFloat(maxFloat(lo, minFloat(p, q)), 0.0)
+        hi = minFloat(minFloat(hi, maxFloat(p, q)), far)
+        return lo <= hi + 0.0001 ? lo : -1.0
+    }
+    function over(float v) -> float { return fabs(v) < 0.000000000001 ? (v < 0.0 ? -1000000000000.0 : 1000000000000.0) : 1.0 / v }
+    function ray(float x, float y, float z, float ux, float uy, float uz, float far) -> float {
+        float best = -1.0
+        this.hit = -1
+        if (this.size.len() == 0) { return best }
+        float ix = this.over(ux)
+        float iy = this.over(uy)
+        float iz = this.over(uz)
+        list<int> stack = this.stack
+        stack.push(0)
+        while (stack.len() > 0) {
+            int node = stack.pop()
+            if (this.enter(node, x, y, z, ix, iy, iz, far) < 0.0) { continue }
+            int at = this.first[node]
+            int many = this.size[node]
+            if (many == 0) {
+                // 가까운 쪽을 먼저 본다
+                float l = this.enter(at, x, y, z, ix, iy, iz, far)
+                float r = this.enter(at + 1, x, y, z, ix, iy, iz, far)
+                bool swap = l >= 0.0 && r >= 0.0 && l < r
+                stack.push(swap ? at + 1 : at)
+                stack.push(swap ? at : at + 1)
+                continue
+            }
+            for i in (at..at + many - 1) {
+                this.load(i)
+                float n = this.pierce(x, y, z, ux, uy, uz)
+                if (n >= 0.0 && n <= far) {
+                    far = n
+                    best = n
+                    this.hit = i
+                }
+            }
+        }
+        return best
+    }
+}
+
+// 고른 격자로 된 땅. 자리만 알면 어느 칸인지 바로 안다
+class Field : Shell {
+    function init(int cols, int rows, float x, float z, float dx, float dz) {
+        super.init()
+        int this.cols = cols
+        int this.rows = rows
+        float this.x = x
+        float this.z = z
+        float this.dx = dx
+        float this.dz = dz
+        list<float> this.tall = []      // 꼭짓점의 높이
+    }
+    function count() -> int { return this.cols * this.rows * 2 }
+    function settle() -> void {
+        this.low = [this.x, this.tall[0], this.z]
+        this.high = [this.x + this.dx * float(this.cols), this.tall[0], this.z + this.dz * float(this.rows)]
+        for v in this.tall {
+            if (v < this.low[1]) { this.low[1] = v }
+            if (v > this.high[1]) { this.high[1] = v }
+        }
+    }
+    function load(int i) -> void {
+        int cell = i / 2
+        int r = cell / this.cols
+        int c = cell % this.cols
+        int a = r * (this.cols + 1) + c
+        int b = a + this.cols + 1
+        float x0 = this.x + float(c) * this.dx
+        float z0 = this.z + float(r) * this.dz
+        float x1 = x0 + this.dx
+        float z1 = z0 + this.dz
+        list<float> t = this.tall
+        float gx = 0.0
+        float gz = 0.0
+        if (i % 2 == 0) {
+            this.ax = x0
+            this.ay = t[a]
+            this.az = z0
+            this.bx = x0
+            this.by = t[b]
+            this.bz = z1
+            this.cx = x1
+            this.cy = t[a + 1]
+            this.cz = z0
+            gx = (t[a + 1] - t[a]) / this.dx
+            gz = (t[b] - t[a]) / this.dz
+        } else {
+            this.ax = x1
+            this.ay = t[a + 1]
+            this.az = z0
+            this.bx = x0
+            this.by = t[b]
+            this.bz = z1
+            this.cx = x1
+            this.cy = t[b + 1]
+            this.cz = z1
+            gx = (t[b + 1] - t[b]) / this.dx
+            gz = (t[b + 1] - t[a + 1]) / this.dz
+        }
+        float n = sqrt(gx * gx + 1.0 + gz * gz)
+        this.nx = 0.0 - gx / n
+        this.ny = 1.0 / n
+        this.nz = 0.0 - gz / n
+    }
+    function clampTo(float v, int most) -> int { return v <= 0.0 ? 0 : (v >= float(most) ? most : int(v)) }
+    function gather(float x0, float y0, float z0, float x1, float y1, float z1) -> void {
+        this.found = []
+        if (x1 < this.low[0] || x0 > this.high[0] || z1 < this.low[2] || z0 > this.high[2] || y1 < this.low[1] || y0 > this.high[1]) { return }
+        int c0 = this.clampTo((x0 - this.x) / this.dx, this.cols - 1)
+        int c1 = this.clampTo((x1 - this.x) / this.dx, this.cols - 1)
+        int r0 = this.clampTo((z0 - this.z) / this.dz, this.rows - 1)
+        int r1 = this.clampTo((z1 - this.z) / this.dz, this.rows - 1)
+        list<float> t = this.tall
+        for r in (r0..r1) {
+            for c in (c0..c1) {
+                int a = r * (this.cols + 1) + c
+                int b = a + this.cols + 1
+                float side = minFloat(t[a + 1], t[b])
+                float top = maxFloat(t[a + 1], t[b])
+                int i = (r * this.cols + c) * 2
+                if (minFloat(side, t[a]) <= y1 && maxFloat(top, t[a]) >= y0) { this.found.push(i) }
+                if (minFloat(side, t[b + 1]) <= y1 && maxFloat(top, t[b + 1]) >= y0) { this.found.push(i + 1) }
+            }
+        }
+    }
+    function ray(float x, float y, float z, float ux, float uy, float uz, float far) -> float {
+        this.hit = -1
+        // 땅 위를 지나는 동안만 본다
+        float t0 = 0.0
+        float t1 = far
+        list<float> from_ = [x, y, z]
+        list<float> way = [ux, uy, uz]
+        for k in (0..2) {
+            if (fabs(way[k]) < 0.000000000001) {
+                if (from_[k] < this.low[k] || from_[k] > this.high[k]) { return -1.0 }
+                continue
+            }
+            float p = (this.low[k] - from_[k]) / way[k]
+            float q = (this.high[k] - from_[k]) / way[k]
+            t0 = maxFloat(t0, minFloat(p, q))
+            t1 = minFloat(t1, maxFloat(p, q))
+        }
+        if (t0 > t1 + 0.0001) { return -1.0 }
+        int c = this.clampTo((x + ux * t0 - this.x) / this.dx, this.cols - 1)
+        int r = this.clampTo((z + uz * t0 - this.z) / this.dz, this.rows - 1)
+        int goC = ux > 0.0 ? 1 : -1
+        int goR = uz > 0.0 ? 1 : -1
+        float big = 1000000000000.0
+        float stepC = fabs(ux) < 0.000000000001 ? big : this.dx / fabs(ux)
+        float stepR = fabs(uz) < 0.000000000001 ? big : this.dz / fabs(uz)
+        float nextC = stepC == big ? big : (this.x + float(c + (goC > 0 ? 1 : 0)) * this.dx - x) / ux
+        float nextR = stepR == big ? big : (this.z + float(r + (goR > 0 ? 1 : 0)) * this.dz - z) / uz
+        while (c >= 0 && c < this.cols && r >= 0 && r < this.rows) {
+            float best = -1.0
+            for i in (0..1) {
+                int at = (r * this.cols + c) * 2 + i
+                this.load(at)
+                float n = this.pierce(x, y, z, ux, uy, uz)
+                if (n >= 0.0 && n <= far && (best < 0.0 || n < best)) {
+                    best = n
+                    this.hit = at
+                }
+            }
+            if (best >= 0.0) { return best }
+            float now = minFloat(nextC, nextR)
+            if (now > t1 + 0.0001) { return -1.0 }
+            if (nextC < nextR) {
+                c += goC
+                nextC += stepC
+            } else {
+                r += goR
+                nextR += stepR
+            }
+        }
+        return -1.0
+    }
+}
+
+// 꼭짓점과 번호로 만든다. 고른 격자(cols x rows)면 땅으로, 아니면 나무로
+function shellOf(list<float> p, list<int> at, int cols, int rows, float sx, float sy, float sz) -> Shell {
+    if (cols > 0 && rows > 0 && even(p, at, cols, rows) && sx > 0.0 && sz > 0.0) {
+        Field f = Field(cols, rows, p[0] * sx, p[2] * sz, (p[cols * 3] - p[0]) / float(cols) * sx, (p[rows * (cols + 1) * 3 + 2] - p[2]) / float(rows) * sz)
+        for i in (0..p.len() / 3 - 1) { f.tall.push(p[i * 3 + 1] * sy) }
+        f.settle()
+        return f
+    }
+    Tree out = Tree()
+    for t in (0..at.len() / 3 - 1) {
+        int a = at[t * 3] * 3
+        int b = at[t * 3 + 1] * 3
+        int c = at[t * 3 + 2] * 3
+        out.put(p[a] * sx, p[a + 1] * sy, p[a + 2] * sz, p[b] * sx, p[b + 1] * sy, p[b + 2] * sz, p[c] * sx, p[c + 1] * sy, p[c + 2] * sz)
+    }
+    out.grow()
+    return out
+}
+// 아직 sheet()가 만든 그대로 고른 격자인가. 게임이 꼭짓점을 옆으로 옮겼거나 삼각형을 바꿨으면 아니다
+function even(list<float> p, list<int> at, int cols, int rows) -> bool {
+    int wide = cols + 1
+    if (p.len() != wide * (rows + 1) * 3 || at.len() != cols * rows * 6) { return false }
+    float dx = (p[cols * 3] - p[0]) / float(cols)
+    float dz = (p[rows * wide * 3 + 2] - p[2]) / float(rows)
+    if (!(dx > 0.0001) || !(dz > 0.0001)) { return false }
+    for i in (0..p.len() / 3 - 1) {
+        if (fabs(p[i * 3] - p[0] - float(i % wide) * dx) > dx * 0.0001 || fabs(p[i * 3 + 2] - p[2] - float(i / wide) * dz) > dz * 0.0001) { return false }
+    }
+    for i in (0..cols * rows - 1) {
+        int a = i / cols * wide + i % cols
+        int b = a + wide
+        int k = i * 6
+        if (at[k] != a || at[k + 1] != b || at[k + 2] != a + 1 || at[k + 3] != a + 1 || at[k + 4] != b || at[k + 5] != b + 1) { return false }
+    }
+    return true
+}
+
+// ---- 알약 ----
+
+// 알약(두 점을 잇는 선에서 radius 안쪽)을 삼각형에 대 본다. 답은 필드에 남긴다
+class Pill {
+    function init() {
+        float this.far = 0.0            // 알약의 가운데 선에서 삼각형까지
+        float this.x = 0.0              // 삼각형의 가장 가까운 점
+        float this.y = 0.0
+        float this.z = 0.0
+        float this.nx = 0.0             // 그 점에서 가운데 선 쪽으로
+        float this.ny = 0.0
+        float this.nz = 0.0
+        float this.best = 0.0
+        float this.qx = 0.0
+        float this.qy = 0.0
+        float this.qz = 0.0
+    }
+    // 점 p와 삼각형 쪽의 점 q가 지금까지보다 가까우면 간직한다
+    function keep(float px, float py, float pz, float qx, float qy, float qz) -> void {
+        float dx = px - qx
+        float dy = py - qy
+        float dz = pz - qz
+        float n = dx * dx + dy * dy + dz * dz
+        if (n >= this.best) { return }
+        this.best = n
+        this.x = qx
+        this.y = qy
+        this.z = qz
+        this.nx = dx
+        this.ny = dy
+        this.nz = dz
+    }
+    // 점을 면에 똑바로 내린 자리가 삼각형 안이면 간직한다. 모서리 쪽은 edge가 본다
+    function drop(Shell s, float px, float py, float pz) -> void {
+        float h = (px - s.ax) * s.nx + (py - s.ay) * s.ny + (pz - s.az) * s.nz
+        float x = px - s.nx * h
+        float y = py - s.ny * h
+        float z = pz - s.nz * h
+        if (this.inside(s, x, y, z)) { this.keep(px, py, pz, x, y, z) }
+    }
+    function left(Shell s, float ax, float ay, float az, float bx, float by, float bz, float x, float y, float z) -> bool {
+        float ex = bx - ax
+        float ey = by - ay
+        float ez = bz - az
+        float px = x - ax
+        float py = y - ay
+        float pz = z - az
+        return (ey * pz - ez * py) * s.nx + (ez * px - ex * pz) * s.ny + (ex * py - ey * px) * s.nz >= 0.0
+    }
+    function inside(Shell s, float x, float y, float z) -> bool {
+        return this.left(s, s.ax, s.ay, s.az, s.bx, s.by, s.bz, x, y, z) && this.left(s, s.bx, s.by, s.bz, s.cx, s.cy, s.cz, x, y, z) && this.left(s, s.cx, s.cy, s.cz, s.ax, s.ay, s.az, x, y, z)
+    }
+    // 선 p-q와 모서리 a-b가 가장 가까운 두 점
+    function edge(float px, float py, float pz, float qx, float qy, float qz, float ax, float ay, float az, float bx, float by, float bz) -> void {
+        float ux = qx - px
+        float uy = qy - py
+        float uz = qz - pz
+        float vx = bx - ax
+        float vy = by - ay
+        float vz = bz - az
+        float wx = px - ax
+        float wy = py - ay
+        float wz = pz - az
+        float a = ux * ux + uy * uy + uz * uz
+        float e = vx * vx + vy * vy + vz * vz
+        float f = vx * wx + vy * wy + vz * wz
+        float s = 0.0
+        float t = 0.0
+        if (a < 0.000000001) {
+            t = maxFloat(minFloat(f / e, 1.0), 0.0)
+        } else {
+            float c = ux * wx + uy * wy + uz * wz
+            float b = ux * vx + uy * vy + uz * vz
+            float under = a * e - b * b
+            if (under > 0.000000001 * a * e) { s = maxFloat(minFloat((b * f - c * e) / under, 1.0), 0.0) }
+            t = (b * s + f) / e
+            if (t < 0.0) {
+                t = 0.0
+                s = maxFloat(minFloat(0.0 - c / a, 1.0), 0.0)
+            } else if (t > 1.0) {
+                t = 1.0
+                s = maxFloat(minFloat((b - c) / a, 1.0), 0.0)
+            }
+        }
+        this.keep(px + ux * s, py + uy * s, pz + uz * s, ax + vx * t, ay + vy * t, az + vz * t)
+    }
+    // 가운데 선 p-q에서 꺼내 둔 삼각형까지
+    function measure(Shell s, float px, float py, float pz, float qx, float qy, float qz) -> void {
+        this.best = 1000000000000.0
+        float hp = (px - s.ax) * s.nx + (py - s.ay) * s.ny + (pz - s.az) * s.nz
+        float hq = (qx - s.ax) * s.nx + (qy - s.ay) * s.ny + (qz - s.az) * s.nz
+        if (hp * hq < 0.0) {
+            // 선이 면을 뚫었다. 앞쪽으로 빼야 한다
+            float k = hp / (hp - hq)
+            float x = px + (qx - px) * k
+            float y = py + (qy - py) * k
+            float z = pz + (qz - pz) * k
+            if (this.inside(s, x, y, z)) {
+                this.far = minFloat(hp, hq)
+                this.x = x
+                this.y = y
+                this.z = z
+                this.nx = s.nx
+                this.ny = s.ny
+                this.nz = s.nz
+                return
+            }
+        }
+        this.drop(s, px, py, pz)
+        this.drop(s, qx, qy, qz)
+        this.edge(px, py, pz, qx, qy, qz, s.ax, s.ay, s.az, s.bx, s.by, s.bz)
+        this.edge(px, py, pz, qx, qy, qz, s.bx, s.by, s.bz, s.cx, s.cy, s.cz)
+        this.edge(px, py, pz, qx, qy, qz, s.cx, s.cy, s.cz, s.ax, s.ay, s.az)
+        this.far = sqrt(this.best)
+        if (this.far > 0.000001) {
+            this.nx = this.nx / this.far
+            this.ny = this.ny / this.far
+            this.nz = this.nz / this.far
+        } else {
+            this.nx = s.nx
+            this.ny = s.ny
+            this.nz = s.nz
+        }
+    }
+    // 알약이 (ux, uy, uz) 쪽으로 가다 삼각형에 닿는 거리. most까지 닿지 않으면 -1.
+    // 이미 닿아 있으면 0. 삼각형의 뒤에서 오거나 앞으로 멀어지는 중이면 막지 않는다
+    function sweep(Shell s, float px, float py, float pz, float qx, float qy, float qz, float radius, float ux, float uy, float uz, float most) -> float {
+        if (ux * s.nx + uy * s.ny + uz * s.nz >= -0.000001) { return -1.0 }
+        float hp = (px - s.ax) * s.nx + (py - s.ay) * s.ny + (pz - s.az) * s.nz
+        float hq = (qx - s.ax) * s.nx + (qy - s.ay) * s.ny + (qz - s.az) * s.nz
+        if (maxFloat(hp, hq) < 0.0) { return -1.0 }
+        float t = 0.0
+        for turn in (1..40) {
+            this.measure(s, px + ux * t, py + uy * t, pz + uz * t, qx + ux * t, qy + uy * t, qz + uz * t)
+            float close = 0.0 - ux * this.nx - uy * this.ny - uz * this.nz
+            if (close <= 0.000001) { return -1.0 }
+            float gap = this.far - radius
+            if (gap <= 0.0005) { return t }
+            // 볼록한 것끼리는 이만큼 가도 서로 닿지 않는다
+            t += gap / close
+            if (t > most) { return -1.0 }
+        }
+        return t
+    }
+}

@@ -986,6 +986,7 @@ class Runner : World {
         else if (op == "velocity_xyz") { a.setVelocityXYZ(this.num(c, 0, a), this.num(c, 1, a), this.num(c, 2, a)) }
         else if (op == "push_xyz") { a.addVelocityXYZ(this.num(c, 0, a), this.num(c, 1, a), this.num(c, 2, a)) }
         else if (op == "size_xyz") { a.setSizeXYZ(this.num(c, 0, a), this.num(c, 1, a), this.num(c, 2, a)) }
+        else if (op == "use_capsule") { a.useCapsule(this.num(c, 0, a), this.num(c, 1, a)) }
         else if (op == "set_model") { a.setModel(raw) }
         else if (op == "glow") { a.setGlow(raw, this.num(c, 1, a)) }
         else if (op == "gloss") { a.setGloss(this.num(c, 0, a)) }

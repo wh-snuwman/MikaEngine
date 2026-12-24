@@ -7,6 +7,7 @@ import graphics
 import core.solid
 import core.sources
 import core.world
+import MikaMath
 from core.solid import Solid, Eye
 from core.gfx import Gfx, Color
 from core.world import World, Actor, Space, Spark
@@ -22,6 +23,13 @@ class Space3D : Space {
         super.init(world)
         this.on = true
         Solid this.probe = Solid()
+        solid.Sweeper this.sweeper = solid.Sweeper()    // 몸이 움직일 때 쓴다
+        solid.Sweeper this.caster = solid.Sweeper()     // 게임이 물어볼 때 쓴다
+        list<Actor> this.ways = []                      // ready가 고른 벽
+        list<Solid> this.solids = []
+        list<bool> this.tops = []
+        float this.radius = 0.0
+        float this.core = 0.0
         this.reset()
     }
     function reset() -> void {
@@ -90,14 +98,45 @@ class Space3D : Space {
         bool still = a.physics == "box" || a.shape == "sphere" || a.shape == "circle"
         if (still) { s.set(a.x, a.y, a.z, a.w, a.h, a.d, 0.0, 0.0, 0.0) } else { s.set(a.x, a.y, a.z, a.w, a.h, a.d, a.rx, a.ry, a.angle) }
     }
+    // 삼각형으로 부딪히는 벽인가
+    function meshWall(Actor a) -> bool { return a.shape == "mesh" && a.mesh != null && a.isFloor() && a.physics != "box" }
+    // 메시 벽이면 메시를, 아니면 probe에 상자를 맞춰 준다
+    function solidOf(Actor a) -> Solid {
+        if (!this.meshWall(a)) {
+            this.shape(a, this.probe)
+            return this.probe
+        }
+        this.dress(a)
+        this.shape(a, a.solid)
+        return a.solid
+    }
+    // 종류에 맞는 충돌 모양을 갖게 한다. 새로 만들었으면 true
+    function dress(Actor a) -> bool {
+        bool meshy = this.meshWall(a)
+        bool fresh = a.solid == null || a.solid.meshy != meshy
+        if (!meshy) {
+            if (fresh) { a.solid = Solid() }
+            return fresh
+        }
+        if (fresh) { a.solid = solid.MeshSolid() }
+        solid.MeshSolid s = a.solid as solid.MeshSolid
+        list<float> stamp = s.stamp
+        float sx = a.w / a.meshW
+        float sy = a.h / a.meshH
+        float sz = a.d / a.meshD
+        if (stamp.len() == 0 || stamp[0] != float(a.mesh.version) || stamp[1] != float(a.mesh.moves) || stamp[2] != sx || stamp[3] != sy || stamp[4] != sz) {
+            s.wear(a.mesh.shellFor(sx, sy, sz), [float(a.mesh.version), float(a.mesh.moves), sx, sy, sz])
+        }
+        return fresh
+    }
     function overlap(Actor a, Actor b) -> bool {
         if (a.fixed || b.fixed) { return false }
         float slack = a.isFloor() || b.isFloor() ? 1.0 : 0.0 - minFloat(minFloat(minFloat(a.w, a.h), a.d), minFloat(minFloat(b.w, b.h), b.d)) * 0.12
-        Actor wall = a.isFloor() ? a : b
-        if (wall.isFloor() && (wall.rx != 0.0 || wall.ry != 0.0 || wall.angle != 0.0)) {
-            Actor o = a.isFloor() ? b : a
-            this.shape(wall, this.probe)
-            return this.probe.hits(o.x, o.y, o.z, o.w / 2.0 + slack, o.h / 2.0 + slack, o.d / 2.0 + slack)
+        bool first = a.isFloor() && !this.meshWall(b)
+        Actor wall = first ? a : b
+        if (wall.isFloor() && (wall.rx != 0.0 || wall.ry != 0.0 || wall.angle != 0.0 || this.meshWall(wall))) {
+            Actor o = first ? b : a
+            return this.solidOf(wall).hits(o.x, o.y, o.z, o.w / 2.0 + slack, o.h / 2.0 + slack, o.d / 2.0 + slack)
         }
         return fabs(a.x - b.x) <= (a.w + b.w) / 2.0 + slack && fabs(a.y - b.y) <= (a.h + b.h) / 2.0 + slack && fabs(a.z - b.z) <= (a.d + b.d) / 2.0 + slack
     }
@@ -108,6 +147,7 @@ class Space3D : Space {
     }
     // 보이는 그대로의 상자를 이 선이 맞히는 거리. 못 맞히면 -1
     function aimed(Actor a, list<float> way) -> float {
+        if (this.meshWall(a)) { return this.solidOf(a).shot(this.eye.x, this.eye.y, this.eye.z, way[0], way[1], way[2]) }
         this.probe.set(a.x, a.y, a.z, a.w, a.h, a.shape == "text" ? 1.0 : a.d, a.rx, a.ry, a.angle)
         return this.probe.shot(this.eye.x, this.eye.y, this.eye.z, way[0], way[1], way[2])
     }
@@ -149,8 +189,7 @@ class Space3D : Space {
         this.world.rayOn = null
         for o in this.world.actors {
             if (!o.isSolid() || !o.visible || o.dead || o.fixed || o.id == a.id) { continue }
-            this.shape(o, this.probe)
-            float d = this.probe.shot(a.x, a.y, a.z, ux, uy, uz)
+            float d = this.solidOf(o).shot(a.x, a.y, a.z, ux, uy, uz)
             if (d >= 0.0 && d <= best) {
                 best = d
                 this.world.rayOn = o
@@ -184,11 +223,11 @@ class Space3D : Space {
         this.heed(a)
         for o in this.world.group(name) {
             if (o.id == a.id || !this.world.overlap(a, o)) { continue }
-            this.shape(o, this.probe)
-            float side = this.probe.side(a.x, a.y, a.z, a.w / 2.0, a.h / 2.0, a.d / 2.0)
-            float nx = this.probe.nx
-            float nz = this.probe.nz
-            float up = this.probe.exit(a.x, a.y, a.z, a.w / 2.0, a.h / 2.0, a.d / 2.0, 0.0, a.y >= o.y ? 1.0 : -1.0, 0.0)
+            Solid k = this.solidOf(o)
+            float side = k.side(a.x, a.y, a.z, a.w / 2.0, a.h / 2.0, a.d / 2.0)
+            float nx = k.nx
+            float nz = k.nz
+            float up = k.exit(a.x, a.y, a.z, a.w / 2.0, a.h / 2.0, a.d / 2.0, 0.0, a.y >= o.y ? 1.0 : -1.0, 0.0)
             if (up < side) {
                 if (a.vy * (a.y >= o.y ? 1.0 : -1.0) < 0.0) { a.vy = 0.0 - a.vy }
                 return
@@ -210,8 +249,7 @@ class Space3D : Space {
     // 2D와 같은 순서: 조작 -> 벽과 발판 -> 아래에 있는 것부터 (실려 간다 -> 밀려난다 -> 옆으로 -> 위아래로)
 
     function measure(Actor a) -> void {
-        bool fresh = a.solid == null
-        if (fresh) { a.solid = Solid() }
+        bool fresh = this.dress(a)
         this.shape(a, a.solid)
         if (fresh || a.measured != this.world.ticks - 1) { a.solid.keep() }
         a.measured = this.world.ticks
@@ -240,6 +278,12 @@ class Space3D : Space {
     }
     // 벽에 닿을 때까지만 옮긴다. 지금 겹친 벽은 없는 셈 친다
     function haul(Actor a, float dx, float dy, float dz, list<Actor> all) -> void {
+        if (a.pill) {
+            float n = world.hypot(world.hypot(dx, dy), dz)
+            this.ready(a, all, [])
+            if (n > 0.0) { this.advance(a, dx / n, dy / n, dz / n, n) }
+            return
+        }
         list<Actor> walls = all.filter(function(Actor s) -> bool { return !this.inside(a, s) })
         int steps = this.stepsFor(a, maxFloat(maxFloat(fabs(dx), fabs(dy)), fabs(dz)))
         for i in (1..steps) {
@@ -264,6 +308,10 @@ class Space3D : Space {
     }
     // 바닥을 따라 움직인다. 벽을 만나면 벽을 따라 미끄러지고, 완만한 비탈과 낮은 턱은 올라간다
     function walk(Actor a, float dx, float dz, list<Actor> walls, bool steady, int depth) -> void {
+        if (a.pill && a.physics != "box") {
+            this.stride(a, dx, dz, walls, steady)
+            return
+        }
         float n = world.hypot(dx, dz)
         int steps = this.stepsFor(a, n)
         float step = n / float(steps)
@@ -323,6 +371,10 @@ class Space3D : Space {
     }
     // 위아래로 움직인다. 한쪽 발판은 위에서 내려올 때만 받쳐 준다
     function drop(Actor a, float dy, list<Actor> walls, list<Actor> ledges) -> void {
+        if (a.pill && a.physics != "box") {
+            this.fall(a, dy, walls, ledges)
+            return
+        }
         int steps = this.stepsFor(a, dy)
         float d = dy / float(steps)
         for i in (1..steps) {
@@ -410,6 +462,334 @@ class Space3D : Space {
             a.z = z
         }
     }
+    // ---- 알약 몸 ----
+
+    // 이번에 부딪힐 벽을 고른다. 한쪽 발판(ledges)은 윗면만 막는다
+    function ready(Actor a, list<Actor> walls, list<Actor> ledges) -> void {
+        this.ways = []
+        this.solids = []
+        this.tops = []
+        for all in [walls, ledges] {
+            for s in all {
+                this.ways.push(s)
+                this.solids.push(s.solid)
+                this.tops.push(s.physics == "oneway")
+            }
+        }
+        this.radius = minFloat(minFloat(a.w, a.d), a.h) / 2.0
+        this.core = a.h / 2.0 - this.radius
+    }
+    // 그 방향으로 n까지 막는 것이 있는가. 답은 sweeper에 있다
+    function ahead(Actor a, float ux, float uy, float uz, float n) -> bool {
+        return this.sweeper.go(this.solids, this.tops, a.x, a.y - this.core, a.z, a.x, a.y + this.core, a.z, this.radius, ux, uy, uz, n)
+    }
+    // 막힐 때까지 간 거리. 벽에 딱 붙지 않게 조금 띄운다
+    function advance(Actor a, float ux, float uy, float uz, float n) -> float {
+        bool hit = this.ahead(a, ux, uy, uz, n)
+        float go = hit ? maxFloat(this.sweeper.t - 0.05, 0.0) : n
+        a.x += ux * go
+        a.y += uy * go
+        a.z += uz * go
+        return go
+    }
+    // 파고든 벽에서 빼낸다
+    function press(Actor a, list<Actor> walls) -> void {
+        this.ready(a, walls, [])
+        for s in walls {
+            // 상자 속에 깊이 묻혔으면 가까운 쪽으로 꺼낸다
+            if (!s.solid.meshy && s.solid.hits(a.x, a.y, a.z, 0.5, 0.5, 0.5)) { this.eject(a, s, walls) }
+        }
+        for turn in (1..6) {
+            if (!this.sweeper.press(this.solids, a.x, a.y - this.core, a.z, a.x, a.y + this.core, a.z, this.radius)) { return }
+            float n = this.sweeper.deep + 0.002
+            a.x += this.sweeper.nx * n
+            a.y += this.sweeper.ny * n
+            a.z += this.sweeper.nz * n
+        }
+    }
+    // sweeper가 닿은 곳에 설 수 있는가. steady면 턱의 모서리도 윗면이 평평하면 된다
+    function firm(Actor a, bool steady) -> bool {
+        solid.Sweeper s = this.sweeper
+        if (s.ny >= a.slopeTop) { return true }
+        if (s.ny < (steady ? 0.05 : 0.7)) { return false }
+        float flat = maxFloat(world.hypot(s.nx, s.nz), 0.001)
+        Solid k = this.solids[s.on]
+        float n = k.strike(s.x - s.nx / flat * 0.3, s.y + 2.0, s.z - s.nz / flat * 0.3, 0.0, -1.0, 0.0, 3.0)
+        return n >= 0.0 && k.ny >= a.slopeTop
+    }
+    // 바닥을 따라 움직인다. 벽은 미끄러지고, 완만한 비탈과 낮은 턱은 오른다
+    function stride(Actor a, float dx, float dz, list<Actor> walls, bool steady) -> void {
+        this.ready(a, walls, [])
+        if (steady && a.ground != null && a.ground.physics == "oneway" && a.ground.solid != null) {
+            this.ways.push(a.ground)
+            this.solids.push(a.ground.solid)
+            this.tops.push(true)
+        }
+        solid.Sweeper s = this.sweeper
+        float mx = dx
+        float mz = dz
+        float my = steady && a.gy >= a.slopeTop ? 0.0 - (a.gx * dx + a.gz * dz) / a.gy : 0.0
+        // 바로 앞에 부딪힌 벽
+        float bx = 0.0
+        float by = 0.0
+        float bz = 0.0
+        bool before = false
+        int shoves = 0
+        for turn in (1..6) {
+            float n = sqrt(mx * mx + my * my + mz * mz)
+            if (n < 0.0001) { return }
+            float went = this.advance(a, mx / n, my / n, mz / n, n)
+            if (s.on < 0) { return }
+            float left = maxFloat(n - went, 0.0) / n
+            mx = mx * left
+            my = my * left
+            mz = mz * left
+            Actor on = this.ways[s.on]
+            float nx = s.nx
+            float ny = s.ny
+            float nz = s.nz
+            if (ny >= a.slopeTop) {
+                // 오를 수 있는 비탈: 가로로 가는 만큼은 그대로 두고 면을 따라 오른다
+                my = 0.0 - (nx * mx + nz * mz) / ny
+                continue
+            }
+            if (steady && a.stepHigh > 0.0 && ny > -0.1 && this.climb(a, mx, mz)) { return }
+            if (on.physics == "box" && shoves < 2 && (steady || a.physics == "mover")) {
+                shoves += 1
+                float flat = maxFloat(world.hypot(nx, nz), 0.001)
+                float into = minFloat((mx * nx + mz * nz) / flat, 0.0)
+                this.shove(on, nx / flat * into, nz / flat * into, 1)
+                this.ready(a, walls, [])
+                if (!this.ahead(a, mx / maxFloat(world.hypot(mx, mz), 0.0001), 0.0, mz / maxFloat(world.hypot(mx, mz), 0.0001), world.hypot(mx, mz))) { continue }
+            }
+            // 가파른 비탈은 곧은 벽으로 본다. 그래야 비비면서 기어오르지 못한다
+            if (a.physics != "mover" && (ny > 0.0 || steady)) {
+                float flat = world.hypot(nx, nz)
+                if (flat < 0.05) { return }
+                nx = nx / flat
+                ny = 0.0
+                nz = nz / flat
+                my = minFloat(my, 0.0)
+            }
+            float flat = world.hypot(nx, nz)
+            if (flat > 0.3) {
+                a.wall = 1
+                a.wallX = nx / flat
+                a.wallZ = nz / flat
+                float into = a.vx * a.wallX + a.vz * a.wallZ
+                if (into < 0.0) {
+                    float back = into - this.world.rebound(into, a.bounciness)
+                    a.vx -= back * a.wallX
+                    a.vz -= back * a.wallZ
+                }
+                a.drift = 0.0
+                a.driftZ = 0.0
+            }
+            float into = mx * nx + my * ny + mz * nz
+            if (into < 0.0) {
+                mx -= nx * into
+                my -= ny * into
+                mz -= nz * into
+            }
+            if (before && mx * bx + my * by + mz * bz < -0.00001) {
+                // 두 벽 사이의 구석: 두 면이 만나는 선을 따라서만 갈 수 있다
+                float cx = ny * bz - nz * by
+                float cy = nz * bx - nx * bz
+                float cz = nx * by - ny * bx
+                float c = cx * cx + cy * cy + cz * cz
+                if (c < 0.0001) { return }
+                float along = (mx * cx + my * cy + mz * cz) / c
+                mx = cx * along
+                my = cy * along
+                mz = cz * along
+                if (a.physics != "mover") { my = minFloat(my, 0.0) }
+            }
+            // 가려던 쪽과 반대로 밀려나지는 않는다
+            if (mx * dx + mz * dz <= 0.0) { return }
+            before = true
+            bx = nx
+            by = ny
+            bz = nz
+        }
+    }
+    // 낮은 턱에 올라선다. 못 오르면 제자리에 두고 false
+    function climb(Actor a, float mx, float mz) -> bool {
+        float x = a.x
+        float y = a.y
+        float z = a.z
+        float n = world.hypot(mx, mz)
+        if (n < 0.0001) { return false }
+        solid.Sweeper s = this.sweeper
+        // 뒤에 다시 쓰므로 닿은 곳을 간직한다
+        list<float> was = [s.nx, s.ny, s.nz, s.x, s.y, s.z]
+        int on = s.on
+        float up = this.advance(a, 0.0, 1.0, 0.0, a.stepHigh)
+        // 끝이 둥글어서 조금만 앞으로 가면 모서리에 걸친다. 윗면이 있는지는 더 앞을 본다
+        float went = this.advance(a, mx / n, 0.0, mz / n, n)
+        bool good = false
+        if (up > 0.1 && went > n * 0.2 && this.ahead(a, 0.0, -1.0, 0.0, up)) {
+            a.y -= maxFloat(s.t - 0.05, 0.0)
+            float feet = y - a.h / 2.0
+            good = s.y - feet <= a.stepHigh + 0.1 && a.y > y - 0.1 && this.firm(a, true)
+        }
+        if (!good) {
+            a.x = x
+            a.y = y
+            a.z = z
+        }
+        s.nx = was[0]
+        s.ny = was[1]
+        s.nz = was[2]
+        s.x = was[3]
+        s.y = was[4]
+        s.z = was[5]
+        s.on = on
+        return good
+    }
+    // 위아래로 움직인다. 가파른 면에서는 미끄러져 내린다
+    function fall(Actor a, float dy, list<Actor> walls, list<Actor> ledges) -> void {
+        list<Actor> none = []
+        this.ready(a, walls, dy < 0.0 && !a.dropping ? ledges : none)
+        solid.Sweeper s = this.sweeper
+        float mx = 0.0
+        float my = dy
+        float mz = 0.0
+        float bx = 0.0
+        float by = 0.0
+        float bz = 0.0
+        for turn in (1..5) {
+            float n = sqrt(mx * mx + my * my + mz * mz)
+            if (n < 0.0001) { return }
+            float went = this.advance(a, mx / n, my / n, mz / n, n)
+            if (s.on < 0) { return }
+            if (dy > 0.0) {
+                a.vy = this.world.rebound(a.vy, a.bounciness)
+                return
+            }
+            float nx = s.nx
+            float ny = s.ny
+            float nz = s.nz
+            if (this.firm(a, a.settled)) {
+                bool slope = ny >= a.slopeTop
+                a.onGround = true
+                a.ground = this.ways[s.on]
+                a.gx = slope ? nx : 0.0
+                a.gy = slope ? ny : 1.0
+                a.gz = slope ? nz : 0.0
+                a.drift = 0.0
+                a.driftZ = 0.0
+                float into = a.vx * nx + a.vy * ny + a.vz * nz
+                if (ny < 0.999 && a.bounciness > 0.0 && 0.0 - into * a.bounciness > 1.0) {
+                    float k = (1.0 + a.bounciness) * into
+                    a.vx -= k * nx
+                    a.vy -= k * ny
+                    a.vz -= k * nz
+                    return
+                }
+                a.vy = this.world.rebound(a.vy, a.bounciness)
+                return
+            }
+            float left = maxFloat(n - went, 0.0) / n
+            mx = mx * left
+            my = my * left
+            mz = mz * left
+            float into = mx * nx + my * ny + mz * nz
+            mx -= nx * into
+            my -= ny * into
+            mz -= nz * into
+            if (turn == 1) { a.vy = a.vy * (1.0 - ny * ny) }
+            if (turn > 1 && mx * bx + my * by + mz * bz < -0.00001) {
+                float cx = ny * bz - nz * by
+                float cy = nz * bx - nx * bz
+                float cz = nx * by - ny * bx
+                float c = cx * cx + cy * cy + cz * cz
+                float along = c < 0.0001 ? 0.0 : (mx * cx + my * cy + mz * cz) / c
+                mx = cx * along
+                my = cy * along
+                mz = cz * along
+                if (my > -0.05) {
+                    // 가파른 면 사이에 끼었다. 갇히지 않게 선 것으로 쳐서 뛸 수 있게 한다
+                    a.onGround = true
+                    a.ground = this.ways[s.on]
+                    a.gx = 0.0
+                    a.gy = 1.0
+                    a.gz = 0.0
+                    a.vy = 0.0
+                    return
+                }
+            }
+            bx = nx
+            by = ny
+            bz = nz
+        }
+    }
+    function hitOf(Actor o, float n, float x, float y, float z, float nx, float ny, float nz, int triangle) -> MikaMath.Hit {
+        MikaMath.Hit out = MikaMath.Hit(n, MikaMath.vec(x, y, z), MikaMath.vec(nx, ny, nz))
+        out.name = o.name
+        out.triangle = triangle
+        this.world.rayOn = o
+        return out
+    }
+    function castRay(Actor a, MikaMath.Vec3 at, MikaMath.Vec3 way, float far) -> MikaMath.Hit {
+        MikaMath.Vec3 u = way.unit()
+        MikaMath.Hit best = null
+        this.world.rayOn = null
+        if (u.square() == 0.0) { return best }
+        for o in this.world.actors {
+            if (!o.isSolid() || !o.visible || o.dead || o.fixed || o.id == a.id) { continue }
+            Solid s = this.solidOf(o)
+            float n = s.strike(at.x, at.y, at.z, u.x, u.y, u.z, far)
+            if (n < 0.0) { continue }
+            far = n
+            best = this.hitOf(o, n, at.x + u.x * n, at.y + u.y * n, at.z + u.z * n, s.nx, s.ny, s.nz, s.meshy ? s.shell().hit : -1)
+        }
+        return best
+    }
+    function castPill(Actor a, MikaMath.Vec3 low, MikaMath.Vec3 top, float radius, MikaMath.Vec3 way, float far) -> MikaMath.Hit {
+        MikaMath.Vec3 u = way.unit()
+        this.world.rayOn = null
+        if (u.square() == 0.0) { return null }
+        list<Actor> on = []
+        list<Solid> solids = []
+        list<bool> tops = []
+        for o in this.world.actors {
+            if (!o.isSolid() || !o.visible || o.dead || o.fixed || o.id == a.id) { continue }
+            this.dress(o)
+            this.shape(o, o.solid)
+            on.push(o)
+            solids.push(o.solid)
+            tops.push(false)
+        }
+        solid.Sweeper s = this.caster
+        if (!s.go(solids, tops, low.x, low.y, low.z, top.x, top.y, top.z, maxFloat(radius, 0.01), u.x, u.y, u.z, far)) { return null }
+        return this.hitOf(on[s.on], s.t, s.x, s.y, s.z, s.nx, s.ny, s.nz, solids[s.on].meshy ? s.triangle : -1)
+    }
+    function findLedge(Actor a, float reach, float high) -> MikaMath.Hit {
+        this.heed(a)
+        MikaMath.Vec3 way = MikaMath.heading(a.dir, 0.0)
+        MikaMath.Vec3 up = MikaMath.vec(0.0, 1.0, 0.0)
+        float r = minFloat(minFloat(a.w, a.d), a.h) / 2.0
+        float feet = a.y - a.h / 2.0
+        MikaMath.Vec3 mid = MikaMath.vec(a.x, a.y, a.z)
+        // 굵은 몸으로 앞을 밀어 벽을 찾는다
+        MikaMath.Hit wall = this.castPill(a, MikaMath.vec(a.x, feet + r * 0.5 + 1.0, a.z), MikaMath.vec(a.x, maxFloat(a.y + a.h / 2.0, feet + r + 1.0), a.z), r * 0.5, way, r + reach)
+        if (wall == null) { return null }
+        // 벽 바로 안쪽을 위에서 내려다본다
+        MikaMath.Vec3 over = MikaMath.vec(wall.at.x + way.x * r * 0.5, feet + high, wall.at.z + way.z * r * 0.5)
+        MikaMath.Hit top = this.castRay(a, over, up.mul(-1.0), high)
+        if (top == null || top.normal.y < a.slopeTop || top.at.y < feet + 1.0) { return null }
+        Actor on = this.world.rayOn
+        // 몸을 위로 올렸다가 그 위로 옮길 수 있어야 한다
+        float rise = top.at.y - feet + 0.5
+        MikaMath.Vec3 low = MikaMath.vec(a.x, feet + r, a.z)
+        MikaMath.Vec3 head = MikaMath.vec(a.x, a.y + a.h / 2.0 - r, a.z)
+        if (this.castPill(a, low, head, r - 0.2, up, rise) != null) { return null }
+        MikaMath.Vec3 lift = up.mul(rise)
+        MikaMath.Vec3 go = MikaMath.vec(top.at.x - a.x, 0.0, top.at.z - a.z)
+        if (this.castPill(a, low.add(lift), head.add(lift), r - 0.2, go, go.length()) != null) { return null }
+        this.world.rayOn = on
+        return top
+    }
     function control(Actor a) -> void {
         Input k = this.world.input
         float side = (k.isHeld("right") || k.isHeld("d") ? 1.0 : 0.0) - (k.isHeld("left") || k.isHeld("a") ? 1.0 : 0.0)
@@ -496,7 +876,10 @@ class Space3D : Space {
             }
         }
         bool stuck = false
+        bool pill = a.pill && a.physics != "box"
+        if (pill) { this.press(a, walls) }
         for s in walls {
+            if (pill) { break }
             if (this.inside(a, s)) {
                 this.eject(a, s, walls)
                 if (this.inside(a, s)) { stuck = true }
@@ -515,6 +898,7 @@ class Space3D : Space {
             a.driftZ = weak ? 0.0 : a.driftZ * 0.97
         }
         bool settled = ride != null && a.vy <= 0.0
+        a.settled = settled
         if (dx != 0.0 || dz != 0.0) { this.walk(a, dx, dz, walls, falls && settled, 0) }
         float dy = a.vy + a.my
         if (dy != 0.0) { this.drop(a, dy, walls, ledges) }
@@ -522,7 +906,7 @@ class Space3D : Space {
         if (settled && !a.onGround && a.vy <= 0.0 && a.my <= 0.0) {
             float y = a.y
             float vy = a.vy
-            this.drop(a, 0.0 - world.hypot(dx, dz) * 1.3 - 2.0, walls, ledges)
+            this.drop(a, 0.0 - maxFloat(world.hypot(dx, dz) * 1.3 + 2.0, pill ? a.stepHigh : 0.0), walls, ledges)
             if (a.onGround) { a.vy = 0.0 } else {
                 a.y = y
                 a.vy = vy
@@ -788,10 +1172,20 @@ class Space3D : Space {
         float high = maxFloat(best - a.h / 2.0, 0.0)
         float size = 1.0 / (1.0 + high * 0.003)
         bool level = on.solid.plain
+        float rx = level ? 0.0 : on.rx
+        float ry = level ? 0.0 : on.ry
+        float rz = level ? 0.0 : on.angle
+        if (on.solid.meshy) {
+            on.solid.shot(a.x, a.y, a.z, 0.0, -1.0, 0.0)
+            MikaMath.Vec3 lie = MikaMath.between(MikaMath.vec(0.0, 1.0, 0.0), MikaMath.vec(on.solid.nx, on.solid.ny, on.solid.nz)).angles()
+            rx = lie.x
+            ry = lie.y
+            rz = lie.z
+        }
         graphics.setTexture3D(-1, 1.0, 1.0)
         graphics.setGloss3D(0.0, 8.0)
         graphics.setColor3D(0.0, 0.0, 0.0, 0.38 * size * a.alpha)
-        graphics.drawModelScaled(g.basic("cylinder"), a.x, a.y - best + 0.6, a.z, level ? 0.0 : on.rx, level ? 0.0 : on.ry, level ? 0.0 : on.angle, a.w * 1.3 * size, 0.4, a.d * 1.3 * size)
+        graphics.drawModelScaled(g.basic("cylinder"), a.x, a.y - best + 0.6, a.z, rx, ry, rz, a.w * 1.3 * size, 0.4, a.d * 1.3 * size)
     }
     function drawGrid(Gfx g) -> void {
         Eye e = this.eye
@@ -929,8 +1323,7 @@ class Space3D : Space {
         float n = maxFloat(world.hypot(world.hypot(dx, dy), dz), 0.001)
         for s in this.world.actors {
             if (!s.isSolid() || !s.visible || s.dead || s.fixed || s.id == a.id || s.alpha < 1.0) { continue }
-            this.shape(s, this.probe)
-            float d = this.probe.shot(this.eye.x, this.eye.y, this.eye.z, dx / n, dy / n, dz / n)
+            float d = this.solidOf(s).shot(this.eye.x, this.eye.y, this.eye.z, dx / n, dy / n, dz / n)
             if (d >= 0.0 && d < n - 2.0) { return true }
         }
         return false

@@ -385,6 +385,7 @@ class Catalog {
         this.add("spawn_xyz", c, "spawnXYZ", "{0} 생성  x {1} y {2} z {3}", [p("target", ""), p("num", "x"), p("num", "y"), p("num", "0")], 0, "3D. 처음 상태의 오브젝트를 그 자리에 새로 만든다")
         this.add("launch_up", c, "launchUp", "{0} 발사  각도 {1} 위아래 {2} 속도 {3}", [p("target", ""), p("num", "dir"), p("num", "0"), p("num", "12")], 0, "3D. 각도는 바닥에서 본 방향(dir), 위아래는 +면 위쪽")
         c = "물리"
+        this.add("use_capsule", c, "useCapsule", "알약 몸으로 움직이기  비탈 {0}도 턱 {1}", [p("num", "50"), p("num", "18")], 0, "3D. 상자 대신 둥근 몸으로 부딪혀 울퉁불퉁한 땅을 매끄럽게 걷는다. 비탈보다 가파르면 미끄러지고, 턱보다 낮은 것은 그냥 오른다")
         this.add("velocity_xyz", c, "setVelocityXYZ", "속도 정하기  x {0} y {1} z {2}", [p("num", "0"), p("num", "12"), p("num", "0")], 0, "3D. 프레임마다 움직이는 양")
         this.add("push_xyz", c, "addVelocityXYZ", "속도 더하기  x {0} y {1} z {2}", [p("num", "0"), p("num", "5"), p("num", "0")], 0, "3D. 밀기, 넉백")
         c = "표시"

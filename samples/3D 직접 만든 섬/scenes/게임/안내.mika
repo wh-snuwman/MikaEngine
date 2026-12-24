@@ -11,6 +11,6 @@ class Hint : MikaEngine.GameObject {
     }
 
     function label() -> string {
-        return "오른쪽 버튼을 누르고 끌면 둘러볼 수 있어요"
+        return "WASD로 걷고 스페이스로 뛰기. 오른쪽 버튼을 누르고 끌면 둘러보기"
     }
 }

@@ -2,6 +2,7 @@
 import MikaMath
 import core.solid
 import core.gfx
+import core.shell
 import graphics
 from MikaMath import Vec3, Quat, Mat4, Ray, Hit, Noise, MeshData, Transform, Frustum, Follow, vec
 
@@ -219,6 +220,132 @@ t0 = time.now()
 float sum = 0.0
 for i in (1..20000) { sum += a.layers(float(i) * 0.01, 1.5, 2.5, 4) }
 print("4겹 잡음 20000번: ${(time.now() - t0) * 1000.0}ms (${sum != 0.0})")
+
+// ---- 충돌 껍데기 ----
+// 빠르게 찾는 것(나무, 격자)이 하나씩 다 보는 것과 같은 답을 내야 한다
+function plainOf(shell.Shell from_) -> shell.Shell {
+    shell.Shell out = shell.Shell()
+    for i in (0..from_.count() - 1) {
+        from_.load(i)
+        out.put(from_.ax, from_.ay, from_.az, from_.bx, from_.by, from_.bz, from_.cx, from_.cy, from_.cz)
+    }
+    out.measure()
+    return out
+}
+function sameAs(shell.Shell fast, Noise dice, int times) -> string {
+    shell.Shell slow = plainOf(fast)
+    int hits = 0
+    for i in (1..times) {
+        Vec3 a = vec(dice.range(-70.0, 70.0), dice.range(-30.0, 40.0), dice.range(-70.0, 70.0))
+        Vec3 way = vec(dice.range(-1.0, 1.0), dice.range(-1.0, 1.0), dice.range(-1.0, 1.0)).unitOr(vec(1.0, 0.0, 0.0))
+        if (i % 9 == 0) { way = vec(0.0, -1.0, 0.0) }
+        if (i % 9 == 1) { way = vec(0.0, 0.0, 1.0) }
+        float far = i % 3 == 0 ? 25.0 : 500.0
+        float f = fast.ray(a.x, a.y, a.z, way.x, way.y, way.z, far)
+        float g = slow.ray(a.x, a.y, a.z, way.x, way.y, way.z, far)
+        if (g >= 0.0) { hits += 1 }
+        if (fabs(f - g) > 0.0001) { return "광선 ${a.text()} ${way.text()}: ${f}, 기대 ${g}" }
+        float r = dice.range(0.5, 12.0)
+        fast.gather(a.x - r, a.y - r, a.z - r, a.x + r, a.y + r, a.z + r)
+        slow.gather(a.x - r, a.y - r, a.z - r, a.x + r, a.y + r, a.z + r)
+        // 넉넉히 모으는 것은 괜찮지만 빠뜨리면 안 된다
+        int found = 0
+        for t in fast.found {
+            fast.load(t)
+            if (minFloat(minFloat(fast.ax, fast.bx), fast.cx) <= a.x + r && maxFloat(maxFloat(fast.ax, fast.bx), fast.cx) >= a.x - r && minFloat(minFloat(fast.ay, fast.by), fast.cy) <= a.y + r && maxFloat(maxFloat(fast.ay, fast.by), fast.cy) >= a.y - r && minFloat(minFloat(fast.az, fast.bz), fast.cz) <= a.z + r && maxFloat(maxFloat(fast.az, fast.bz), fast.cz) >= a.z - r) { found += 1 }
+        }
+        if (found != slow.found.len()) { return "모으기 ${a.text()}: ${found}, 기대 ${slow.found.len()}" }
+    }
+    return hits > times / 20 ? "" : "닿은 것이 너무 적다 ${hits}"
+}
+Noise bump = Noise(5)
+MeshData hill = MikaMath.sheet(100.0, 100.0, 20, 25, function(float x, float z) -> float { return bump.layers(x * 0.03, 0.0, z * 0.03, 3) * 25.0 })
+shell.Shell field = shell.shellOf(hill.positions, hill.indices, 20, 25, 1.0, 1.0, 1.0)
+t.ok("고른 격자는 땅으로 ${field.tris.len()} ${field.count()}", field.tris.len() == 0 && field.count() == 1000)
+string said = sameAs(field, dice, 1500)
+t.ok("땅: ${said}", said == "")
+shell.Shell tree = shell.shellOf(hill.positions, hill.indices, 0, 0, 1.0, 1.0, 1.0)
+said = sameAs(tree, dice, 1500)
+t.ok("나무: ${said}", tree.count() == 1000 && said == "")
+list<float> loose = []
+list<int> each = []
+for i in (0..899) {
+    float x = dice.range(-60.0, 60.0)
+    float y = dice.range(-20.0, 20.0)
+    float z = dice.range(-60.0, 60.0)
+    // 한곳에 겹친 것도 섞는다
+    if (i % 5 == 0) { x = 1.0 }
+    for k in (0..2) {
+        loose.push(x + dice.range(-9.0, 9.0))
+        loose.push(y + dice.range(-9.0, 9.0))
+        loose.push(z + dice.range(-9.0, 9.0))
+        each.push(i * 3 + k)
+    }
+}
+said = sameAs(shell.shellOf(loose, each, 0, 0, 1.0, 1.0, 1.0), dice, 1500)
+t.ok("흩어진 삼각형: ${said}", said == "")
+list<int> pile = []
+for i in (1..200) { for k in (0..2) { pile.push(k) } }
+t.ok("모두 겹친 삼각형", shell.shellOf(loose, pile, 0, 0, 1.0, 1.0, 1.0).count() == 200)
+t.ok("넓이 없는 삼각형은 뺀다", shell.shellOf(loose, [0, 0, 1, 2, 2, 2], 0, 0, 1.0, 1.0, 1.0).count() == 0 && shell.shellOf(loose, [0, 0, 1], 0, 0, 1.0, 1.0, 1.0).ray(0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 9.0) == -1.0)
+hill.positions[33] += 1.0
+t.ok("옆으로 옮긴 격자는 나무로", shell.shellOf(hill.positions, hill.indices, 20, 25, 1.0, 1.0, 1.0).tris.len() > 0)
+t.num("상자 껍데기", shell.boxShell(2.0, 4.0, 6.0).ray(0.0, 9.0, 0.0, 0.0, -1.0, 0.0, 99.0), 7.0)
+
+// 알약: 거리는 촘촘히 뒤진 것과, 쓸어 가기는 조금씩 옮겨 본 것과 같아야 한다
+shell.Pill pill = shell.Pill()
+shell.Shell one = shell.Shell()
+string wrong = ""
+int struck = 0
+for i in (1..400) {
+    one.tris = []
+    one.put(dice.range(-6.0, 6.0), dice.range(-6.0, 6.0), dice.range(-6.0, 6.0), dice.range(-6.0, 6.0), dice.range(-6.0, 6.0), dice.range(-6.0, 6.0), dice.range(-6.0, 6.0), dice.range(-6.0, 6.0), dice.range(-6.0, 6.0))
+    one.load(0)
+    Vec3 a = vec(one.ax, one.ay, one.az)
+    Vec3 b = vec(one.bx, one.by, one.bz)
+    Vec3 c = vec(one.cx, one.cy, one.cz)
+    Vec3 p = vec(dice.range(-12.0, 12.0), dice.range(-12.0, 12.0), dice.range(-12.0, 12.0))
+    Vec3 q = p.add(vec(dice.range(-4.0, 4.0), dice.range(-4.0, 4.0), dice.range(-4.0, 4.0)))
+    if (i % 10 == 0) { q = p }
+    pill.measure(one, p.x, p.y, p.z, q.x, q.y, q.z)
+    float best = 1000000.0
+    for k in (0..400) {
+        Vec3 at = p.mix(q, float(k) / 400.0)
+        best = minFloat(best, at.distance(MikaMath.nearestOnTriangle(at, a, b, c)))
+    }
+    if (fabs(maxFloat(pill.far, 0.0) - best) > 0.02) { wrong = "거리 ${i}: ${pill.far}, 기대 ${best}" }
+    // 삼각형 앞에서 삼각형 쪽으로
+    Vec3 n = vec(one.nx, one.ny, one.nz)
+    if (minFloat(p.sub(a).dot(n), q.sub(a).dot(n)) < 0.0 || best < 1.2) { continue }
+    Vec3 goal = a.add(b).add(c).mul(1.0 / 3.0).add(vec(dice.range(-3.0, 3.0), dice.range(-3.0, 3.0), dice.range(-3.0, 3.0)))
+    Vec3 way = goal.sub(p.mix(q, 0.5)).unit()
+    float got = pill.sweep(one, p.x, p.y, p.z, q.x, q.y, q.z, 1.0, way.x, way.y, way.z, 30.0)
+    float want = -1.0
+    for k in (0..1500) {
+        Vec3 move = way.mul(float(k) * 0.02)
+        pill.measure(one, p.x + move.x, p.y + move.y, p.z + move.z, q.x + move.x, q.y + move.y, q.z + move.z)
+        if (pill.far <= 1.0) {
+            want = float(k) * 0.02
+            break
+        }
+    }
+    if (way.dot(n) < -0.001 && fabs(got - want) > 0.05) { wrong = "쓸기 ${i}: ${got}, 기대 ${want}" }
+    if (want >= 0.0) { struck += 1 }
+}
+t.ok("알약 ${wrong} (닿은 것 ${struck})", wrong == "" && struck > 30)
+
+MeshData wide = MikaMath.sheet(4000.0, 4000.0, 224, 224, function(float x, float z) -> float { return bump.layers(x * 0.003, 0.0, z * 0.003, 4) * 200.0 })
+float begun = time.now()
+shell.Shell forest = shell.shellOf(wide.positions, wide.indices, 0, 0, 1.0, 1.0, 1.0)
+float grown = time.now()
+shell.Shell meadow = shell.shellOf(wide.positions, wide.indices, 224, 224, 1.0, 1.0, 1.0)
+print("삼각형 ${forest.count()}개 만들기: 나무 ${(grown - begun) * 1000.0}ms, 땅 ${(time.now() - grown) * 1000.0}ms")
+for s in [forest, meadow] {
+    begun = time.now()
+    float all = 0.0
+    for i in (1..20000) { all += s.ray(float(i % 300) * 10.0 - 1500.0, 300.0, float(i % 170) * 10.0 - 850.0, 0.6, -0.3, 0.74161985, 5000.0) }
+    print("광선 하나: ${(time.now() - begun) * 50.0}us (${all > 0.0})")
+}
 
 // ---- 메시를 화면에 올리고 내리기 ----
 gfx.Gfx g = gfx.Gfx(320, 180, "MikaMathTest", true)

@@ -5,6 +5,8 @@ import core.runtime
 import core.sound
 import core.solid
 import core.space
+import core.world
+import MikaMath
 from core.model import Project
 from core.runtime import Runner
 from core.world import Actor, sinDeg, cosDeg, hypot
@@ -438,6 +440,226 @@ for round in (1..24) {
 }
 t.ok("3D 벽 속에 들어가지 않는다 ${inside}", inside == 0)
 t.ok("3D 바닥을 뚫지 않는다 ${fell}", fell == 0)
+
+// ---- 메시 벽과 알약 몸 ----
+function onMesh(MikaMath.MeshData mesh, string who) -> Runner {
+    Runner w = deep(`[{"name":"땅","shape":"box","w":60,"h":60,"d":60,"physics":"solid"},${who}]`)
+    named(w, "땅").setMesh(mesh)
+    return w
+}
+function release(Runner w) -> void {
+    for key in ["up", "down", "left", "right"] { w.input.held[key] = false }
+}
+// 땅에서 발까지의 높이
+function above(Actor land, Actor p) -> float { return p.y - p.h / 2.0 - (1000.0 - land.solid.shot(p.x, 1000.0, p.z, 0.0, -1.0, 0.0)) }
+function flatland() -> MikaMath.MeshData { return MikaMath.sheet(1000.0, 1000.0, 20, 20, function(float x, float z) -> float { return 0.0 }) }
+function ramp(float deg) -> MikaMath.MeshData {
+    float k = MikaMath.sinDeg(deg) / MikaMath.cosDeg(deg)
+    return MikaMath.sheet(1000.0, 1000.0, 20, 20, function(float x, float z) -> float { return maxFloat(x, 0.0) * k })
+}
+
+for pill in [false, true] {
+    string who = pill ? "알약" : "상자"
+    w = onMesh(flatland(), walker(walks))
+    p = named(w, "p")
+    if (pill) { p.useCapsule(50.0, 18.0) }
+    p.y = 200.0
+    run(w, 60)
+    t.ok("${who}: 메시 위에 선다 ${p.y}", p.onGround && fabs(p.y - 30.0) < 0.1)
+    w.input.held["right"] = true
+    run(w, 40)
+    t.ok("${who}: 메시 위를 걷는다 ${p.x} ${p.y}", fabs(p.x - 200.0) < 0.5 && fabs(p.y - 30.0) < 0.1)
+
+    w = onMesh(ramp(30.0), walker(walks))
+    p = named(w, "p")
+    if (pill) { p.useCapsule(50.0, 18.0) }
+    run(w, 20)
+    w.input.held["right"] = true
+    run(w, 60)
+    t.ok("${who}: 30도 비탈을 오른다 ${p.x} ${p.y}", p.x > 280.0 && p.y > 170.0 && p.onGround)
+    release(w)
+    run(w, 5)
+    float stillX = p.x
+    float stillY = p.y
+    run(w, 200)
+    t.ok("${who}: 비탈에 서 있으면 미끄러지지 않는다 ${p.x - stillX} ${p.y - stillY}", fabs(p.x - stillX) < 0.01 && fabs(p.y - stillY) < 0.01)
+    w.input.held["left"] = true
+    int off = 0
+    for i in (1..50) {
+        w.tick()
+        if (!p.onGround) { off += 1 }
+    }
+    t.ok("${who}: 비탈을 내려갈 때 뜨지 않는다 ${off}", off == 0 && p.x < 60.0)
+
+    w = onMesh(ramp(65.0), walker(walks))
+    p = named(w, "p")
+    if (pill) { p.useCapsule(50.0, 18.0) }
+    run(w, 20)
+    w.input.held["right"] = true
+    run(w, 150)
+    t.ok("${who}: 65도 비탈은 못 오른다 ${p.x} ${p.y}", p.y < 60.0)
+    release(w)
+    p.x = 200.0
+    p.y = 600.0
+    p.vy = 0.0
+    run(w, 200)
+    t.ok("${who}: 가파른 비탈에서 미끄러져 내린다 ${p.x} ${p.y}", p.y < 60.0 && above(named(w, "땅"), p) > -0.5)
+}
+
+// 계단
+for step in [18.0, 10.0] {
+    string all = ground
+    for i in (1..6) { all += `,{"name":"단${i}","shape":"box","x":${i * 60 + 300},"y":${float(i) * 7.5},"w":600,"h":${i * 15},"d":300,"physics":"solid"}` }
+    w = deep(`[${all},${walker(walks)}]`)
+    p = named(w, "p")
+    p.x = -60.0
+    p.useCapsule(50.0, step)
+    run(w, 10)
+    w.input.held["right"] = true
+    run(w, 110)
+    t.ok("계단 턱 ${step}: ${p.x} ${p.y}", step > 15.0 ? p.x > 480.0 && fabs(p.y - 120.0) < 0.2 : p.x < 60.0 && fabs(p.y - 30.0) < 0.2)
+}
+
+// 아무렇게나 만든 땅을 아무렇게나 뛰어다녀도 땅 밑으로 빠지거나 벽에 박히지 않는다
+for pill in [false, true] {
+    int under = 0
+    float worst = 0.0
+    float deepest = 0.0
+    float gone = 0.0
+    for seed in (1..12) {
+        MikaMath.Noise n = MikaMath.Noise(seed)
+        MikaMath.MeshData rough = MikaMath.sheet(1600.0, 1600.0, 40, 40, function(float x, float z) -> float { return n.layers(x * 0.006, 0.5, z * 0.006, 4) * 260.0 })
+        // 절반은 격자를 흩뜨려 일반 메시로 부딪힌다
+        if (seed % 2 == 0) { rough.positions[0] -= 5.0 }
+        string all = walker(walks)
+        for i in (1..12) { all += `,{"name":"벽${i}","shape":"box","x":${dice.next(1200) - 600},"y":${dice.next(150) - 50},"z":${dice.next(1200) - 600},"w":${dice.next(160) + 30},"h":${dice.next(160) + 20},"d":${dice.next(160) + 30},"rx":${dice.next(3) * 15},"ry":${dice.next(12) * 30},"physics":"solid"}` }
+        w = onMesh(rough, all)
+        p = named(w, "p")
+        if (pill) { p.useCapsule(50.0, 18.0) }
+        p.y = 500.0
+        Actor land = named(w, "땅")
+        for i in (1..500) {
+            if (i % 20 == 1) {
+                for key in ["up", "down", "left", "right"] { w.input.held[key] = dice.next(3) == 0 }
+                if (dice.next(3) == 0) { w.input.pressed.push("space") }
+            }
+            float bx = p.x
+            float bz = p.z
+            w.tick()
+            gone += world.hypot(p.x - bx, p.z - bz)
+            if (fabs(p.x) > 780.0 || fabs(p.z) > 780.0) {
+                p.x = 0.0
+                p.z = 0.0
+                p.y = 500.0
+                continue
+            }
+            float gap = above(land, p)
+            // 상자는 가운데가 아니라 모서리로 서므로 땅보다 조금도 낮아질 수 없다
+            if (gap < 0.0 - p.h) { under += 1 }
+            worst = minFloat(worst, gap)
+            if (pill) {
+                solid.Sweeper s = solid.Sweeper()
+                list<solid.Solid> all_ = []
+                for each in w.walls { all_.push(each.solid) }
+                if (s.press(all_, p.x, p.y - 10.0, p.z, p.x, p.y + 10.0, p.z, 20.0)) { deepest = maxFloat(deepest, s.deep) }
+            }
+        }
+    }
+    print("${pill ? "알약" : "상자"} 거친 땅: 걸은 거리 ${gone}, 땅보다 낮아진 가장 큰 값 ${worst}, 벽에 파고든 깊이 ${deepest}")
+    t.ok("거친 땅을 뚫지 않는다 ${under}", under == 0 && worst > -2.0 && gone > 8000.0)
+    t.ok("알약이 벽에 박히지 않는다 ${deepest}", deepest < 0.5)
+}
+
+// 빠른 것도 얇은 벽을 뚫지 못한다
+MikaMath.MeshData pane = MikaMath.MeshData()
+pane.quad(MikaMath.vec(0.0, 0.0, 300.0), MikaMath.vec(0.0, 0.0, -300.0), MikaMath.vec(0.0, 400.0, -300.0), MikaMath.vec(0.0, 400.0, 300.0))
+pane.quad(MikaMath.vec(0.0, 0.0, -300.0), MikaMath.vec(0.0, 0.0, 300.0), MikaMath.vec(0.0, 400.0, 300.0), MikaMath.vec(0.0, 400.0, -300.0))
+for pill in [false, true] {
+    w = onMesh(pane, walker("") + "," + ground)
+    p = named(w, "p")
+    if (pill) { p.useCapsule(50.0, 18.0) }
+    p.x = -300.0
+    run(w, 5)
+    p.vx = 200.0
+    run(w, 10)
+    t.ok("빨라도 얇은 벽에 막힌다 ${p.x}", p.x < -19.0 && p.x > -40.0)
+}
+
+// 움직이고 도는 메시 발판에 실려 간다. 아래에서 뛰면 한쪽 발판을 통과한다
+w = onMesh(flatland(), walker(walks))
+p = named(w, "p")
+p.useCapsule(50.0, 18.0)
+run(w, 20)
+Actor lift = named(w, "땅")
+for i in (1..60) {
+    lift.x += 2.0
+    lift.y += 1.0
+    w.tick()
+}
+t.ok("메시 발판에 실려 간다 ${p.x} ${p.y}", fabs(p.x - 120.0) < 2.5 && fabs(p.y - 90.0) < 1.5)
+w = deep(`[${ground},{"name":"판","shape":"box","y":100,"w":200,"h":10,"d":200,"physics":"oneway"},${walker(walks)}]`)
+p = named(w, "p")
+p.useCapsule(50.0, 18.0)
+run(w, 10)
+w.input.pressed.push("space")
+run(w, 80)
+t.ok("알약: 한쪽 발판에 올라선다 ${p.y}", p.onGround && fabs(p.y - 135.0) < 0.2)
+w.input.held["right"] = true
+run(w, 60)
+t.ok("알약: 발판 끝에서 떨어진다 ${p.x} ${p.y}", fabs(p.y - 30.0) < 0.2 && p.x > 250.0)
+w = deep(`[${ground},{"name":"짐","shape":"box","x":120,"y":25,"w":50,"h":50,"d":50,"physics":"box"},${walker(walks)}]`)
+p = named(w, "p")
+p.useCapsule(50.0, 18.0)
+w.input.held["right"] = true
+run(w, 60)
+t.ok("알약: 상자를 민다 ${p.x} ${named(w, "짐").x}", named(w, "짐").x > 200.0 && p.x < named(w, "짐").x - 40.0)
+
+// 물어보기
+w = onMesh(ramp(30.0), walker("") + `,{"name":"턱","shape":"box","x":-200,"y":50,"w":100,"h":100,"d":200,"physics":"solid"},{"name":"높은 벽","shape":"box","x":-200,"y":200,"z":-400,"w":100,"h":400,"d":200,"physics":"solid"}`)
+p = named(w, "p")
+run(w, 5)
+MikaMath.Hit ray = p.castRay(MikaMath.vec(100.0, 500.0, 0.0), MikaMath.vec(0.0, -3.0, 0.0), 900.0)
+t.ok("광선: 닿은 곳과 면", ray != null && ray.name == "땅" && ray.triangle >= 0 && fabs(ray.at.y - 57.735) < 0.01 && fabs(ray.normal.x + 0.5) < 0.001)
+t.ok("광선: 짧으면 닿지 않는다", p.castRay(MikaMath.vec(100.0, 500.0, 0.0), MikaMath.vec(0.0, -1.0, 0.0), 100.0) == null)
+ray = p.castCapsule(MikaMath.vec(-400.0, 50.0, 0.0), MikaMath.vec(-400.0, 80.0, 0.0), 10.0, MikaMath.vec(1.0, 0.0, 0.0), 900.0)
+t.ok("알약 쓸기", ray != null && ray.name == "턱" && fabs(ray.distance - 140.0) < 0.01 && ray.normal.x < -0.999)
+p.x = -120.0
+p.y = 30.0
+p.dir = 180.0
+ray = p.findLedge(30.0, 130.0)
+t.ok("턱 찾기", ray != null && ray.name == "턱" && fabs(ray.at.y - 100.0) < 0.01)
+t.ok("너무 높은 턱", p.findLedge(30.0, 60.0) == null)
+p.dir = 90.0
+t.ok("턱이 없는 쪽", p.findLedge(30.0, 130.0) == null)
+p.dir = 180.0
+p.z = -400.0
+t.ok("높은 벽은 턱이 아니다", p.findLedge(30.0, 130.0) == null)
+
+MikaMath.Noise wild = MikaMath.Noise(9)
+w = onMesh(MikaMath.sheet(4000.0, 4000.0, 220, 220, function(float x, float z) -> float { return wild.layers(x * 0.004, 0.0, z * 0.004, 4) * 200.0 }), walker(walks))
+list<Actor> herd = []
+for i in (0..49) {
+    Actor o = Actor("몸", "box")
+    o.w = 40.0
+    o.h = 60.0
+    o.d = 40.0
+    o.x = float(i % 10) * 90.0 - 400.0
+    o.z = float(i / 10) * 90.0 - 200.0
+    o.y = 250.0
+    o.physics = "body"
+    o.useCapsule(50.0, 18.0)
+    w.addActor(o)
+    herd.push(o)
+}
+run(w, 60)
+t0 = time.now()
+for i in (1..200) {
+    for o in herd { o.moveX(3.0) }
+    w.tick()
+}
+ms = (time.now() - t0) * 5.0
+print("삼각형 96800개 땅에서 알약 50개 걷기 한 틱: ${ms}ms")
+t.ok("알약 속도", ms < 8.0)
 
 string crowd = ground
 for i in (0..299) { crowd += `,{"name":"벽${i}","shape":"box","x":${i % 20 * 90 - 900},"y":${i % 3 * 40},"z":${i / 20 * 110 - 800},"w":50,"h":60,"d":50,"ry":${i % 4 * 20},"physics":"solid"}` }

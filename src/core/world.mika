@@ -152,6 +152,9 @@ class Space {
     function face(Actor a, float want, float most) -> void {}   // 그 방향으로 most도까지 돈다
     function chase(Actor a, float speed) -> void {}             // aim이 정한 자리로 다가간다
     function bounce(Actor a, string name) -> void {}
+    function castRay(Actor a, MikaMath.Vec3 at, MikaMath.Vec3 way, float far) -> MikaMath.Hit { return null }
+    function castPill(Actor a, MikaMath.Vec3 low, MikaMath.Vec3 top, float radius, MikaMath.Vec3 way, float far) -> MikaMath.Hit { return null }
+    function findLedge(Actor a, float reach, float high) -> MikaMath.Hit { return null }
     function blocked(Actor a, float x, float z, list<Actor> walls) -> bool { return false }
     function draw(Gfx g, float x, float y, float w, float h) -> void {}
     function bubbleAt(Actor a) -> bool { return false }         // 말풍선을 놓을 화면 자리를 eye.sx eye.sy에 둔다
@@ -214,6 +217,13 @@ class Actor {
         float this.meshW = 1.0          // setMesh 때의 크기. 지금 크기와 견주어 늘여 그린다
         float this.meshH = 1.0
         float this.meshD = 1.0
+        bool this.pill = false          // 알약 몸으로 움직인다
+        float this.slopeTop = 0.6428    // 설 수 있는 가장 가파른 면의 위 방향 크기 (cos 50도)
+        float this.stepHigh = 0.0
+        float this.gx = 0.0             // 밟고 선 면의 방향
+        float this.gy = 1.0
+        float this.gz = 0.0
+        bool this.settled = false       // 이번 틱을 바닥에 선 채로 시작했다
         Solid this.solid = null
         Color this.glow = null          // 내는 빛
         float this.glowFar = 0.0
@@ -525,13 +535,14 @@ class Actor {
         this.shape = "model"
         this.image = name
     }
-    // 직접 만든 메시로 보인다. 메시의 (0, 0, 0)이 오브젝트의 자리다.
-    // 크기는 메시에 맞춰진다. 충돌은 그 크기의 상자로 한다
+    // 직접 만든 메시로 보인다. 메시의 (0, 0, 0)이 오브젝트의 자리다. 크기는 메시에 맞춰진다.
+    // 물리가 solid나 oneway면 보이는 삼각형 그대로 부딪힌다. 다른 물리에서는 그 크기의 상자다
     function setMesh(MikaMath.MeshData mesh) -> void {
         if (mesh == null) { return }
         MikaMath.Vec3 size = mesh.high().sub(mesh.low())
         this.shape = "mesh"
         this.mesh = mesh
+        this.solid = null
         this.image = ""
         this.setSizeXYZ(size.x, size.y, size.z)
         this.meshW = this.w
@@ -539,6 +550,21 @@ class Actor {
         this.meshD = this.d
         if (mesh.colors.len() > 0) { this.fill = gfx.parseColor("#ffffff") }
     }
+    // 상자 대신 알약 모양으로 움직인다. slope도보다 가파른 곳은 못 오르고 step보다 낮은 턱은 그냥 오른다
+    function useCapsule(float slope, float step) -> void {
+        this.pill = true
+        this.slopeTop = cosDeg(maxFloat(minFloat(slope, 89.0), 0.0)) - 0.0001
+        this.stepHigh = maxFloat(step, 0.0)
+    }
+    function useBox() -> void { this.pill = false }
+    // 밟고 선 면의 방향. 떠 있으면 똑바로 위
+    function groundNormal() -> MikaMath.Vec3 { return this.onGround ? MikaMath.vec(this.gx, this.gy, this.gz) : MikaMath.vec(0.0, 1.0, 0.0) }
+    // at에서 way 쪽으로 쏜 선이 벽에 닿은 곳. far까지 닿지 않으면 null. 자신은 빼고 본다
+    function castRay(MikaMath.Vec3 at, MikaMath.Vec3 way, float far) -> MikaMath.Hit { return this.world.space.castRay(this, at, way, far) }
+    // low와 top을 잇는 굵은 선을 밀어 본다. low와 top이 같으면 공이다
+    function castCapsule(MikaMath.Vec3 low, MikaMath.Vec3 top, float radius, MikaMath.Vec3 way, float far) -> MikaMath.Hit { return this.world.space.castPill(this, low, top, radius, way, far) }
+    // 보는 쪽(dir) reach 안에 있는 벽의 윗면. 발에서 high까지 찾고, 올라설 자리가 없으면 null. at은 발이 놓일 곳이다
+    function findLedge(float reach, float high) -> MikaMath.Hit { return this.world.space.findLedge(this, reach, high) }
     // 메시에 그림을 입힌다. uvs가 있어야 한다
     function setMeshImage(string name) -> void { this.image = name }
     function setGlow(string hex, float range) -> void {

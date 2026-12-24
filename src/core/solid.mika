@@ -1,6 +1,8 @@
 // 3D 충돌 상자와 회전 계산. 오브젝트를 모르는 순수한 계산만 있다.
 // 좌표: +x 오른쪽, +y 위, +z 보는 사람 쪽. 각도는 도이고 회전 순서는 rz, rx, ry (graphics의 drawModel과 같다)
 
+import core.shell
+from core.shell import Shell
 extern function sin(float) -> float
 extern function cos(float) -> float
 extern function atan2(float, float) -> float
@@ -59,6 +61,33 @@ class Solid {
         float this.nx = 0.0
         float this.ny = 0.0
         float this.nz = 0.0
+        Shell this.skin = null          // 삼각형으로 본 모양. 알약과 광선이 쓴다
+        bool this.meshy = false         // 상자가 아니라 메시다
+    }
+    // shot과 같지만 닿은 면의 방향(nx ny nz)도 알려 주고, far보다 멀면 -1. 상자 안에서 쏘면 나가는 면에 닿는다
+    function strike(float x, float y, float z, float ux, float uy, float uz, float far) -> float {
+        list<float> b = this.box
+        float dx = x - this.x
+        float dy = y - this.y
+        float dz = z - this.z
+        Shell k = this.shell()
+        float n = k.ray(dx * b[0] + dy * b[1] + dz * b[2], dx * b[3] + dy * b[4] + dz * b[5], dx * b[6] + dy * b[7] + dz * b[8], ux * b[0] + uy * b[1] + uz * b[2], ux * b[3] + uy * b[4] + uz * b[5], ux * b[6] + uy * b[7] + uz * b[8], far)
+        if (n < 0.0) { return n }
+        k.load(k.hit)
+        this.nx = k.nx * b[0] + k.ny * b[3] + k.nz * b[6]
+        this.ny = k.nx * b[1] + k.ny * b[4] + k.nz * b[7]
+        this.nz = k.nx * b[2] + k.ny * b[5] + k.nz * b[8]
+        if (this.nx * ux + this.ny * uy + this.nz * uz > 0.0) {
+            this.nx = 0.0 - this.nx
+            this.ny = 0.0 - this.ny
+            this.nz = 0.0 - this.nz
+        }
+        return n
+    }
+    // 상자의 껍데기는 처음 쓸 때 만든다
+    function shell() -> Shell {
+        if (this.skin == null) { this.skin = shell.boxShell(this.w, this.h, this.d) }
+        return this.skin
     }
     function keep() -> void {
         this.px = this.x
@@ -80,6 +109,7 @@ class Solid {
         this.rx = rx
         this.ry = ry
         this.rz = rz
+        if (!this.meshy) { this.skin = null }
         list<float> b = axesOf(rx, ry, rz)
         this.box = b
         float hw = w / 2.0
@@ -198,6 +228,333 @@ class Solid {
             hi = minFloat(hi, maxFloat(t1, t2))
         }
         return lo <= hi ? lo : -1.0
+    }
+}
+
+// 메시로 된 벽. 몸(기울지 않은 상자)과의 셈을 삼각형 하나하나와 한다
+class MeshSolid : Solid {
+    function init() {
+        super.init()
+        this.meshy = true
+        this.plain = false
+        // 지금 보는 삼각형. 몸의 가운데에서 본 좌표다
+        list<float> this.p = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        float this.hx = 0.0
+        float this.hy = 0.0
+        float this.hz = 0.0
+        // axis가 셈하는 것. aim이 0이면 (ux, uy, uz) 쪽, 1이면 옆으로 떨어지는 양
+        int this.aim = 0
+        float this.ux = 0.0
+        float this.uy = 0.0
+        float this.uz = 0.0
+        float this.need = 0.0
+        float this.mx = 0.0
+        float this.my = 0.0
+        float this.mz = 0.0
+        list<int> this.touched = []
+        list<float> this.stamp = []     // 어떤 판과 크기의 메시를 입었나
+    }
+    function wear(Shell skin, list<float> stamp) -> void {
+        this.stamp = stamp
+        this.skin = skin
+        this.tests = []         // 다음 set에서 크기를 다시 잰다
+    }
+    function set(float x, float y, float z, float w, float h, float d, float rx, float ry, float rz) -> void {
+        this.x = x
+        this.y = y
+        this.z = z
+        if (this.tests.len() > 0 && rx == this.rx && ry == this.ry && rz == this.rz) { return }
+        this.w = w
+        this.h = h
+        this.d = d
+        this.rx = rx
+        this.ry = ry
+        this.rz = rz
+        this.tests = [1.0]
+        list<float> b = axesOf(rx, ry, rz)
+        this.box = b
+        // 오브젝트의 자리에서 가장 먼 끝까지. 메시가 한쪽에 치우쳐 있어도 모두 들어간다
+        list<float> far = []
+        for k in (0..2) { far.push(maxFloat(fabs(this.skin.low[k]), fabs(this.skin.high[k]))) }
+        this.ex = fabs(b[0]) * far[0] + fabs(b[3]) * far[1] + fabs(b[6]) * far[2]
+        this.ey = fabs(b[1]) * far[0] + fabs(b[4]) * far[1] + fabs(b[7]) * far[2]
+        this.ez = fabs(b[2]) * far[0] + fabs(b[5]) * far[1] + fabs(b[8]) * far[2]
+    }
+    // 삼각형의 꼭짓점을 몸에서 본 자리로
+    function take(int t, float x, float y, float z) -> void {
+        Shell s = this.skin
+        s.load(t)
+        this.turnIn(0, s.ax, s.ay, s.az, x, y, z)
+        this.turnIn(3, s.bx, s.by, s.bz, x, y, z)
+        this.turnIn(6, s.cx, s.cy, s.cz, x, y, z)
+    }
+    function turnIn(int at, float px, float py, float pz, float x, float y, float z) -> void {
+        list<float> b = this.box
+        this.p[at] = this.x + b[0] * px + b[3] * py + b[6] * pz - x
+        this.p[at + 1] = this.y + b[1] * px + b[4] * py + b[7] * pz - y
+        this.p[at + 2] = this.z + b[2] * px + b[5] * py + b[8] * pz - z
+    }
+    // 이 축에서 겹치지 않으면 false. 겹치면 이 축으로 떨어지는 양을 견준다
+    function axis(float x, float y, float z) -> bool {
+        float n = x * x + y * y + z * z
+        if (n < 0.0000001) { return true }
+        n = sqrt(n)
+        x = x / n
+        y = y / n
+        z = z / n
+        list<float> p = this.p
+        float a = p[0] * x + p[1] * y + p[2] * z
+        float b = p[3] * x + p[4] * y + p[5] * z
+        float c = p[6] * x + p[7] * y + p[8] * z
+        float lo = minFloat(minFloat(a, b), c)
+        float hi = maxFloat(maxFloat(a, b), c)
+        float r = fabs(x) * this.hx + fabs(y) * this.hy + fabs(z) * this.hz
+        if (lo >= r - 0.0000001 || hi <= 0.0000001 - r) { return false }
+        if (this.aim == 1) {
+            float flat = sqrt(x * x + z * z)
+            if (flat < 0.01) { return true }
+            bool up = hi + r <= r - lo
+            float s = up ? 1.0 : -1.0
+            float need = (up ? hi + r : r - lo) / flat
+            if (need < this.need) {
+                this.need = need
+                this.mx = x / flat * s
+                this.my = 0.0
+                this.mz = z / flat * s
+            }
+            return true
+        }
+        float along = x * this.ux + y * this.uy + z * this.uz
+        if (fabs(along) < 0.00001) { return true }
+        float need = along > 0.0 ? (hi + r) / along : (r - lo) / (0.0 - along)
+        if (need < this.need) {
+            float s = along > 0.0 ? 1.0 : -1.0
+            this.need = need
+            this.mx = x * s
+            this.my = y * s
+            this.mz = z * s
+        }
+        return true
+    }
+    // 꺼내 둔 삼각형과 몸이 겹치는가
+    function meets() -> bool {
+        this.need = 1000000000.0
+        list<float> p = this.p
+        if (!this.axis(1.0, 0.0, 0.0) || !this.axis(0.0, 1.0, 0.0) || !this.axis(0.0, 0.0, 1.0)) { return false }
+        float ex = p[3] - p[0]
+        float ey = p[4] - p[1]
+        float ez = p[5] - p[2]
+        float fx = p[6] - p[0]
+        float fy = p[7] - p[1]
+        float fz = p[8] - p[2]
+        if (!this.axis(ey * fz - ez * fy, ez * fx - ex * fz, ex * fy - ey * fx)) { return false }
+        for i in (0..2) {
+            if (i == 1) {
+                ex = fx
+                ey = fy
+                ez = fz
+            } else if (i == 2) {
+                ex = p[6] - p[3]
+                ey = p[7] - p[4]
+                ez = p[8] - p[5]
+            }
+            if (!this.axis(0.0, 0.0 - ez, ey) || !this.axis(ez, 0.0, 0.0 - ex) || !this.axis(0.0 - ey, ex, 0.0)) { return false }
+        }
+        return true
+    }
+    // 몸 근처의 삼각형을 touched에 모은다
+    function around(float x, float y, float z, float hx, float hy, float hz) -> void {
+        this.hx = hx
+        this.hy = hy
+        this.hz = hz
+        list<float> b = this.box
+        float dx = x - this.x
+        float dy = y - this.y
+        float dz = z - this.z
+        float cx = dx * b[0] + dy * b[1] + dz * b[2]
+        float cy = dx * b[3] + dy * b[4] + dz * b[5]
+        float cz = dx * b[6] + dy * b[7] + dz * b[8]
+        float rx = fabs(b[0]) * hx + fabs(b[1]) * hy + fabs(b[2]) * hz
+        float ry = fabs(b[3]) * hx + fabs(b[4]) * hy + fabs(b[5]) * hz
+        float rz = fabs(b[6]) * hx + fabs(b[7]) * hy + fabs(b[8]) * hz
+        this.skin.gather(cx - rx, cy - ry, cz - rz, cx + rx, cy + ry, cz + rz)
+        this.touched = this.skin.found
+    }
+    function hits(float x, float y, float z, float hx, float hy, float hz) -> bool {
+        if (fabs(x - this.x) >= this.ex + hx || fabs(y - this.y) >= this.ey + hy || fabs(z - this.z) >= this.ez + hz) { return false }
+        this.around(x, y, z, hx, hy, hz)
+        this.aim = 1
+        for t in this.touched {
+            this.take(t, x, y, z)
+            if (this.meets()) { return true }
+        }
+        return false
+    }
+    // 겹친 삼각형 모두에서 떨어지려면 가장 많이 옮겨야 하는 것을 따른다
+    function exit(float x, float y, float z, float hx, float hy, float hz, float ux, float uy, float uz) -> float {
+        float most = 0.0
+        this.around(x, y, z, hx, hy, hz)
+        this.aim = 0
+        this.ux = ux
+        this.uy = uy
+        this.uz = uz
+        this.nx = ux
+        this.ny = uy
+        this.nz = uz
+        for t in this.touched {
+            this.take(t, x, y, z)
+            if (this.meets() && this.need > most) {
+                most = this.need
+                this.nx = this.mx
+                this.ny = this.my
+                this.nz = this.mz
+            }
+        }
+        return most
+    }
+    // 밟고 선 바닥은 옆으로 미는 셈에서 뺀다. 바닥뿐이면 바닥으로 셈한다
+    function side(float x, float y, float z, float hx, float hy, float hz) -> float {
+        this.around(x, y, z, hx, hy, hz)
+        this.ny = 0.0
+        this.nx = 1.0
+        this.nz = 0.0
+        for all in [false, true] {
+            float most = 0.0
+            for t in this.touched {
+                this.take(t, x, y, z)
+                if (!all) {
+                    this.aim = 0
+                    this.ux = 0.0
+                    this.uy = 1.0
+                    this.uz = 0.0
+                    if (!this.meets() || this.need < 3.0 && this.my > 0.6) { continue }
+                }
+                this.aim = 1
+                if (this.meets() && this.need > most) {
+                    most = this.need
+                    this.nx = this.mx
+                    this.nz = this.mz
+                }
+            }
+            if (most > 0.0) { return most }
+        }
+        return 0.0
+    }
+    function shot(float x, float y, float z, float ux, float uy, float uz) -> float {
+        return this.strike(x, y, z, ux, uy, uz, 1000000000.0)
+    }
+}
+
+// 알약을 벽들 사이로 쓸어 본다. 답은 필드에 남긴다
+class Sweeper {
+    function init() {
+        shell.Pill this.pill = shell.Pill()
+        int this.on = -1                // 닿은 벽의 차례
+        int this.triangle = -1
+        float this.t = 0.0
+        float this.nx = 0.0             // 닿은 곳에서 알약 쪽으로
+        float this.ny = 0.0
+        float this.nz = 0.0
+        float this.x = 0.0              // 닿은 점
+        float this.y = 0.0
+        float this.z = 0.0
+        float this.deep = 0.0           // press에서 파고든 깊이
+    }
+    // 가운데 선 p-q, 반지름 r인 알약이 u 쪽으로 most까지 가는 동안 처음 닿는 것. 위에서만 막는 벽은 tops에 true
+    function go(list<Solid> walls, list<bool> tops, float px, float py, float pz, float qx, float qy, float qz, float r, float ux, float uy, float uz, float most) -> bool {
+        this.on = -1
+        float best = most
+        for i in (0..walls.len() - 1) {
+            Solid s = walls[i]
+            list<float> b = s.box
+            float ax = px - s.x
+            float ay = py - s.y
+            float az = pz - s.z
+            float cx = qx - s.x
+            float cy = qy - s.y
+            float cz = qz - s.z
+            // 멀리 있는 벽은 돌려 보지 않는다
+            if (minFloat(ax, cx) + minFloat(ux * best, 0.0) - r > s.ex || maxFloat(ax, cx) + maxFloat(ux * best, 0.0) + r < 0.0 - s.ex) { continue }
+            if (minFloat(ay, cy) + minFloat(uy * best, 0.0) - r > s.ey || maxFloat(ay, cy) + maxFloat(uy * best, 0.0) + r < 0.0 - s.ey) { continue }
+            if (minFloat(az, cz) + minFloat(uz * best, 0.0) - r > s.ez || maxFloat(az, cz) + maxFloat(uz * best, 0.0) + r < 0.0 - s.ez) { continue }
+            float px1 = ax * b[0] + ay * b[1] + az * b[2]
+            float py1 = ax * b[3] + ay * b[4] + az * b[5]
+            float pz1 = ax * b[6] + ay * b[7] + az * b[8]
+            float qx1 = cx * b[0] + cy * b[1] + cz * b[2]
+            float qy1 = cx * b[3] + cy * b[4] + cz * b[5]
+            float qz1 = cx * b[6] + cy * b[7] + cz * b[8]
+            float ux1 = ux * b[0] + uy * b[1] + uz * b[2]
+            float uy1 = ux * b[3] + uy * b[4] + uz * b[5]
+            float uz1 = ux * b[6] + uy * b[7] + uz * b[8]
+            Shell k = s.shell()
+            float r1 = r + 0.01
+            k.gather(minFloat(px1, qx1) + minFloat(ux1 * best, 0.0) - r1, minFloat(py1, qy1) + minFloat(uy1 * best, 0.0) - r1, minFloat(pz1, qz1) + minFloat(uz1 * best, 0.0) - r1, maxFloat(px1, qx1) + maxFloat(ux1 * best, 0.0) + r1, maxFloat(py1, qy1) + maxFloat(uy1 * best, 0.0) + r1, maxFloat(pz1, qz1) + maxFloat(uz1 * best, 0.0) + r1)
+            for t in k.found {
+                k.load(t)
+                if (tops[i]) {
+                    if (k.nx * b[1] + k.ny * b[4] + k.nz * b[7] < 0.5) { continue }
+                    // 이미 뚫고 지나는 중이면 막지 않는다
+                    this.pill.measure(k, px1, py1, pz1, qx1, qy1, qz1)
+                    if (this.pill.far < r - 0.3) { continue }
+                }
+                float n = this.pill.sweep(k, px1, py1, pz1, qx1, qy1, qz1, r, ux1, uy1, uz1, best)
+                if (n < 0.0) { continue }
+                // 모서리를 같이 쓰는 삼각형 둘에 함께 닿으면 더 정면인 것을 따른다
+                float nx = this.pill.nx * b[0] + this.pill.ny * b[3] + this.pill.nz * b[6]
+                float ny = this.pill.nx * b[1] + this.pill.ny * b[4] + this.pill.nz * b[7]
+                float nz = this.pill.nx * b[2] + this.pill.ny * b[5] + this.pill.nz * b[8]
+                if (this.on >= 0 && n >= best - 0.000001 && nx * ux + ny * uy + nz * uz >= this.nx * ux + this.ny * uy + this.nz * uz) { continue }
+                best = n
+                this.on = i
+                this.triangle = t
+                this.nx = nx
+                this.ny = ny
+                this.nz = nz
+                this.x = s.x + this.pill.x * b[0] + this.pill.y * b[3] + this.pill.z * b[6]
+                this.y = s.y + this.pill.x * b[1] + this.pill.y * b[4] + this.pill.z * b[7]
+                this.z = s.z + this.pill.x * b[2] + this.pill.y * b[5] + this.pill.z * b[8]
+            }
+        }
+        this.t = best
+        return this.on >= 0
+    }
+    // 지금 자리에서 가장 깊이 파고든 것. nx ny nz 쪽으로 deep만큼 옮기면 떨어진다
+    function press(list<Solid> walls, float px, float py, float pz, float qx, float qy, float qz, float r) -> bool {
+        this.on = -1
+        this.deep = 0.001
+        for i in (0..walls.len() - 1) {
+            Solid s = walls[i]
+            list<float> b = s.box
+            float ax = px - s.x
+            float ay = py - s.y
+            float az = pz - s.z
+            float cx = qx - s.x
+            float cy = qy - s.y
+            float cz = qz - s.z
+            if (minFloat(ax, cx) - r > s.ex || maxFloat(ax, cx) + r < 0.0 - s.ex || minFloat(ay, cy) - r > s.ey || maxFloat(ay, cy) + r < 0.0 - s.ey || minFloat(az, cz) - r > s.ez || maxFloat(az, cz) + r < 0.0 - s.ez) { continue }
+            float px1 = ax * b[0] + ay * b[1] + az * b[2]
+            float py1 = ax * b[3] + ay * b[4] + az * b[5]
+            float pz1 = ax * b[6] + ay * b[7] + az * b[8]
+            float qx1 = cx * b[0] + cy * b[1] + cz * b[2]
+            float qy1 = cx * b[3] + cy * b[4] + cz * b[5]
+            float qz1 = cx * b[6] + cy * b[7] + cz * b[8]
+            Shell k = s.shell()
+            k.gather(minFloat(px1, qx1) - r, minFloat(py1, qy1) - r, minFloat(pz1, qz1) - r, maxFloat(px1, qx1) + r, maxFloat(py1, qy1) + r, maxFloat(pz1, qz1) + r)
+            for t in k.found {
+                k.load(t)
+                // 가운데 선이 모두 면의 뒤에 있으면 그 면은 밀어내지 않는다
+                if (maxFloat((px1 - k.ax) * k.nx + (py1 - k.ay) * k.ny + (pz1 - k.az) * k.nz, (qx1 - k.ax) * k.nx + (qy1 - k.ay) * k.ny + (qz1 - k.az) * k.nz) < 0.0) { continue }
+                this.pill.measure(k, px1, py1, pz1, qx1, qy1, qz1)
+                float deep = r - this.pill.far
+                if (deep <= this.deep) { continue }
+                this.deep = deep
+                this.on = i
+                this.nx = this.pill.nx * b[0] + this.pill.ny * b[3] + this.pill.nz * b[6]
+                this.ny = this.pill.nx * b[1] + this.pill.ny * b[4] + this.pill.nz * b[7]
+                this.nz = this.pill.nx * b[2] + this.pill.ny * b[5] + this.pill.nz * b[8]
+            }
+        }
+        return this.on >= 0
     }
 }
 
