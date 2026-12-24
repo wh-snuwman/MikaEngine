@@ -639,6 +639,25 @@ string junk = "a" + "b"
 snprintf(ime.buffer(), 100, "%s%s%s%s%s%s%s", junk, junk, junk, junk, junk, junk, junk)
 t.ok("조합 글자를 옮긴다", ime.utf8("가나다", 2, ime.buffer()).len() == 2)
 
+// 게임 폴더가 전체 경로면 엔진 폴더를 앞에 붙이지 않는다
+t.ok("상대 경로로 빌드", "cd /d \"%~dp0..\\projects\\a\"" in files.buildCommands("projects/a", "a.exe", "a.log"))
+t.ok("전체 경로로 빌드", "cd /d \"C:\\게임\\a\"" in files.buildCommands("C:/게임/a", "a.exe", "a.log"))
+
+// 아주 긴 줄도 글자 수만큼만 일한다. 예전에는 한 글자마다 처음부터 다시 세서 끝나지 않았다
+string many = "1.5, 가나, \"다 $" + "{x}\", "
+for i in (1..12) { many += many }
+float began = time.now()
+t.ok("긴 글을 풀고 잇는다", "".join(expr.letters(many)) == many)
+t.same("글자 목록 자르기", expr.cut(expr.letters("가나다라"), 1, 3) + expr.cut(expr.letters("ab"), 1, 9) + expr.cut(expr.letters(""), 0, 1), "나다b")
+for n in [1, 63, 64, 65, 4095, 4096, 4097, 8193] { t.ok("글자 목록 ${n}", "".join(expr.letters(many[0:n])) == many[0:n] && expr.letters(many[0:n]).len() == n) }
+t.ok("긴 식의 괄호", expr.balanced("[" + many + "]") && !expr.balanced("[" + many))
+t.ok("긴 식의 이름 바꾸기", "변수" in expr.renameWord(many, "가나", "변수") && !("가나" in expr.renameWord(many, "가나", "변수")))
+t.same("끼운 값 뒤의 이름도 바꾼다", expr.renameWord("a + \"a $" + "{a + \"a\"} \\\" a\" + a.a + ab", "a", "b"), "b + \"a $" + "{b + \"a\"} \\\" a\" + b.a + ab")
+code.Lexer longer = code.Lexer([many, "a / b // 끝"])
+longer.run()
+t.ok("긴 줄을 낱말로 나눈다", longer.problem == "" && longer.toks[-3].text == "// 끝" && longer.toks.len() == 4096 * 6 + 7)
+t.ok("긴 줄에서 멈추지 않는다", time.now() - began < 20.0)
+
 // 이어지는 소리와 크기를 정한 소리
 sound.Sound hum = sound.Sound(false)
 hum.loop("a.wav", 40)

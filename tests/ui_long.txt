@@ -1,0 +1,68 @@
+# 아주 긴 값이 든 오브젝트를 블록과 코드로 오가기. 예전에는 칸에 맞추느라 한 글자씩 재다가 창이 멈췄다
+wait 10
+tap 분할
+wait 4
+pick 몬스터
+wait 5
+expect synced yes
+long 9 3000 this.setColor("#e8590c");_list<int>_this.spots_=_[ 12,_ 15]
+wait 40
+long 28 3000 this.log(" 가나_abc_ ")
+wait 40
+expect problems 0
+expect synced yes
+expect ops m_init,m_let,on_start,forever,repeat,move_x,repeat,move_x,on_message,log,delete
+worst 긴_줄_쓰기 3000
+tap 블록
+wait 10
+expect sizes ok
+shot 1_long
+tap 코드
+wait 10
+tap 블록
+wait 10
+wheel 900 300 -40
+wait 5
+worst 블록으로_바꾸기 3000
+# 재 둔 크기는 블록이 바뀌면 다시 잰다: 코드, 칸, 끌기, 되돌리기, 배율, 다른 오브젝트
+tap 분할
+wait 4
+code 9 this.setColor("#e8590c"); int this.spots = 1
+wait 40
+expect synced yes
+expect problems 0
+expect sizes ok
+tap 블록
+wait 10
+tap arg:move_x:0
+expect popup arg
+wait 2
+type 12345678
+key 257
+wait 4
+expect popup
+expect sizes ok
+move block:move_x blank
+wait 6
+expect sizes ok
+press C+Z
+wait 20
+expect sizes ok
+press C+Z
+wait 20
+expect sizes ok
+aim blank
+press C+EQUAL
+wait 4
+expect sizes ok
+press C+0
+wait 4
+expect sizes ok
+pick 플레이어
+wait 5
+expect sizes ok
+pick 몬스터
+wait 5
+expect sizes ok
+expect ops m_init,m_let,on_start,forever,repeat,move_x,repeat,move_x,on_message,log,delete
+shot 2_short

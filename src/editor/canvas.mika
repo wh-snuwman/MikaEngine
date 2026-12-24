@@ -205,18 +205,71 @@ class Canvas {
         bool this.chain = true          // 끌 때 아래 블록도 함께
         float this.near = 26.0          // 이만큼 가까우면 붙는다
         float this.grid = 0.0
-        // 잰 블록. 한 프레임에 같은 블록을 여러 번 재고, 목록의 견본은 바뀌지도 않는다
+        // 잰 블록. 블록이 바뀔 때까지 다시 재지 않는다. 목록의 견본은 바뀌지도 않는다
         dict<int:Line_> this.lines = {}
         dict<int:Line_> this.kept = {}
         bool this.steady = false        // 목록을 그리는 중
-        float this.linesAt = 0.0        // 잰 때의 배율
+        float this.linesAt = 0.0        // 견본을 잰 때의 배율
+        dict<string:float> this.itemHighs = {}  // 목록 견본의 높이
+        dict<int:float> this.highs = {} // 안쪽까지 넣은 높이와 폭
+        dict<int:float> this.spans = {}
+        bool this.firm = false          // 블록을 그리는 중이라 잰 높이를 믿어도 된다
+        // 잰 때의 블록과 배율. 달라졌으면 새로 잰다
+        list<int> this.seenIds = []
+        list<string> this.seenTexts = []
+        float this.seenScale = 0.0
     }
     // 새로 재기 시작한다
     function forget(bool steady) -> void {
         this.steady = steady
+        if (steady) {
+            if (this.linesAt != this.g.scale || this.kept.len() > 2000 || this.itemHighs.len() > 2000) {
+                this.kept = {}
+                this.itemHighs = {}
+            }
+            this.linesAt = this.g.scale
+            return
+        }
+        bool same = this.seenScale == this.g.scale && this.lines.len() < 20000
+        if (same && this.obj != null) {
+            list<int> at = [0, 0]
+            same = this.asSeen(this.obj.scripts, at) && at[0] == this.seenIds.len()
+        }
+        if (same) { return }
         this.lines = {}
-        if (this.linesAt != this.g.scale || this.kept.len() > 2000) { this.kept = {} }
-        this.linesAt = this.g.scale
+        this.highs = {}
+        this.spans = {}
+        this.seenIds = []
+        this.seenTexts = []
+        this.seenScale = this.g.scale
+        if (this.obj != null) { this.look(this.obj.scripts) }
+    }
+    // 잰 때와 똑같은 블록인가. at은 seenIds와 seenTexts에서 견줄 자리
+    function asSeen(list<Block> bs, list<int> at) -> bool {
+        for b in bs {
+            int i = at[0]
+            int t = at[1]
+            int n = b.args.len()
+            if (i + 4 > this.seenIds.len() || this.seenIds[i] != b.id || this.seenIds[i + 1] != n || this.seenIds[i + 2] != b.body.len() || this.seenIds[i + 3] != b.other.len()) { return false }
+            if (this.seenTexts[t] != b.op) { return false }
+            for k in (0..n - 1) {
+                if (this.seenTexts[t + 1 + k] != b.args[k]) { return false }
+            }
+            at[0] = i + 4
+            at[1] = t + 1 + n
+            if (b.body.len() > 0 && !this.asSeen(b.body, at)) { return false }
+            if (b.other.len() > 0 && !this.asSeen(b.other, at)) { return false }
+        }
+        return true
+    }
+    function look(list<Block> bs) -> void {
+        for b in bs {
+            for n in [b.id, b.args.len(), b.body.len(), b.other.len()] { this.seenIds.push(n) }
+            this.seenTexts.push(b.op)
+            for a in b.args { this.seenTexts.push(a) }
+            this.look(b.body)
+            this.look(b.other)
+        }
     }
 
     // ---- 크기 ----
@@ -231,6 +284,12 @@ class Canvas {
     }
     function spareNode(Block b) -> reporter.Node { return this.nodeOf(b.args[0], "expr", "any") }
     function heightOf(Block b) -> float {
+        // 끄는 동안에는 놓을 자리가 벌어져서 높이가 달라진다
+        if (!this.firm || this.drag.len() > 0) { return this.highOf(b) }
+        if (!(b.id in this.highs)) { this.highs[b.id] = this.highOf(b) }
+        return this.highs[b.id]
+    }
+    function highOf(Block b) -> float {
         if (b.op == "spare") {
             reporter.Node n = this.spareNode(b)
             return n == null ? 20.0 : n.h
@@ -329,9 +388,8 @@ class Canvas {
         for name in funcs { key += "|${name} ${" ".join(funcs[name])}" }
         if (key in this.nodes) { return this.nodes[key] }
         Expr e = reporter.read(raw, mode, this.names)
-        if (e == null) { return null }
-        if (this.nodes.len() > 800) { this.nodes = {} }
-        reporter.Node n = reporter.build(e, [], want, funcs, this.g, this.size)
+        if (this.nodes.len() > 3000) { this.nodes = {} }
+        reporter.Node n = e == null ? null : reporter.build(e, [], want, funcs, this.g, this.size)
         this.nodes[key] = n
         return n
     }
@@ -489,6 +547,11 @@ class Canvas {
 
     // 안쪽까지 넣은 폭
     function spanOf(Block b) -> float {
+        if (!this.firm) { return this.wideOf(b) }
+        if (!(b.id in this.spans)) { this.spans[b.id] = this.wideOf(b) }
+        return this.spans[b.id]
+    }
+    function wideOf(Block b) -> float {
         Spec s = this.cat.find(b.op)
         float w = b.op == "loose" ? 0.0 : (s != null && this.isCode(b) ? this.codeWidth(b) : this.widthOf(b))
         if (b.op == "m_class") { return w }
@@ -1216,7 +1279,7 @@ class Canvas {
     function blockItem(list<Item> out, string cat, Block b, string help) -> void {
         Item it = Item(cat, "block")
         it.spec = this.cat.find(b.op)
-        it.block = b
+        it.block = this.once(b, "")
         it.ready = true
         it.help = help
         out.push(it)
@@ -1431,6 +1494,15 @@ class Canvas {
         }
         return this.samples[s.op]
     }
+    // 목록에 보일 블록을 매번 새로 만들지 않고, 내용이 같으면 앞서 만든 것을 쓴다. about은 모양이 함께 달라지는 것
+    function once(Block b, string about) -> Block {
+        string key = "${b.op}\t${"\t".join(b.args)}\t${about}"
+        if (!(key in this.samples)) {
+            if (this.samples.len() > 3000) { this.samples = {} }
+            this.samples[key] = b
+        }
+        return this.samples[key]
+    }
     // 블록 목록의 줄들: 분류 차례대로
     function items(string word) -> list<Item> {
         list<Item> out = []
@@ -1501,7 +1573,7 @@ class Canvas {
             b.args = [d.args[0], ", ".join(given)]
             Item it = Item(cat, "block")
             it.spec = s
-            it.block = b
+            it.block = this.once(b, d.args[1])
             it.help = "함수 ${d.args[0]}을(를) 부른다"
             out.push(it)
         }
@@ -1520,10 +1592,13 @@ class Canvas {
         }
     }
     function itemHeight(Item it) -> float {
-        if (it.kind == "block") { return this.heightOf(it.block) }
         if (it.kind == "make") { return 30.0 }
-        reporter.Node n = this.nodeOf(it.expr, "expr", "any")
-        return n == null ? 20.0 : n.h
+        string key = it.kind == "block" ? string(it.block.id) : it.expr
+        if (!(key in this.itemHighs)) {
+            reporter.Node n = it.kind == "block" ? null : this.nodeOf(it.expr, "expr", "any")
+            this.itemHighs[key] = it.kind == "block" ? this.heightOf(it.block) : (n == null ? 20.0 : n.h)
+        }
+        return this.itemHighs[key]
     }
     // 목록 전체를 위에서부터 훑으며 name 분류가 시작하는 높이를 찾는다
     function topOf(list<Item> shown, string name) -> float {
@@ -1737,6 +1812,7 @@ class Canvas {
         }
         this.ui.spot("scripts", x, y, w, h)
         this.ui.spot("blank", x + 20.0, y + h - 40.0, 8.0, 8.0)
+        this.firm = true
         this.layout()
         bool dragging = this.drag.len() > 0 || this.carried != null
         bool roomy = dragging || this.roam || this.placed()
@@ -1823,6 +1899,7 @@ class Canvas {
             for b in u.blocks { uy += this.block(b, ux, uy, live) + 1.0 }
         }
         this.hover = true
+        this.firm = false
         if (dragging && this.target != null && this.target.part == 3) {
             this.ghost = true
             float gy = this.target.y - this.reach()

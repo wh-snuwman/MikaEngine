@@ -620,13 +620,21 @@ void main() {
         list<Run> out = []
         int n = s.len()
         int start = 0
-        for i in (1..n) {
-            if (i > n) { break }
-            if (i == n || (s[i] <= "~") != (s[start] <= "~")) {
-                out.push(Run(s[start:i], s[start] <= "~", i - start))
-                start = i
+        bool plain = s[0:1] <= "~"
+        // s[i]는 앞에서부터 세므로, 긴 글은 토막 내어 읽는다
+        int at = 0
+        while (at < n) {
+            string part = s[at:at + 100]
+            int size = part.len()
+            for k in (0..size - 1) {
+                if ((part[k] <= "~") == plain) { continue }
+                out.push(Run(s[start:at + k], plain, at + k - start))
+                start = at + k
+                plain = !plain
             }
+            at += size
         }
+        if (n > 0) { out.push(Run(s[start:], plain, n - start)) }
         if (this.runCache.len() > 6000) { this.runCache = {} }
         this.runCache[s] = out
         return out
@@ -645,9 +653,21 @@ void main() {
         if (this.still) { return }
         float k = this.scale
         Color c = this.color(hex)
+        float left = this.clips.len() > 0 ? this.clips[-1].x : 0.0
+        float wide = this.clips.len() > 0 ? this.clips[-1].w : this.width()
         for r in this.runs(s) {
+            if (x > left + wide) { return }     // 오른쪽 밖은 보이지 않는다
             if (r.plain) {
-                graphics.drawText(this.fontOf(size, 2), r.text, float(int(x * k + 0.5)), float(int(y * k + 0.5)), c.r, c.g, c.b, c.a)
+                string seen = r.text
+                float at = x
+                if (r.count > 200) {
+                    // 아주 긴 글은 보이는 만큼만 그린다
+                    float cell = this.cell(size)
+                    int from_ = minInt(maxInt(int((left - x) / cell), 0), r.count)
+                    seen = r.text[from_:minInt(from_ + int(wide / cell) + 2, r.count)]
+                    at = x + cell * float(from_)
+                }
+                if (seen != "") { graphics.drawText(this.fontOf(size, 2), seen, float(int(at * k + 0.5)), float(int(y * k + 0.5)), c.r, c.g, c.b, c.a) }
                 x += this.cell(size) * float(r.count)
             } else {
                 this.text(r.text, x, y, size, hex)
@@ -696,11 +716,19 @@ void main() {
         }
     }
     function monoFit(string s, float size, float maxWidth) -> string {
-        if (this.monoWidth(s, size) <= maxWidth) { return s }
-        int n = s.len()
-        while (n > 0 && this.monoWidth(s[0:n], size) + size > maxWidth) { n -= 1 }
-        return s[0:n] + "…"
+        int most = this.mostIn(size, maxWidth)
+        int hi = s.len()
+        if (hi <= most && this.monoWidth(s, size) <= maxWidth) { return s }
+        hi = minInt(hi, most)
+        int lo = 0
+        while (lo < hi) {
+            int mid = (lo + hi + 1) / 2
+            if (this.monoWidth(s[0:mid], size) + size <= maxWidth) { lo = mid } else { hi = mid - 1 }
+        }
+        return s[0:lo] + "…"
     }
+    // 이 폭에 많아야 몇 글자가 들어가나. 아주 긴 글을 통째로 재지 않으려고 넉넉하게 잡는다
+    function mostIn(float size, float maxWidth) -> int { return int(maxFloat(maxWidth, 0.0) / (size * 0.15)) + 1 }
     function textCenter(string s, float x, float y, float w, float h, float size, bool bold, string hex) -> void {
         float tw = this.textWidth(s, size, bold)
         float high = this.sized(size)
@@ -708,23 +736,28 @@ void main() {
     }
     // 폭에 맞춰 뒤를 "…"로 줄인 글자
     function fit(string s, float size, bool bold, float maxWidth) -> string {
-        if (this.textWidth(s, size, bold) <= maxWidth) {
+        int most = this.mostIn(size, maxWidth)
+        int hi = s.len()
+        if (hi <= most && this.textWidth(s, size, bold) <= maxWidth) {
             return s
         }
-        int n = s.len()
-        while (n > 0 && this.textWidth(s[0:n] + "…", size, bold) > maxWidth) {
-            n -= 1
+        hi = minInt(hi, most)
+        int lo = 0
+        while (lo < hi) {
+            int mid = (lo + hi + 1) / 2
+            if (this.textWidth(s[0:mid] + "…", size, bold) <= maxWidth) { lo = mid } else { hi = mid - 1 }
         }
-        return s[0:n] + "…"
+        return s[0:lo] + "…"
     }
     // 폭에 맞춰 여러 줄로 나눈다 (글자 단위, 되도록 공백에서)
     function wrap(string s, float size, bool bold, float maxWidth) -> list<string> {
         list<string> out = []
+        int most = this.mostIn(size, maxWidth)
         for line in s.split("\n") {
             string rest = line
-            while (this.textWidth(rest, size, bold) > maxWidth && rest.len() > 1) {
+            while (rest.len() > 1 && (rest.len() > most || this.textWidth(rest, size, bold) > maxWidth)) {
                 int lo = 1
-                int hi = rest.len()
+                int hi = minInt(rest.len(), most)
                 while (lo < hi) {
                     int mid = (lo + hi + 1) / 2
                     if (this.textWidth(rest[0:mid], size, bold) <= maxWidth) {

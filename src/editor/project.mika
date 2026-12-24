@@ -73,6 +73,9 @@ function setProject(Session app, Project p) -> void {
     app.cat.space = p.space
     app.names = expr.namesOf(p.space)
     app.canvas.names = app.names
+    app.canvas.seenScale = 0.0      // 값의 뜻이 달라졌으니 새로 잰다
+    app.canvas.nodes = {}
+    app.canvas.itemHighs = {}
     app.canvas.held = null
     app.canvas.drag = []
     app.canvas.was = []

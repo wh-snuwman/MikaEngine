@@ -45,7 +45,11 @@ class View {
         // 오래 기다리는 동안은 네 번에 한 번만 계산한다. 여러 시험이 같이 돌 때 CPU를 아낀다
         this.idle = look || test.wait < 5 || this.idle == 3 ? 0 : this.idle + 1
         e.g.still = !look
-        if (this.idle == 0) { e.frame() }
+        if (this.idle == 0) {
+            float from_ = time.now()
+            e.frame()
+            test.worst = maxFloat(test.worst, time.now() - from_)
+        }
         if (look) {
             this.last = now
             test.look = false

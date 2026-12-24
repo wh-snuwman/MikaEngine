@@ -477,6 +477,15 @@ class Lexer {
         int this.at = 0
         string this.problem = ""
         int this.problemLine = 0
+        list<string> this.cells = []    // 지금 줄의 글자들
+        int this.cellsOf = -1
+    }
+    function letters() -> list<string> {
+        if (this.cellsOf != this.row) {
+            this.cellsOf = this.row
+            this.cells = expr.letters(this.lines[this.row])
+        }
+        return this.cells
     }
     function fail(string text) -> void {
         if (this.problem == "") {
@@ -488,7 +497,7 @@ class Lexer {
     function skipString(string q) -> bool {
         this.at += 1
         while (true) {
-            string s = this.lines[this.row]
+            list<string> s = this.letters()
             int n = s.len()
             while (this.at < n) {
                 string c = s[this.at]
@@ -504,6 +513,8 @@ class Lexer {
                         string d = s[this.at]
                         if (d == "\"" || d == "`") {
                             if (!this.skipString(d)) { return false }
+                            s = this.letters()
+                            n = s.len()
                             continue
                         }
                         if (d == "{") { depth += 1 }
@@ -523,7 +534,7 @@ class Lexer {
     }
     function run() -> void {
         while (this.row < this.lines.len()) {
-            string s = this.lines[this.row]
+            list<string> s = this.letters()
             int n = s.len()
             while (this.at < n) {
                 int start = this.at
@@ -534,7 +545,8 @@ class Lexer {
                     this.at += 1
                     continue
                 }
-                if (s[start:start + 3] == "///") {
+                string two = expr.cut(s, start, start + 2)
+                if (two == "//" && start + 2 < n && s[start + 2] == "/") {
                     kind = "comment"
                     // 다음 ///까지. 같은 줄에서 닫을 수도 있다
                     int from_ = start + 3
@@ -549,7 +561,7 @@ class Lexer {
                     } else {
                         this.at = from_ + this.lines[this.row][from_:].indexOf("///") + 3
                     }
-                } else if (s[start:start + 2] == "//") {
+                } else if (two == "//") {
                     kind = "comment"
                     this.at = n
                 } else if (c == "\"" || c == "`") {
@@ -565,12 +577,12 @@ class Lexer {
                     kind = "name"
                     while (this.at < n && expr.isNameChar(s[this.at])) { this.at += 1 }
                 } else {
-                    this.at += s[start:start + 2] in ["..", "->", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/="] ? 2 : 1
+                    this.at += two in ["..", "->", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/="] ? 2 : 1
                 }
-                string text = this.row == row ? s[start:this.at] : ""
+                string text = this.row == row ? expr.cut(s, start, this.at) : ""
                 this.toks.push(Tok(kind, text, row, start, this.row, this.at))
                 if (this.row != row) {
-                    s = this.lines[this.row]
+                    s = this.letters()
                     n = s.len()
                 }
             }
@@ -732,7 +744,7 @@ class Parser {
     // 엔진이 쓰는 이름과 같은 지역 변수는 블록의 식에서 다른 뜻이 되므로 Mika 식 그대로 둔다
     function hidden(string text) -> bool {
         for l in this.scope.locals {
-            if (this.names.reserved(l) && expr.renameWord(text, l, "") != text) { return true }
+            if (l in text && this.names.reserved(l) && expr.renameWord(text, l, "") != text) { return true }
         }
         return false
     }
@@ -776,23 +788,22 @@ class Parser {
     // 문자열 리터럴을 글자와 식 조각으로 나눈다
     function pieces(string raw) -> list<Piece> {
         list<Piece> out = []
-        string s = raw[1:raw.len() - 1]
-        string text = ""
+        list<string> s = expr.letters(raw[1:raw.len() - 1])
+        list<string> text = []
         int i = 0
         while (i < s.len()) {
             string c = s[i]
             if (c == "\\" && i + 1 < s.len()) {
                 string d = s[i + 1]
-                text += d == "n" ? "\n" : (d == "t" ? "\t" : d)
+                text.push(d == "n" ? "\n" : (d == "t" ? "\t" : d))
                 i += 2
-            } else if (c == "$" && s[i:i + 2] == "$" + "{") {
-                Lexer lx = Lexer(["\"" + s[i:].replace("\n", " ") + "\""])
+            } else if (c == "$" && i + 1 < s.len() && s[i + 1] == "{") {
                 // 식의 끝 찾기: 식 안의 따옴표와 괄호를 건너뛴다
                 int j = i + 2
                 int depth = 1
                 while (j < s.len() && depth > 0) {
                     if (s[j] == "\"") {
-                        Lexer q = Lexer([s])
+                        Lexer q = Lexer(["".join(s)])
                         q.at = j
                         if (!q.skipString("\"")) { return error("따옴표가 닫히지 않았어요") }
                         j = q.at
@@ -803,22 +814,23 @@ class Parser {
                     j += 1
                 }
                 if (depth > 0) { return error("$" + "{ 가 닫히지 않았어요") }
-                var got = expr.parse(s[i + 2:j - 1], this.names)
-                Expr e = Expr("raw", s[i + 2:j - 1].trim())
-                if (this.foreign == 0 && !(got is error) && !this.hidden(s[i + 2:j - 1])) {
+                string inside = expr.cut(s, i + 2, j - 1)
+                var got = expr.parse(inside, this.names)
+                Expr e = Expr("raw", inside.trim())
+                if (this.foreign == 0 && !(got is error) && !this.hidden(inside)) {
                     Expr parsed = got
                     if (this.known(parsed) && this.exact(parsed)) { e = parsed }
                 }
-                if (text != "") { out.push(Piece(text, null)) }
-                text = ""
+                if (text.len() > 0) { out.push(Piece("".join(text), null)) }
+                text = []
                 out.push(Piece("", e.kind == "call" && e.name == "text" ? e.kids[0] : e))
                 i = j
             } else {
-                text += c
+                text.push(c)
                 i += 1
             }
         }
-        if (text != "") { out.push(Piece(text, null)) }
+        if (text.len() > 0) { out.push(Piece("".join(text), null)) }
         return out
     }
     // 끼워 넣은 값이 없는 문자열 하나
@@ -1069,7 +1081,7 @@ class Parser {
             if (expr.isIdent(b.args[1])) { this.scope.push(b.args[1], this.foreign > 0 ? "?" : model.typeKind(b.args[0])) }
             // Item it = Item(...) 는 클래스로 새로 만드는 문장이다
             string made = b.args[0]
-            if (made[0] >= "A" && made[0] <= "Z" && value.startsWith(made + "(") && expr.pairEnd(value, made.len()) == value.len()) {
+            if (made[0] >= "A" && made[0] <= "Z" && value.startsWith(made + "(") && expr.pairEnd(expr.letters(value), made.len()) == value.len()) {
                 b.op = "m_new"
                 b.args[2] = value[made.len() + 1:value.len() - 1]
             }

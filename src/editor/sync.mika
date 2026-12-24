@@ -27,7 +27,7 @@ function readCode(Session app) -> void {
         o.source = text
         o.broken = r.problem
         o.brokenLine = r.line
-        linkBlocks(app, o)
+        linkBlocks(app, o, null)
         return
     }
     for i in (0..s.objects.len() - 1) {
@@ -37,7 +37,7 @@ function readCode(Session app) -> void {
     r.o.seat(o)
     if (app.picked == o.name) { app.picked = r.o.name }
     app.codeOf = r.o.name
-    linkBlocks(app, r.o)
+    linkBlocks(app, r.o, r)
     caretToBlock(app)
 }
 // 블록에서 바뀐 내용을 코드 편집기에 보인다
@@ -53,11 +53,12 @@ function writeCode(Session app) -> void {
     if (app.codeOf != o.name) { app.code.top() }
     if (text != app.code.text()) { app.code.setText(text) }
     app.codeOf = o.name
-    linkBlocks(app, o)
+    linkBlocks(app, o, null)
     app.shownBlock = -1
     makeHints(app, o)
 }
-function linkBlocks(Session app, Obj o) -> void {
+// read는 지금 코드를 방금 읽은 것. 없으면 새로 읽는다
+function linkBlocks(Session app, Obj o, code.Read read) -> void {
     app.code.errorLine = o.broken == "" ? 0 : o.brokenLine
     app.code.errorText = o.broken
     app.blockIds = []
@@ -65,7 +66,7 @@ function linkBlocks(Session app, Obj o) -> void {
     app.blockTo = []
     app.blockOps = []
     if (o.broken != "") { return }
-    code.Read r = code.readObj(app.code.text(), types(app), app.cat)
+    code.Read r = read == null ? code.readObj(app.code.text(), types(app), app.cat) : read
     if (r.problem != "") { return }
     list<Block> mine = []
     list<Block> theirs = []

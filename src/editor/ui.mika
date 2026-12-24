@@ -557,7 +557,11 @@ class UI {
     }
     function caretAt(string s, float px, float size) -> int {
         int i = 0
-        while (i < s.len() && this.g.monoWidth(s[0:i + 1], size) - 4.0 < px) { i += 1 }
+        int hi = s.len()
+        while (i < hi) {
+            int mid = (i + hi + 1) / 2
+            if (this.g.monoWidth(s[0:mid], size) - 4.0 < px) { i = mid } else { hi = mid - 1 }
+        }
         return i
     }
 

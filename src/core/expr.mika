@@ -112,8 +112,33 @@ function methods() -> dict<string:Fn> {
     return out
 }
 
+// 글을 글자 목록으로 푼다. s[i]는 앞에서부터 세므로, 긴 글을 한 글자씩 훑을 때는 이것을 쓴다
+function letters(string s) -> list<string> {
+    list<string> out = []
+    int n = s.len()
+    for a in (0..(n - 1) / 4096) {
+        string far = n <= 4096 ? s : s[a * 4096:a * 4096 + 4096]
+        int m = n <= 4096 ? n : far.len()
+        for b in (0..(m - 1) / 64) {
+            string near = m <= 64 ? far : far[b * 64:b * 64 + 64]
+            int k = 0
+            int size = m <= 64 ? m : near.len()
+            while (k < size) {
+                out.push(near[k])
+                k += 1
+            }
+        }
+    }
+    return out
+}
+// 글자 목록의 a부터 b 앞까지
+function cut(list<string> s, int a, int b) -> string {
+    if (b > s.len()) { b = s.len() }
+    return b <= a ? "" : (b == a + 1 ? s[a] : "".join(s[a:b]))
+}
+
 // s[i]의 여는 따옴표에서 시작해 닫는 따옴표 뒤의 자리. 안 닫히면 -1
-function stringEnd(string s, int i) -> int {
+function stringEnd(list<string> s, int i) -> int {
     string q = s[i]
     int n = s.len()
     i += 1
@@ -133,7 +158,7 @@ function stringEnd(string s, int i) -> int {
     return -1
 }
 // s[i]의 여는 괄호에서 시작해 짝이 되는 괄호 뒤의 자리. 글자와 설명 안의 괄호는 세지 않는다. 짝이 안 맞으면 -1
-function pairEnd(string s, int i) -> int {
+function pairEnd(list<string> s, int i) -> int {
     int n = s.len()
     list<string> open = []
     while (i < n) {
@@ -159,7 +184,7 @@ function pairEnd(string s, int i) -> int {
     return -1
 }
 // 괄호와 따옴표의 짝이 맞는 코드인가
-function balanced(string s) -> bool { return pairEnd("(" + s + "\n)", 0) == s.len() + 3 }
+function balanced(string s) -> bool { return pairEnd(letters("(" + s + "\n)"), 0) == s.len() + 3 }
 
 class Reader {
     function init(string text, Names names) {
@@ -201,7 +226,7 @@ function isIdent(string s) -> bool {
 }
 
 function tokenize(Reader r) -> bool {
-    string s = r.src
+    list<string> s = letters(r.src)
     int n = s.len()
     int i = 0
     while (i < n) {
@@ -210,52 +235,53 @@ function tokenize(Reader r) -> bool {
             i += 1
         } else if (isDigit(c) || c == "." && i + 1 < n && isDigit(s[i + 1])) {
             int j = i
-            while (j < n && (isDigit(s[j]) || s[j] == "." && s[j:j + 2] != "..")) {
+            while (j < n && (isDigit(s[j]) || s[j] == "." && (j + 1 >= n || s[j + 1] != "."))) {
                 j += 1
             }
-            r.add("num", s[i:j])
+            r.add("num", cut(s, i, j))
             i = j
         } else if (c == "\"" || c == "'") {
             int shut = c == "\"" ? stringEnd(s, i) : -1
-            if (shut > 0 && holdsValue(s[i:shut])) {
-                r.add("mix", s[i + 1:shut - 1])
+            if (shut > 0 && holdsValue(cut(s, i, shut))) {
+                r.add("mix", cut(s, i + 1, shut - 1))
                 i = shut
                 continue
             }
             int j = i + 1
-            string text = ""
+            list<string> text = []
             while (j < n && s[j] != c) {
                 if (s[j] == "\\" && j + 1 < n) {
                     j += 1
-                    text += s[j] == "n" ? "\n" : (s[j] == "t" ? "\t" : s[j])
+                    text.push(s[j] == "n" ? "\n" : (s[j] == "t" ? "\t" : s[j]))
                 } else if (c == "\"" && s[j] == "$" && j + 1 < n && s[j + 1] == "{") {
                     return error("$" + "{ 가 닫히지 않았어요")
                 } else {
-                    text += s[j]
+                    text.push(s[j])
                 }
                 j += 1
             }
             if (j >= n) {
                 return error("따옴표가 닫히지 않았어요")
             }
-            r.add("str", text)
+            r.add("str", "".join(text))
             i = j + 1
         } else if (isNameChar(c)) {
             int j = i
             while (j < n && isNameChar(s[j])) {
                 j += 1
             }
-            if (s[i:j] == "mika" && j < n && s[j] == "(") {
+            string word = cut(s, i, j)
+            if (word == "mika" && j < n && s[j] == "(") {
                 int end = pairEnd(s, j)
                 if (end < 0) { return error("mika( ) 안의 괄호나 따옴표가 맞지 않아요") }
-                r.add("raw", s[j + 1:end - 1].trim())
+                r.add("raw", cut(s, j + 1, end - 1).trim())
                 i = end
                 continue
             }
-            r.add("name", s[i:j])
+            r.add("name", word)
             i = j
         } else {
-            string two = s[i:i + 2]
+            string two = cut(s, i, i + 2)
             if (two in ["==", "!=", "<=", ">=", "&&", "||"]) {
                 r.add("op", two)
                 i += 2
@@ -365,26 +391,30 @@ function readName(Reader r, string word) -> Expr {
 }
 
 function holdsValue(string s) -> bool {
+    if (!("$" + "{" in s)) { return false }
+    list<string> cs = letters(s)
     int i = 0
-    while (i < s.len()) {
-        if (s[i] == "\\") { i += 1 } else if (s[i:i + 2] == "$" + "{") { return true }
+    while (i < cs.len()) {
+        if (cs[i] == "\\") { i += 1 } else if (cs[i] == "$" && i + 1 < cs.len() && cs[i + 1] == "{") { return true }
         i += 1
     }
     return false
 }
 function unescape(string s) -> string {
-    string out = ""
+    if (!("\\" in s)) { return s }
+    list<string> cs = letters(s)
+    list<string> out = []
     int i = 0
-    while (i < s.len()) {
-        if (s[i] == "\\" && i + 1 < s.len()) {
+    while (i < cs.len()) {
+        if (cs[i] == "\\" && i + 1 < cs.len()) {
             i += 1
-            out += s[i] == "n" ? "\n" : (s[i] == "t" ? "\t" : s[i])
+            out.push(cs[i] == "n" ? "\n" : (cs[i] == "t" ? "\t" : cs[i]))
         } else {
-            out += s[i]
+            out.push(cs[i])
         }
         i += 1
     }
-    return out
+    return "".join(out)
 }
 function readPrimary(Reader r) -> Expr {
     string kind = r.kind()
@@ -403,14 +433,15 @@ function readPrimary(Reader r) -> Expr {
         Expr e = Expr("mix", "")
         int i = 0
         int from_ = 0
-        while (i < tok.len()) {
-            if (tok[i] == "\\") {
+        list<string> cs = letters(tok)
+        while (i < cs.len()) {
+            if (cs[i] == "\\") {
                 i += 2
-            } else if (tok[i:i + 2] == "$" + "{") {
-                int end = pairEnd(tok, i + 1)
+            } else if (cs[i] == "$" && i + 1 < cs.len() && cs[i + 1] == "{") {
+                int end = pairEnd(cs, i + 1)
                 if (end < 0) { return error("$" + "{ 가 닫히지 않았어요") }
-                if (i > from_) { e.kids.push(Expr("str", unescape(tok[from_:i]))) }
-                Expr kid = parse(tok[i + 2:end - 1], r.names) else return
+                if (i > from_) { e.kids.push(Expr("str", unescape(cut(cs, from_, i)))) }
+                Expr kid = parse(cut(cs, i + 2, end - 1), r.names) else return
                 e.kids.push(kid.kind == "call" && kid.name == "text" ? kid.kids[0] : kid)
                 i = end
                 from_ = end
@@ -418,7 +449,7 @@ function readPrimary(Reader r) -> Expr {
                 i += 1
             }
         }
-        if (from_ < tok.len()) { e.kids.push(Expr("str", unescape(tok[from_:]))) }
+        if (from_ < cs.len()) { e.kids.push(Expr("str", unescape(cut(cs, from_, cs.len())))) }
         return e
     }
     if (kind == "name") {
@@ -581,7 +612,7 @@ function parseText(string text, Names names) -> list<Piece> {
         if (open < 0) {
             break
         }
-        int close = pairEnd(rest, open + 1) - open - 1
+        int close = pairEnd(letters(rest), open + 1) - open - 1
         if (close < 0) {
             return error("$" + "{ 가 닫히지 않았어요")
         }
@@ -693,8 +724,9 @@ function renameRaw(string s, string from_, string to, bool variable) -> string {
     return out
 }
 // 여러 줄 글에서 백틱 문자열 안에서 시작하는 줄. 그런 줄은 들여쓰기도 내용이다
-function insideText(string s) -> list<bool> {
+function insideText(string text) -> list<bool> {
     list<bool> out = [false]
+    list<string> s = letters(text)
     int i = 0
     int n = s.len()
     while (i < n) {
@@ -712,9 +744,11 @@ function insideText(string s) -> list<bool> {
     }
     return out
 }
-// 점 뒤가 아닌 낱말 from_을 to로 바꾼다. 값을 끼우지 않은 글자 안은 두고 간다
-function renameWord(string s, string from_, string to) -> string {
-    string out = ""
+// 점 뒤가 아닌 낱말 from_을 to로 바꾼다. 글자 안은 두고, 끼운 값 안은 바꾼다
+function renameWord(string text, string from_, string to) -> string {
+    if (from_ == "" || !(from_ in text)) { return text }
+    list<string> s = letters(text)
+    list<string> out = []
     int i = 0
     int n = s.len()
     while (i < n) {
@@ -722,17 +756,34 @@ function renameWord(string s, string from_, string to) -> string {
         int j = i + 1
         if (c == "\"") {
             int end = stringEnd(s, i)
-            if (end > 0 && !("$" + "{" in s[i:end])) { j = end }
-            out += s[i:j]
+            if (end > 0) { j = end }
+            string whole = cut(s, i, j)
+            if (end < 0 || !("$" + "{" in whole)) {
+                out.push(whole)
+            } else {
+                int k = i
+                while (k < end) {
+                    int shut = s[k] == "$" && k + 1 < end && s[k + 1] == "{" ? pairEnd(s, k + 1) : -1
+                    if (shut > 0) {
+                        out.push("$" + "{" + renameWord(cut(s, k + 2, shut - 1), from_, to) + "}")
+                        k = shut
+                    } else {
+                        int step = s[k] == "\\" ? 2 : 1
+                        out.push(cut(s, k, k + step))
+                        k += step
+                    }
+                }
+            }
         } else if (isNameChar(c)) {
             while (j < n && isNameChar(s[j])) { j += 1 }
-            out += s[i:j] == from_ && (i == 0 || s[i - 1] != ".") ? to : s[i:j]
+            string word = cut(s, i, j)
+            out.push(word == from_ && (i == 0 || s[i - 1] != ".") ? to : word)
         } else {
-            out += c
+            out.push(c)
         }
         i = j
     }
-    return out
+    return "".join(out)
 }
 // 식 나무에서 이름 바꾸기 (오브젝트 이름은 글자, 변수는 var/global)
 function renameExpr(Expr e, string from_, string to, bool variable) -> void {
