@@ -74,10 +74,10 @@ expect picked 별
 expect blocks on_touch(add_var[score,1]sound[coin]particles[#ffd43b,16]delete[])
 tap cat:표시
 wait 3
-moveto add:hide 200 230
+moveto add:show 200 230
 wait 5
 expect spots 16,16 216,240
-expect blocks on_touch(add_var[score,1]sound[coin]particles[#ffd43b,16]delete[])loose(hide[])
+expect blocks on_touch(add_var[score,1]sound[coin]particles[#ffd43b,16]delete[])loose(show[])
 expect synced yes
 ctrl 90
 wait 5
