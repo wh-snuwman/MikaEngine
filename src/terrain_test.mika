@@ -1,0 +1,239 @@
+// 지형 시험: 시드, 조각의 이음매, 충돌, 심기, 길 찾기
+import MikaMath
+import MikaTerrain
+import graphics
+import core.gfx
+import core.model
+import core.blocks
+import core.runtime
+import core.sound
+import core.space
+from MikaMath import vec, Vec3, MeshData
+
+class Tally {
+    function init() {
+        int this.good = 0
+        int this.bad = 0
+    }
+    function ok(string name, bool right) -> void {
+        if (right) {
+            this.good += 1
+            return
+        }
+        this.bad += 1
+        print("실패: ${name}")
+    }
+}
+Tally t = Tally()
+
+function same(list<float> a, list<float> b) -> bool {
+    if (a.len() != b.len()) { return false }
+    for i in (0..a.len() - 1) {
+        if (a[i] != b[i]) { return false }
+    }
+    return true
+}
+
+float began = time.now()
+MikaTerrain.Terrain one = MikaTerrain.Terrain(7, 3000.0, 256)
+one.build()
+print("65536칸 만들기 ${int((time.now() - began) * 1000.0)} ms")
+MikaTerrain.Terrain two = MikaTerrain.Terrain(7, 3000.0, 256)
+two.build()
+MikaTerrain.Terrain other = MikaTerrain.Terrain(8, 3000.0, 256)
+other.build()
+t.ok("같은 시드는 같은 땅", same(one.tall, two.tall))
+t.ok("다른 시드는 다른 땅", !same(one.tall, other.tall))
+t.ok("가장자리는 바다", one.biomeAt(-1499.0, 0.0) == "바다" && one.biomeAt(1200.0, 1200.0) == "바다")
+t.ok("칸은 32의 배수", MikaTerrain.Terrain(1, 100.0, 33).cells == 64)
+
+// 높이 묻기와 부딪히는 땅과 보이는 삼각형이 같은가
+MikaMath.Noise dice = MikaMath.Noise(3)
+float worst = 0.0
+for i in (1..2000) {
+    float x = dice.range(-1490.0, 1490.0)
+    float z = dice.range(-1490.0, 1490.0)
+    float d = one.hull.ray(x, 1000.0, z, 0.0, -1.0, 0.0, 3000.0)
+    worst = maxFloat(worst, d < 0.0 ? 9999.0 : fabs(1000.0 - d - one.heightAt(x, z)))
+}
+t.ok("높이와 광선 ${worst}", worst < 0.0001)
+
+// 조각의 경계: 세밀함이 달라도 겹치는 꼭짓점의 자리와 법선이 같다
+class Seam {
+    function init() {
+        dict<string:list<float>> this.seen = {}
+        float this.off = 0.0
+        int this.shared = 0
+    }
+    function look(MeshData m, int n) -> void {
+        for i in (0..(n + 1) * (n + 1) - 1) {
+            string key = "${m.positions[i * 3]} ${m.positions[i * 3 + 2]}"
+            list<float> v = [m.positions[i * 3 + 1], m.normals[i * 3], m.normals[i * 3 + 1], m.normals[i * 3 + 2], m.colors[i * 4], m.colors[i * 4 + 1]]
+            if (key in this.seen) {
+                this.shared += 1
+                for k in (0..5) { this.off = maxFloat(this.off, fabs(v[k] - this.seen[key][k])) }
+            } else {
+                this.seen[key] = v
+            }
+        }
+    }
+}
+Seam seam = Seam()
+began = time.now()
+for i in (0..15) { seam.look(one.mesh(one.chunks[i], i % 4), i % 4 == 0 ? 32 : (i % 4 == 1 ? 16 : (i % 4 == 2 ? 8 : 4))) }
+t.ok("이음매 ${seam.shared} ${seam.off}", seam.shared > 60 && seam.off == 0.0)
+began = time.now()
+for i in (20..29) { one.mesh(one.chunks[i], 0) }
+print("가장 촘촘한 조각 하나 ${(time.now() - began) * 100.0} ms")
+string bad = ""
+for k in one.chunks {
+    for v in (0..3) {
+        string why = one.mesh(k, v).problem()
+        if (why != "") { bad = why }
+    }
+}
+t.ok("그릴 수 있는 메시 ${bad}", bad == "")
+// 성긴 조각의 치마가 촘촘한 것과의 틈을 가리는가
+float gap = 0.0
+for k in one.chunks {
+    for r in (0..31) {
+        int row = k.row + r
+        int a = row / 8 * 8
+        float low = one.tall[a * 257 + k.col]
+        float high = one.tall[(a + 8) * 257 + k.col]
+        gap = maxFloat(gap, fabs(one.tall[row * 257 + k.col] - (low + (high - low) * float(row - a) / 8.0)))
+    }
+}
+t.ok("치마가 틈보다 깊다 ${gap}", gap < one.cell * 14.0)
+
+// 심기
+MikaTerrain.Plant pines = MikaTerrain.Plant("나무", [MikaTerrain.pine(1), MikaTerrain.pine(2)], 40.0)
+pines.biomes = ["숲", "풀밭"]
+pines.low = 6.0
+pines.steep = 30.0
+pines.thick = 5.0
+pines.tall = 90.0
+one.road([vec(-300.0, one.heightAt(-300.0, 0.0), 0.0), vec(300.0, one.heightAt(300.0, 0.0), 40.0)], 40.0)
+began = time.now()
+int count = one.scatter(pines)
+print("나무 ${count}그루 심기 ${int((time.now() - began) * 1000.0)} ms")
+bool well = count > 200
+float close = 99999.0
+for i in (0..one.things.len() - 1) {
+    MikaTerrain.Thing a = one.things[i]
+    if (!(one.biomeAt(a.at.x, a.at.z) in pines.biomes) || one.slopeAt(a.at.x, a.at.z) > 30.01 || a.at.y < 5.99 || one.pathAt(a.at.x, a.at.z) > 0.05 || fabs(a.at.y - one.heightAt(a.at.x, a.at.z)) > 0.001) { well = false }
+    for j in (i + 1..one.things.len() - 1) {
+        float dx = a.at.x - one.things[j].at.x
+        float dz = a.at.z - one.things[j].at.z
+        close = minFloat(close, sqrt(dx * dx + dz * dz))
+    }
+}
+t.ok("알맞은 자리에만 심는다 ${count}", well)
+t.ok("서로 떨어진다 ${close}", close >= 40.0)
+two.road([vec(-300.0, two.heightAt(-300.0, 0.0), 0.0), vec(300.0, two.heightAt(300.0, 0.0), 40.0)], 40.0)
+two.scatter(pines)
+bool twin = two.things.len() == one.things.len()
+for i in (0..minInt(two.things.len(), one.things.len()) - 1) { twin = twin && one.things[i].at.near(two.things[i].at, 0.0) }
+t.ok("같은 시드는 같은 나무", twin)
+
+// 기둥: 모은 삼각형과 광선이 하나씩 다 본 것과 같다
+MikaTerrain.Posts posts = one.posts
+t.ok("기둥의 수", posts.count() == count * 18)
+MikaTerrain.Thing trunk = one.things[count / 2]
+float at = one.hull.ray(trunk.at.x - 100.0, trunk.at.y + 40.0, trunk.at.z, 1.0, 0.0, 0.0, 120.0)
+t.ok("나무에 광선이 막힌다 ${at}", at > 0.0 && at <= 100.0)
+int wrong = 0
+for i in (1..300) {
+    float x = dice.range(-900.0, 900.0)
+    float z = dice.range(-900.0, 900.0)
+    float y = one.heightAt(x, z)
+    posts.gather(x - 30.0, y, z - 30.0, x + 30.0, y + 40.0, z + 30.0)
+    int all = 0
+    for n in (0..count - 1) {
+        list<float> v = posts.posts
+        int p = n * 5
+        if (v[p] - v[p + 3] <= x + 30.0 && v[p] + v[p + 3] >= x - 30.0 && v[p + 2] - v[p + 3] <= z + 30.0 && v[p + 2] + v[p + 3] >= z - 30.0 && v[p + 1] <= y + 40.0 && v[p + 4] >= y) { all += 18 }
+    }
+    if (all != posts.found.len()) { wrong += 1 }
+}
+t.ok("기둥 모으기 ${wrong}", wrong == 0)
+int found = one.nearest("나무", trunk.at.x + 1.0, trunk.at.z, 10.0)
+t.ok("가까운 나무", found == count / 2)
+one.remove(found)
+t.ok("베면 지나간다", one.posts.count() == (count - 1) * 18 && one.nearest("나무", trunk.at.x + 1.0, trunk.at.z, 10.0) < 0)
+
+// 고치기
+float was = other.heightAt(0.0, 0.0)
+int edits = other.edits
+other.mesh(other.chunks[27], 0)
+other.raise(0.0, 0.0, 120.0, 50.0)
+t.ok("돋우기", fabs(other.heightAt(0.0, 0.0) - was - 50.0) < 0.001 && other.edits > edits && other.chunks[27].levels[0] == null)
+float hit = other.hull.ray(0.0, 1000.0, 0.0, 0.0, -1.0, 0.0, 3000.0)
+t.ok("돋운 땅에 부딪힌다", fabs(1000.0 - hit - was - 50.0) < 0.001)
+other.flatten(0.0, 0.0, 120.0, 30.0)
+t.ok("고르기", fabs(other.heightAt(20.0, 0.0) - 30.0) < 0.001)
+
+// 여러 시드: 바닷가에서 가장 높은 곳까지 걸을 수 있는가
+int lost = 0
+float dearest = 0.0
+for seed in (1..24) {
+    MikaTerrain.Terrain land = MikaTerrain.Terrain(seed, 2400.0, 96)
+    land.build()
+    list<int> areas = land.regions(45.0)
+    Vec3 low = land.lowest(areas)
+    Vec3 high = land.highest(areas)
+    began = time.now()
+    list<Vec3> path = land.route(low.x, low.z, high.x, high.z, 45.0)
+    dearest = maxFloat(dearest, time.now() - began)
+    bool sound = path.len() > 1 && high.y - low.y > 40.0
+    for i in (0..path.len() - 2) {
+        Vec3 step = path[i + 1].sub(path[i])
+        if (fabs(step.y) > sqrt(step.x * step.x + step.z * step.z) * 1.0001 || path[i].y <= land.sea) { sound = false }
+    }
+    if (!sound) {
+        lost += 1
+        print("시드 ${seed}: 길 ${path.len()} 높이 ${low.y} ~ ${high.y}")
+    }
+}
+print("길 찾기 가장 오래 걸린 것 ${int(dearest * 1000.0)} ms")
+t.ok("시드 24개에 길이 있다", lost == 0)
+
+for m in [MikaTerrain.pine(3), MikaTerrain.tree(3), MikaTerrain.boulder(3), MikaTerrain.tuft(3)] {
+    t.ok("심을 모양 ${m.triangles()}", m.problem() == "" && m.normals.len() == m.positions.len() && m.colors.len() == m.vertices() * 4)
+}
+// 그리기: 걸으며 둘러본다. 재는 것은 그리라고 시키는 데 드는 시간이고 그래픽 카드가 그리는 시간은 아니다
+gfx.Gfx g = gfx.Gfx(960, 540, "MikaTerrainTest", true)
+model.Project p = model.parseProject(`{"name":"t","dimension":3,"variables":{},"scenes":[{"name":"s","objects":[{"name":"땅","shape":"box","physics":"solid"}]}]}`) else null
+p.space = true
+runtime.Runner w = runtime.Runner(p, ".", blocks.Catalog(), sound.Sound(false))
+w.start("")
+MikaTerrain.Terrain wide = MikaTerrain.Terrain(7, 6000.0, 512)
+began = time.now()
+wide.build()
+for kind in ["pine", "tree", "rock"] { wide.scatter(MikaTerrain.ready(kind, 60.0)) }
+print("262144칸과 심은 것 ${wide.things.len()}개 만들기 ${int((time.now() - began) * 1000.0)} ms")
+w.actors[0].setTerrain(wide)
+float total = 0.0
+float slow = 0.0
+float first = 0.0
+for i in (0..900) {
+    float x = -1500.0 + float(i) * 3.0
+    w.actors[0].cameraDistance(400.0)
+    w.actors[0].cameraAngle(float(i) * 0.8, 15.0)
+    w.actors[0].cameraGoToXYZ(x, maxFloat(wide.heightAt(x, 0.0), 0.0) + 40.0, 0.0)
+    w.tick()
+    began = time.now()
+    w.draw(g, 0.0, 0.0, 960.0, 540.0)
+    float ms = (time.now() - began) * 1000.0
+    if (i == 0) { first = ms } else {
+        total += ms
+        slow = maxFloat(slow, ms)
+    }
+    g.sweepMeshes()
+}
+print("그리기 처음 ${first} ms, 그다음 평균 ${total / 900.0} ms, 가장 느린 것 ${slow} ms, 비디오 메모리 ${graphics.modelBytes() / 1048576} MB")
+t.ok("조각을 그렸다", graphics.modelCount() > 10 && w.log.len() == 0)
+t.ok("그리기 속도", total / 900.0 < 8.0)
+
+print("${t.good}개 통과, ${t.bad}개 실패")
+if (t.bad > 0) { os.exit(1) }

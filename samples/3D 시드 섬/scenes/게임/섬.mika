@@ -1,0 +1,34 @@
+import MikaEngine
+from project import Vars
+import MikaMath
+import MikaTerrain
+// 시드로 섬을 만들고, 바닷가에서 꼭대기까지 길을 내고, 나무와 바위와 풀을 심는다
+
+class Island : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("섬", "box")
+        Vars this.vars = vars
+        this.place(0, 0, 60, 60)
+        this.setColor("#ffffff")
+        this.physics = "solid"
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            MikaTerrain.Terrain land = MikaTerrain.Terrain(7, 3600.0, 256)
+            land.height = 420.0
+            land.build()
+            list<int> areas = land.regions(38.0)
+            MikaMath.Vec3 low = land.lowest(areas)
+            MikaMath.Vec3 high = land.highest(areas)
+            land.road(land.route(low.x, low.z, high.x, high.z, 38.0), 34.0)
+            land.scatter(MikaTerrain.ready("pine", 62.0))
+            land.scatter(MikaTerrain.ready("tree", 80.0))
+            land.scatter(MikaTerrain.ready("rock", 170.0))
+            land.scatter(MikaTerrain.ready("grass", 26.0))
+            this.setTerrain(land)
+            this.other("탐험가").goToXYZ(low.x, land.heightAt(low.x, low.z) + 40.0, low.z)
+            this.other("깃발").goToXYZ(high.x, land.heightAt(high.x, high.z) + 45.0, high.z)
+        })
+    }
+}

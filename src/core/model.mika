@@ -792,7 +792,7 @@ function ident(string name) -> string {
 function className(string name) -> string {
     string id = ident(name)
     id = id[0].upper() + id[1:]
-    return id in ["Vars", "MikaEngine", "MikaMath", "SNUWFIELD", "GameObject", "Settings"] ? id + "Object" : id
+    return id in ["Vars", "MikaEngine", "MikaMath", "MikaTerrain", "SNUWFIELD", "GameObject", "Settings"] ? id + "Object" : id
 }
 function classOf(Obj o) -> string { return o.cls != "" ? o.cls : className(o.name) }
 function freeVar(Project p, Names names, string base) -> string {
@@ -1054,6 +1054,8 @@ class Checker {
             if (!(v in blocks.tweenProps(this.p.space))) { this.bad("모르는 속성이에요: ${v}") }
         } else if (kind == "ease") {
             if (!(v in blocks.easeNames())) { this.bad("모르는 움직임이에요: ${v}") }
+        } else if (kind == "plant") {
+            if (!(v in ["pine", "tree", "rock", "grass"])) { this.bad("심을 수 없는 것이에요: ${v}") }
         } else if (kind == "mulop") {
             if (!(v in ["*=", "/="])) { this.bad("*= 나 /= 를 골라 주세요: ${v}") }
         } else if (kind == "setop") {

@@ -1,0 +1,24 @@
+import MikaEngine
+from project import Vars
+
+class Explorer : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("탐험가", "cylinder")
+        Vars this.vars = vars
+        this.place(0, 500, 24, 44)
+        this.setColor("#ff922b")
+        this.d = 24
+        this.physics = "body"
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.usePlatformer(2.6, 10)
+            this.useCapsule(50, 10)
+            this.cameraFollow("self")
+            this.cameraAngle(-20, 22)
+            this.cameraDistance(380)
+            this.cameraMouse(100)
+        })
+    }
+}

@@ -10,6 +10,7 @@
 | 핵심 | `src/core` | 그리기, 블록 목록, 블록과 코드 변환, 저장, 즉시 실행, 물리 | Mika | 편집기와 게임에 포함 |
 | 게임 모듈 | `src/MikaEngine.mika` | 게임이 `import MikaEngine`으로 쓰는 공개 API | Mika | 게임 빌드에 포함 |
 | 3D 수학과 메시 | `src/MikaMath.mika` | 벡터, 회전, 행렬, 광선, 잡음, 직접 만드는 메시. `docs/3D_MESH_AND_MATH.md` | Mika | 엔진과 게임 빌드에 포함 |
+| 3D 지형 | `src/MikaTerrain.mika` | 시드 지형, 조각과 세밀함, 심기, 길 찾기. `docs/3D_TERRAIN.md` | Mika | 엔진과 게임 빌드에 함께 들어감 |
 | CLI | `tools/cli` | 터미널에서 AI와 게임 만들기 | C#/.NET 10 | `mikaengine.exe` |
 | 시험 도구 | `tools/tester`, `tests` | 숨은 데스크톱에서 화면 시험 | C#/.NET 10 | `build.ps1 -Test` |
 

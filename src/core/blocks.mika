@@ -391,6 +391,8 @@ class Catalog {
         c = "표시"
         this.add("size_xyz", c, "setSizeXYZ", "크기  w {0} h {1} d {2}", [p("num", "60"), p("num", "60"), p("num", "60")], 0, "3D. 너비, 높이, 깊이")
         this.add("set_model", c, "setModel", "3D 모델 {0}", [p("model", "")], 0, "3D. 소스에 넣은 glb, gltf, obj 파일로 보인다. 먼저 로드해야 보인다")
+        this.add("make_terrain", c, "makeTerrain", "지형 만들기  시드 {0} 넓이 {1} 높이 {2}", [p("num", "1"), p("num", "3000"), p("num", "220")], 0, "3D. 시드가 같으면 같은 섬이 나온다. 보이는 땅 그대로 부딪힌다. 물의 높이는 이 오브젝트의 y다")
+        this.add("plant_terrain", c, "plantTerrain", "지형에 {0} 심기  간격 {1}", [p("plant", "pine"), p("num", "90")], 0, "3D. pine 바늘잎나무, tree 넓은잎나무, rock 바위, grass 풀. 알맞은 자리에만 심는다. 지형을 만든 다음에 쓴다")
         this.add("glow", c, "setGlow", "빛 내기 {0} 범위 {1}", [p("color", "#ffd8a8"), p("num", "300")], 0, "3D. 이 오브젝트가 둘레를 비춘다. 범위 0이면 끈다. 한 화면에 8개까지")
         this.add("gloss", c, "setGloss", "반짝임 {0}%", [p("num", "60")], 0, "3D. 0 무광, 100 매끈한 표면")
         c = "카메라"

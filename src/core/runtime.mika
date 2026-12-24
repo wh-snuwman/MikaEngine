@@ -988,6 +988,8 @@ class Runner : World {
         else if (op == "size_xyz") { a.setSizeXYZ(this.num(c, 0, a), this.num(c, 1, a), this.num(c, 2, a)) }
         else if (op == "use_capsule") { a.useCapsule(this.num(c, 0, a), this.num(c, 1, a)) }
         else if (op == "set_model") { a.setModel(raw) }
+        else if (op == "make_terrain") { a.makeTerrain(this.num(c, 0, a), this.num(c, 1, a), this.num(c, 2, a)) }
+        else if (op == "plant_terrain") { a.plantTerrain(raw, this.num(c, 1, a)) }
         else if (op == "glow") { a.setGlow(raw, this.num(c, 1, a)) }
         else if (op == "gloss") { a.setGloss(this.num(c, 0, a)) }
         else if (op == "camera_xyz") { a.cameraGoToXYZ(this.num(c, 0, a), this.num(c, 1, a), this.num(c, 2, a)) }

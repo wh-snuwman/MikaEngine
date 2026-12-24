@@ -7,6 +7,7 @@ import core.solid
 import core.space
 import core.world
 import MikaMath
+import MikaTerrain
 from core.model import Project
 from core.runtime import Runner
 from core.world import Actor, sinDeg, cosDeg, hypot
@@ -526,7 +527,7 @@ for pill in [false, true] {
     float worst = 0.0
     float deepest = 0.0
     float gone = 0.0
-    for seed in (1..12) {
+    for seed in (1..24) {
         MikaMath.Noise n = MikaMath.Noise(seed)
         MikaMath.MeshData rough = MikaMath.sheet(1600.0, 1600.0, 40, 40, function(float x, float z) -> float { return n.layers(x * 0.006, 0.5, z * 0.006, 4) * 260.0 })
         // 절반은 격자를 흩뜨려 일반 메시로 부딪힌다
@@ -670,6 +671,63 @@ run(w, 200)
 ms = (time.now() - t0) * 5.0
 print("3D 벽 301개, 움직이는 것 100개 한 틱: ${ms}ms")
 t.ok("3D 물리 속도", ms < 8.0)
+
+// 시드 지형: 길을 따라 바닷가에서 정상까지 걷는다. 나무에 막히고 땅을 뚫지 않는다
+for seed in (1..24) {
+    MikaTerrain.Terrain isle = MikaTerrain.Terrain(seed, 3000.0, 192)
+    isle.height = 360.0
+    list<int> areas = isle.regions(38.0)
+    MikaMath.Vec3 low = isle.lowest(areas)
+    MikaMath.Vec3 high = isle.highest(areas)
+    isle.road(isle.route(low.x, low.z, high.x, high.z, 38.0), 34.0)
+    isle.scatter(MikaTerrain.ready("pine", 60.0))
+    isle.scatter(MikaTerrain.ready("rock", 160.0))
+    list<MikaMath.Vec3> way = isle.route(low.x, low.z, high.x, high.z, 45.0)
+    w = onMesh(flatland(), walker(walks))
+    Actor land = named(w, "땅")
+    land.setTerrain(isle)
+    p = named(w, "p")
+    p.setSizeXYZ(24.0, 44.0, 24.0)
+    p.useCapsule(50.0, 10.0)
+    p.goToXYZ(low.x, isle.heightAt(low.x, low.z) + 40.0, low.z)
+    run(w, 60)
+    t.ok("지형에 선다 ${seed}", p.onGround && fabs(above(land, p)) < 6.0)
+    w.input.held["up"] = true
+    int at = 1
+    int ticks = 0
+    float under = 0.0
+    float began_ = time.now()
+    while (at < way.len() && ticks < 6000) {
+        float dx = way[at].x - p.x
+        float dz = way[at].z - p.z
+        if (dx * dx + dz * dz < 500.0) {
+            at += 1
+            continue
+        }
+        p.cameraAngle(MikaMath.atanDeg(0.0 - dx, 0.0 - dz), 20.0)
+        w.tick()
+        ticks += 1
+        under = minFloat(under, above(land, p))
+    }
+    float each = (time.now() - began_) * 1000.0 / float(maxInt(ticks, 1))
+    print("지형 ${seed}: ${ticks}틱에 ${int(p.y - low.y)} 높이, 심은 것 ${isle.things.len()}, 틱당 ${each}ms")
+    t.ok("길을 따라 정상까지 ${seed}: ${at}/${way.len()} ${p.x} ${p.y} ${p.z}", at == way.len() && p.y > high.y - 5.0)
+    t.ok("땅을 뚫지 않는다 ${seed} ${under}", under > -0.5)
+    release(w)
+    MikaTerrain.Thing trunk = null
+    for k in isle.things {
+        if (isle.plants[k.kind].name == "pine" && k.size > 1.0 && isle.slopeAt(k.at.x, k.at.z) < 12.0) { trunk = k }
+    }
+    if (trunk != null) {
+        p.cameraAngle(0.0, 20.0)
+        p.goToXYZ(trunk.at.x, isle.heightAt(trunk.at.x, trunk.at.z + 40.0) + 24.0, trunk.at.z + 40.0)
+        run(w, 20)
+        w.input.held["up"] = true
+        run(w, 6)
+        t.ok("나무에 막힌다 ${seed} ${p.z - trunk.at.z}", hypot(p.x - trunk.at.x, p.z - trunk.at.z) > 14.0)
+        release(w)
+    }
+}
 
 print("물리 통과 ${t.pass}, 실패 ${t.fail}")
 os.exit(t.fail == 0 ? 0 : 1)

@@ -8,8 +8,9 @@ import core.solid
 import core.sources
 import core.world
 import MikaMath
+import MikaTerrain
 from core.solid import Solid, Eye
-from core.gfx import Gfx, Color
+from core.gfx import Gfx, Color, parseColor
 from core.world import World, Actor, Space, Spark
 from core.input import Input
 
@@ -99,7 +100,7 @@ class Space3D : Space {
         if (still) { s.set(a.x, a.y, a.z, a.w, a.h, a.d, 0.0, 0.0, 0.0) } else { s.set(a.x, a.y, a.z, a.w, a.h, a.d, a.rx, a.ry, a.angle) }
     }
     // 삼각형으로 부딪히는 벽인가
-    function meshWall(Actor a) -> bool { return a.shape == "mesh" && a.mesh != null && a.isFloor() && a.physics != "box" }
+    function meshWall(Actor a) -> bool { return (a.shape == "mesh" && a.mesh != null || a.shape == "terrain") && a.isFloor() && a.physics != "box" }
     // 메시 벽이면 메시를, 아니면 probe에 상자를 맞춰 준다
     function solidOf(Actor a) -> Solid {
         if (!this.meshWall(a)) {
@@ -121,6 +122,10 @@ class Space3D : Space {
         if (fresh) { a.solid = solid.MeshSolid() }
         solid.MeshSolid s = a.solid as solid.MeshSolid
         list<float> stamp = s.stamp
+        if (a.shape == "terrain") {
+            if (stamp.len() == 0 || stamp[0] != float(a.terrain.edits)) { s.wear(a.terrain.hull, [float(a.terrain.edits)]) }
+            return fresh
+        }
         float sx = a.w / a.meshW
         float sy = a.h / a.meshH
         float sz = a.d / a.meshD
@@ -563,6 +568,9 @@ class Space3D : Space {
                 if (!this.ahead(a, mx / maxFloat(world.hypot(mx, mz), 0.0001), 0.0, mz / maxFloat(world.hypot(mx, mz), 0.0001), world.hypot(mx, mz))) { continue }
             }
             // 가파른 비탈은 곧은 벽으로 본다. 그래야 비비면서 기어오르지 못한다
+            float tx = nx
+            float ty = ny
+            float tz = nz
             if (a.physics != "mover" && (ny > 0.0 || steady)) {
                 float flat = world.hypot(nx, nz)
                 if (flat < 0.05) { return }
@@ -591,6 +599,8 @@ class Space3D : Space {
                 my -= ny * into
                 mz -= nz * into
             }
+            // 벽으로 본 비탈에 비스듬히 내려가면 진짜 면에 다시 걸려 멈춘다. 면에 닿지 않을 만큼만 내려간다
+            if (ty > 0.05 && ny == 0.0) { my = maxFloat(my, minFloat(0.0 - (mx * tx + mz * tz) / ty, 0.0)) }
             if (before && mx * bx + my * by + mz * bz < -0.00001) {
                 // 두 벽 사이의 구석: 두 면이 만나는 선을 따라서만 갈 수 있다
                 float cx = ny * bz - nz * by
@@ -904,11 +914,16 @@ class Space3D : Space {
         if (dy != 0.0) { this.drop(a, dy, walls, ledges) }
         // 비탈을 걸어 내려갈 때 공중에 뜨지 않게 붙여 준다
         if (settled && !a.onGround && a.vy <= 0.0 && a.my <= 0.0) {
+            // 알약은 내려가다 옆으로도 미끄러진다. 되돌릴 때 자리를 모두 되돌려야 벽 속에 남지 않는다
+            float x = a.x
             float y = a.y
+            float z = a.z
             float vy = a.vy
             this.drop(a, 0.0 - maxFloat(world.hypot(dx, dz) * 1.3 + 2.0, pill ? a.stepHigh : 0.0), walls, ledges)
             if (a.onGround) { a.vy = 0.0 } else {
+                a.x = x
                 a.y = y
+                a.z = z
                 a.vy = vy
             }
         }
@@ -1068,18 +1083,27 @@ class Space3D : Space {
             this.mesh(g, a)
             return
         }
+        if (a.shape == "terrain") {
+            this.terrain(g, a, alpha)
+            return
+        }
         string kind = a.shape == "sphere" || a.shape == "circle" ? "sphere" : (a.shape == "cylinder" ? "cylinder" : "box")
         graphics.setTexture3D(-1, 1.0, 1.0)
         graphics.drawModelScaled(g.basic(kind), a.x, a.y, a.z, a.rx, a.ry, a.angle, a.w, a.h, a.d)
     }
     // 소스의 파일. 로드하지 않았거나 없으면 붉거나 회색인 상자를 그리고 빈 글을 준다
     function fileOf(Gfx g, Actor a) -> string {
+        string path = this.pathOf(a, a.image)
+        if (path != "") { return path }
+        bool known = this.world.shelf().find(a.image) != null
+        if (!known || this.world.now != 0.0) { this.blank(g, a, known ? 0.9 : 0.6) }
+        return ""
+    }
+    function pathOf(Actor a, string image) -> string {
         World w = this.world
-        sources.Source src = w.shelf().find(a.image)
+        sources.Source src = w.shelf().find(image)
         if (src != null && (w.anySource || src.file in w.loaded)) { return w.shelf().path(src) }
-        if (src != null && w.now == 0.0) { return "" }
-        if (src != null) { w.note("${a.name}: '${src.name}' 소스를 로드하지 않고 썼어요") }
-        this.blank(g, a, src == null ? 0.6 : 0.9)
+        if (src != null && w.now != 0.0) { w.note("${a.name}: '${src.name}' 소스를 로드하지 않고 썼어요") }
         return ""
     }
     function blank(Gfx g, Actor a, float red) -> void {
@@ -1154,6 +1178,97 @@ class Space3D : Space {
         }
         graphics.setTexture3D(picture, 1.0, 1.0)
         graphics.drawModelScaled(handle, a.x, a.y, a.z, a.rx, a.ry, a.angle, a.w / a.meshW, a.h / a.meshH, a.d / a.meshD)
+    }
+    // 지형은 보이는 조각만, 먼 것일수록 성기게 그린다
+    function terrain(Gfx g, Actor a, float alpha) -> void {
+        MikaTerrain.Terrain t = a.terrain
+        Eye e = this.eye
+        float half = t.size / 2.0
+        float wide = t.cell * 32.0
+        list<float> b = solid.axesOf(a.rx, a.ry, a.angle)
+        // 지형에서 본 눈의 자리
+        float dx = e.x - a.x
+        float dy = e.y - a.y
+        float dz = e.z - a.z
+        float ex = dx * b[0] + dy * b[1] + dz * b[2]
+        float ey = dx * b[3] + dy * b[4] + dz * b[5]
+        float ez = dx * b[6] + dy * b[7] + dz * b[8]
+        float slantX = float(this.world.width) / 2.0 / e.lens
+        float slantY = float(this.world.height) / 2.0 / e.lens
+        float leanX = sqrt(1.0 + slantX * slantX)
+        float leanY = sqrt(1.0 + slantY * slantY)
+        // 한 화면에 새로 만드는 조각의 수를 묶어 둬야 걷는 동안 끊기지 않는다. 처음에는 다 만든다
+        int most = t.made == 0 ? 1000000 : t.made + 3
+        float tallest = 0.0
+        for p in t.plants { tallest = maxFloat(tallest, p.span) }
+        list<MikaTerrain.Chunk> near = []
+        list<float> fars = []
+        this.layers(g, a)
+        for k in t.chunks {
+            float x = float(k.col) * t.cell - half
+            float z = float(k.row) * t.cell - half
+            float ox = maxFloat(maxFloat(x - ex, ex - x - wide), 0.0)
+            float oy = maxFloat(maxFloat(k.low - ey, ey - k.high), 0.0)
+            float oz = maxFloat(maxFloat(z - ez, ez - z - wide), 0.0)
+            float far = sqrt(ox * ox + oy * oy + oz * oz)
+            // 둘러싼 공이 화면 밖이면 건너뛴다
+            float mx = x + wide / 2.0
+            float my = (k.low + k.high + tallest) / 2.0
+            float mz = z + wide / 2.0
+            float high = (k.high - k.low + tallest) / 2.0 + t.cell * 8.0
+            float r = sqrt(wide * wide / 2.0 + high * high) + tallest
+            float cx = a.x + b[0] * mx + b[3] * my + b[6] * mz - e.x
+            float cy = a.y + b[1] * mx + b[4] * my + b[7] * mz - e.y
+            float cz = a.z + b[2] * mx + b[5] * my + b[8] * mz - e.z
+            float ahead = cx * e.ahead[0] + cy * e.ahead[1] + cz * e.ahead[2]
+            if (ahead < 0.0 - r) { continue }
+            if (fabs(cx * e.right[0] + cy * e.right[1] + cz * e.right[2]) > ahead * slantX + r * leanX) { continue }
+            if (fabs(cx * e.up[0] + cy * e.up[1] + cz * e.up[2]) > ahead * slantY + r * leanY) { continue }
+            int level = t.levelFor(k, far)
+            if (k.levels[level] == null && t.made >= most) {
+                // 만들어 둔 것 가운데 가장 가까운 세밀함으로 잠시 버틴다
+                int other = -1
+                for i in (0..3) {
+                    if (k.levels[i] != null && (other < 0 || absInt(i - level) < absInt(other - level))) { other = i }
+                }
+                level = other >= 0 ? other : (k.shown >= 0 ? level : 3)
+            }
+            k.shown = level
+            int handle = g.mesh(t.mesh(k, level))
+            if (handle >= 0) { graphics.drawModelScaled(handle, a.x, a.y, a.z, a.rx, a.ry, a.angle, 1.0, 1.0, 1.0) }
+            near.push(k)
+            fars.push(far)
+        }
+        graphics.useLayers3D(false, 0.0)
+        most = maxInt(most, t.made + 3)
+        for i in (0..near.len() - 1) {
+            if (near[i].things.len() == 0) { continue }
+            bool some = false
+            for p in t.plants { some = some || fars[i] < p.far }
+            if (!some || near[i].plants.len() != t.plants.len() && t.made >= most) { continue }
+            list<MikaMath.MeshData> all = t.plantsOf(near[i])
+            for n in (0..all.len() - 1) {
+                if (all[n] == null || fars[i] >= t.plants[n].far) { continue }
+                int handle = g.mesh(all[n])
+                if (handle >= 0) { graphics.drawModelScaled(handle, a.x, a.y, a.z, a.rx, a.ry, a.angle, 1.0, 1.0, 1.0) }
+            }
+        }
+    }
+    // 바닥의 재질 넷
+    function layers(Gfx g, Actor a) -> void {
+        list<MikaTerrain.Ground> all = a.terrain.ground
+        for i in (0..3) {
+            if (i >= all.len()) { break }
+            Color c = parseColor(all[i].color)
+            int picture = -1
+            if (all[i].image != "") {
+                string path = this.pathOf(a, all[i].image)
+                if (path != "") { picture = g.image(path) }
+            }
+            graphics.setLayer3D(i, c.r, c.g, c.b, picture, maxFloat(all[i].size, 0.01))
+        }
+        graphics.setTexture3D(-1, 1.0, 1.0)
+        graphics.useLayers3D(true, a.terrain.grain)
     }
     // 발밑의 둥근 그림자. 어디에 떨어질지 알 수 있다
     function shadow(Gfx g, Actor a, list<Actor> floors) -> void {

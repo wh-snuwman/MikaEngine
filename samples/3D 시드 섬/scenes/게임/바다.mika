@@ -1,0 +1,14 @@
+import MikaEngine
+from project import Vars
+
+class Sea : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("바다", "box")
+        Vars this.vars = vars
+        this.place(0, -10, 9000, 20)
+        this.setColor("#339af0")
+        this.d = 9000
+        this.alpha = 0.9
+        this.gloss = 0.7
+    }
+}

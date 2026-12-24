@@ -159,10 +159,13 @@ class Star : MikaEngine.GameObject {
 - this.attachXYZ(이름, float, float, float): 3D. 그 오브젝트가 도는 대로 함께 돈다. 무기, 모자
 - this.spawnXYZ(이름, float, float, float): 3D. 처음 상태의 오브젝트를 그 자리에 새로 만든다
 - this.launchUp(이름, float, float, float): 3D. 각도는 바닥에서 본 방향(dir), 위아래는 +면 위쪽
+- this.useCapsule(float, float): 3D. 상자 대신 둥근 몸으로 부딪혀 울퉁불퉁한 땅을 매끄럽게 걷는다. 비탈보다 가파르면 미끄러지고, 턱보다 낮은 것은 그냥 오른다
 - this.setVelocityXYZ(float, float, float): 3D. 프레임마다 움직이는 양
 - this.addVelocityXYZ(float, float, float): 3D. 밀기, 넉백
 - this.setSizeXYZ(float, float, float): 3D. 너비, 높이, 깊이
 - this.setModel(string): 3D. 소스에 넣은 glb, gltf, obj 파일로 보인다. 먼저 로드해야 보인다
+- this.makeTerrain(float, float, float): 3D. 시드가 같으면 같은 섬이 나온다. 보이는 땅 그대로 부딪힌다. 물의 높이는 이 오브젝트의 y다
+- this.plantTerrain(string, float): 3D. pine 바늘잎나무, tree 넓은잎나무, rock 바위, grass 풀. 알맞은 자리에만 심는다. 지형을 만든 다음에 쓴다
 - this.setGlow(string, float): 3D. 이 오브젝트가 둘레를 비춘다. 범위 0이면 끈다. 한 화면에 8개까지
 - this.setGloss(float): 3D. 0 무광, 100 매끈한 표면
 - this.cameraGoToXYZ(float, float, float): 3D. 따라가기를 끄고 그곳을 가운데에 둔다

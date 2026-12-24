@@ -47,7 +47,7 @@ function ownModule(string rest) -> bool {
     }
     int n = 0
     while (n < rest.len() && (isWord(rest[n]) || rest[n] == ".")) { n += 1 }
-    return rest[0:n] in ["MikaEngine", "MikaMath", "project", "json", "graphics"]
+    return rest[0:n] in ["MikaEngine", "MikaMath", "MikaTerrain", "project", "json", "graphics"]
 }
 // 파일, 프로그램, 인터넷을 다루거나 게임 폴더 밖의 코드를 쓰는 곳. 문자열 안의 ${ }에도 코드가 들어가므로 글 전체를 본다
 function risks(string text) -> list<string> {

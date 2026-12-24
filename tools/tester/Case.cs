@@ -30,6 +30,7 @@ sealed record Case(string Id, string Name, string? Script, string Sample, string
             new("engine", "실행기", null, "", Path.Combine(root, @"bin\engine_test.exe"), "", true),
             new("physics", "물리", null, "", Path.Combine(root, @"bin\physics_test.exe"), "", true),
             new("math", "수학", null, "", Path.Combine(root, @"bin\math_test.exe"), "", true),
+            new("terrain", "지형", null, "", Path.Combine(root, @"bin\terrain_test.exe"), "", true),
         };
         foreach (string file in Directory.GetFiles(Path.Combine(root, "tests"), "ui_*.txt").Order())
         {

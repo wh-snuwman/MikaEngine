@@ -1,0 +1,12 @@
+import MikaEngine
+from project import Vars
+
+class Flag : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("깃발", "cylinder")
+        Vars this.vars = vars
+        this.place(0, 400, 8, 90)
+        this.setColor("#fa5252")
+        this.d = 8
+    }
+}

@@ -9,7 +9,7 @@ if (-not (Test-Path $mika)) { throw "mika 컴파일러를 찾을 수 없어요. 
 $env:CCC_OVERRIDE_OPTIONS = "#+-limm32 +-ldwmapi +-lwinmm +src/assets/icon.o"
 New-Item -ItemType Directory bin -Force | Out-Null
 $jobs = @(@("src\main.mika", "bin\editor.exe"), @("src\mikasound.mika", "bin\mikasound-new.exe"))
-if ($Test) { $jobs += , @("src\engine_test.mika", "bin\engine_test.exe"); $jobs += , @("src\physics_test.mika", "bin\physics_test.exe"); $jobs += , @("src\math_test.mika", "bin\math_test.exe") }
+if ($Test) { $jobs += , @("src\engine_test.mika", "bin\engine_test.exe"); $jobs += , @("src\physics_test.mika", "bin\physics_test.exe"); $jobs += , @("src\math_test.mika", "bin\math_test.exe"); $jobs += , @("src\terrain_test.mika", "bin\terrain_test.exe") }
 $running = foreach ($j in $jobs) {
     $p = Start-Process $mika "build $($j[0]) -o $($j[1])" -NoNewWindow -PassThru
     $null = $p.Handle   # ExitCode를 읽으려면 핸들을 잡아 둬야 한다

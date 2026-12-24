@@ -1,0 +1,17 @@
+import MikaEngine
+from project import Vars
+import "섬.mika" as o1
+import "바다.mika" as o2
+import "깃발.mika" as o3
+import "탐험가.mika" as o4
+import "안내.mika" as o5
+
+// 먼저 쓴 것이 뒤에 그려진다
+function build(MikaEngine.Game game, Vars vars) -> void {
+    game.background = "#a5d8ff"
+    game.add(function() -> MikaEngine.GameObject { return o1.Island(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o2.Sea(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o3.Flag(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o4.Explorer(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o5.Hint(vars) })
+}

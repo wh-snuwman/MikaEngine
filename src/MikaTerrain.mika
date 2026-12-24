@@ -1,0 +1,1092 @@
+// 시드로 만드는 땅. 게임에서 import MikaTerrain 으로 쓴다. 만든 땅은 오브젝트의 setTerrain에 준다.
+//
+// 땅은 네모난 격자이고 가운데가 (0, 0)이다. 높이 0에서 sea가 물의 높이다.
+// 같은 시드와 설정이면 언제나 같은 땅이 나온다. 만드는 법이 바뀌면 version이 오른다.
+// 보이는 것은 조각(32칸)으로 나눠 먼 것일수록 성기게 그리고, 부딪히는 것은 늘 가장 촘촘한 격자다.
+import MikaMath
+import core.shell
+from MikaMath import Vec3, MeshData, Noise, vec
+
+function version() -> int { return 1 }
+function piece() -> int { return 32 }
+
+// 바닥의 재질. 그림이 없으면 색만 쓴다
+class Ground {
+    function init(string color, string image, float size) {
+        string this.color = color
+        string this.image = image       // 소스 이름
+        float this.size = size          // 그림 한 장이 덮는 길이
+    }
+}
+// 땅에 심는 것 한 가지
+class Plant {
+    // gap은 서로 떨어지는 가장 가까운 거리
+    function init(string name, list<MeshData> shapes, float gap) {
+        string this.name = name
+        list<MeshData> this.shapes = shapes
+        float this.gap = gap
+        float this.chance = 1.0         // 자리마다 심을 확률
+        float this.low = 0.0            // 물에서 잰 높이가 이 사이일 때만
+        float this.high = 1000000000.0
+        float this.steep = 35.0         // 이보다 가파르면 심지 않는다
+        list<string> this.biomes = []   // 비우면 어디나
+        float this.small = 0.8          // 크기의 범위
+        float this.big = 1.25
+        float this.sink = 0.0           // 땅에 묻는 깊이
+        float this.far = 3000.0         // 이보다 멀면 그리지 않는다
+        // 몸이 부딪히는 기둥. 0이면 지나갈 수 있다
+        float this.thick = 0.0
+        float this.tall = 0.0
+        float this.span = 0.0           // reach의 답. 심을 때 잰다
+    }
+    // 가장 큰 것이 자리에서 뻗는 거리
+    function reach() -> float {
+        float most = 0.0
+        for m in this.shapes {
+            for v in m.positions { most = maxFloat(most, fabs(v)) }
+        }
+        return most * this.big
+    }
+}
+// 바로 쓸 수 있는 것: pine tree rock grass
+function ready(string kind, float gap) -> Plant {
+    list<MeshData> shapes = []
+    for i in (1..4) { shapes.push(kind == "rock" ? boulder(i) : (kind == "grass" ? tuft(i) : (kind == "tree" ? tree(i) : pine(i)))) }
+    Plant p = Plant(kind, shapes, gap)
+    if (kind == "rock") {
+        p.low = -20.0
+        p.steep = 60.0
+        p.small = 0.5
+        p.big = 1.8
+        p.thick = 15.0
+        p.tall = 17.0
+        p.far = 2200.0
+        p.sink = 3.0
+        return p
+    }
+    p.biomes = kind == "pine" ? ["숲"] : (kind == "tree" ? ["풀밭"] : ["숲", "풀밭"])
+    if (kind == "grass") {
+        p.far = 700.0
+        p.steep = 40.0
+        return p
+    }
+    p.thick = 5.0
+    p.tall = 90.0
+    return p
+}
+class Thing {
+    function init(int kind, int shape, Vec3 at, float turn, float size) {
+        int this.kind = kind            // plants의 차례
+        int this.shape = shape
+        Vec3 this.at = at
+        float this.turn = turn
+        float this.size = size
+        int this.chunk = 0
+        bool this.gone = false
+    }
+}
+class Chunk {
+    function init(int col, int row) {
+        int this.col = col              // 첫 칸
+        int this.row = row
+        float this.low = 0.0
+        float this.high = 0.0
+        list<MeshData> this.levels = [] // 촘촘한 것부터. 아직 안 만든 것은 null
+        list<MeshData> this.plants = [] // 심은 것의 종류마다
+        int this.shown = -1             // 지금 그리는 세밀함
+        list<int> this.things = []
+        for i in (0..3) { this.levels.push(null) }
+    }
+}
+
+// 심은 것의 기둥. 육각기둥으로 부딪힌다
+class Posts : shell.Shell {
+    function init() {
+        super.init()
+        list<float> this.posts = []     // 하나에 x, 밑, z, 반지름, 꼭대기
+        dict<int:list<int>> this.cells = {}
+        float this.wide = 1.0           // 칸의 크기
+        float this.fat = 0.0            // 가장 굵은 반지름
+        list<float> this.ring = []
+        for i in (0..6) {
+            this.ring.push(MikaMath.cosDeg(float(i) * 60.0))
+            this.ring.push(MikaMath.sinDeg(float(i) * 60.0))
+        }
+    }
+    function count() -> int { return this.posts.len() / 5 * 18 }
+    function cellOf(float x, float z) -> int { return int(floor(z / this.wide)) * 100000 + int(floor(x / this.wide)) }
+    function plant(float x, float y, float z, float r, float top) -> void {
+        int n = this.posts.len() / 5
+        for v in [x, y, z, r, top] { this.posts.push(v) }
+        this.fat = maxFloat(this.fat, r)
+        int c = this.cellOf(x, z)
+        if (!(c in this.cells)) { this.cells[c] = [] }
+        this.cells[c].push(n)
+        list<float> lo = [x - r, y, z - r]
+        list<float> hi = [x + r, top, z + r]
+        for k in (0..2) {
+            this.low[k] = n == 0 ? lo[k] : minFloat(this.low[k], lo[k])
+            this.high[k] = n == 0 ? hi[k] : maxFloat(this.high[k], hi[k])
+        }
+    }
+    function load(int i) -> void {
+        int p = i / 18 * 5
+        int k = i % 18
+        list<float> v = this.posts
+        list<float> w = this.ring
+        int s = k < 12 ? k / 2 : k - 12
+        float r = v[p + 3]
+        float x0 = v[p] + w[s * 2] * r
+        float z0 = v[p + 2] - w[s * 2 + 1] * r
+        float x1 = v[p] + w[s * 2 + 2] * r
+        float z1 = v[p + 2] - w[s * 2 + 3] * r
+        float low = v[p + 1]
+        float top = v[p + 4]
+        this.ax = x0
+        this.az = z0
+        this.bx = x1
+        this.bz = z1
+        if (k >= 12) {
+            this.ay = top
+            this.by = top
+            this.cx = v[p]
+            this.cy = top
+            this.cz = v[p + 2]
+            this.nx = 0.0
+            this.ny = 1.0
+            this.nz = 0.0
+            return
+        }
+        this.ay = low
+        if (k % 2 == 0) {
+            this.by = low
+            this.cx = x1
+            this.cy = top
+            this.cz = z1
+        } else {
+            this.by = top
+            this.cx = x0
+            this.cy = top
+            this.cz = z0
+        }
+        this.nx = (w[s * 2] + w[s * 2 + 2]) / 1.7320508075688772
+        this.ny = 0.0
+        this.nz = 0.0 - (w[s * 2 + 1] + w[s * 2 + 3]) / 1.7320508075688772
+    }
+    function gather(float x0, float y0, float z0, float x1, float y1, float z1) -> void {
+        this.found = []
+        if (this.posts.len() == 0 || y1 < this.low[1] || y0 > this.high[1]) { return }
+        list<float> v = this.posts
+        x0 = maxFloat(x0, this.low[0])
+        x1 = minFloat(x1, this.high[0])
+        z0 = maxFloat(z0, this.low[2])
+        z1 = minFloat(z1, this.high[2])
+        if (x0 > x1 || z0 > z1) { return }
+        for r in (int(floor((z0 - this.fat) / this.wide))..int(floor((z1 + this.fat) / this.wide))) {
+            for c in (int(floor((x0 - this.fat) / this.wide))..int(floor((x1 + this.fat) / this.wide))) {
+                int cell = r * 100000 + c
+                if (!(cell in this.cells)) { continue }
+                for n in this.cells[cell] {
+                    int p = n * 5
+                    float k = v[p + 3]
+                    if (v[p] - k > x1 || v[p] + k < x0 || v[p + 2] - k > z1 || v[p + 2] + k < z0 || v[p + 1] > y1 || v[p + 4] < y0) { continue }
+                    for i in (0..17) { this.found.push(n * 18 + i) }
+                }
+            }
+        }
+    }
+    function ray(float x, float y, float z, float ux, float uy, float uz, float far) -> float {
+        float best = -1.0
+        this.hit = -1
+        list<float> v = this.posts
+        float flat = ux * ux + uz * uz
+        for n in (0..v.len() / 5 - 1) {
+            int p = n * 5
+            // 위에서 본 선이 기둥의 원을 지나는가
+            float dx = v[p] - x
+            float dz = v[p + 2] - z
+            float t = flat < 0.000000000001 ? 0.0 : maxFloat((dx * ux + dz * uz) / flat, 0.0)
+            float ox = dx - ux * t
+            float oz = dz - uz * t
+            float r = v[p + 3]
+            if (ox * ox + oz * oz > r * r || t * sqrt(flat) - r > far) { continue }
+            for i in (0..17) {
+                this.load(n * 18 + i)
+                float d = this.pierce(x, y, z, ux, uy, uz)
+                if (d >= 0.0 && d <= far) {
+                    far = d
+                    best = d
+                    this.hit = n * 18 + i
+                }
+            }
+        }
+        return best
+    }
+}
+// 땅과 기둥을 한 벽으로
+class Both : shell.Shell {
+    function init(shell.Field land, Posts posts) {
+        super.init()
+        shell.Field this.land = land
+        Posts this.posts = posts
+        this.bounds()
+    }
+    function bounds() -> void {
+        bool some = this.posts.posts.len() > 0
+        for k in (0..2) {
+            this.low[k] = some ? minFloat(this.land.low[k], this.posts.low[k]) : this.land.low[k]
+            this.high[k] = some ? maxFloat(this.land.high[k], this.posts.high[k]) : this.land.high[k]
+        }
+    }
+    function count() -> int { return this.land.count() + this.posts.count() }
+    function load(int i) -> void {
+        int n = this.land.count()
+        shell.Shell s = this.land
+        if (i >= n) {
+            s = this.posts
+            i -= n
+        }
+        s.load(i)
+        this.ax = s.ax
+        this.ay = s.ay
+        this.az = s.az
+        this.bx = s.bx
+        this.by = s.by
+        this.bz = s.bz
+        this.cx = s.cx
+        this.cy = s.cy
+        this.cz = s.cz
+        this.nx = s.nx
+        this.ny = s.ny
+        this.nz = s.nz
+    }
+    function gather(float x0, float y0, float z0, float x1, float y1, float z1) -> void {
+        this.land.gather(x0, y0, z0, x1, y1, z1)
+        this.found = this.land.found
+        this.posts.gather(x0, y0, z0, x1, y1, z1)
+        int n = this.land.count()
+        for i in this.posts.found { this.found.push(n + i) }
+    }
+    function ray(float x, float y, float z, float ux, float uy, float uz, float far) -> float {
+        float a = this.land.ray(x, y, z, ux, uy, uz, far)
+        float b = this.posts.ray(x, y, z, ux, uy, uz, a >= 0.0 ? a : far)
+        this.hit = b >= 0.0 ? this.land.count() + this.posts.hit : this.land.hit
+        return b >= 0.0 ? b : a
+    }
+}
+
+class Terrain {
+    // size는 한 변의 길이, cells는 한 변의 칸 수(32의 배수로 올린다)
+    function init(int seed, float size, int cells) {
+        int this.seed = seed
+        float this.size = maxFloat(size, 1.0)
+        int this.cells = maxInt((cells + 31) / 32, 1) * 32
+        float this.cell = this.size / float(this.cells)
+        // 만들기 전에 고치는 설정
+        float this.height = 220.0       // 가장 높은 산의 대략의 높이
+        float this.sea = 0.0
+        float this.wave = this.size / 3.0   // 언덕 하나의 너비
+        int this.layers = 5             // 잔 굴곡의 겹
+        float this.ridge = 0.6          // 산등성이. 0이면 언덕뿐
+        float this.warp = 0.35          // 구불구불한 정도
+        float this.island = 1.0         // 1이면 가장자리가 바다에 잠긴다
+        int this.steps = 0              // 층진 고원의 수. 0이면 없다
+        int this.erosion = 3            // 가파른 곳을 무너뜨리는 횟수
+        float this.talus = 48.0         // 무너지는 각도
+        // 재질: 모래, 풀, 바위, 눈
+        list<Ground> this.ground = [Ground("#e3cf95", "", 120.0), Ground("#6fa64a", "", 120.0), Ground("#857a70", "", 160.0), Ground("#f4f7fb", "", 160.0)]
+        float this.grain = 0.35         // 얼룩
+        float this.near = 1.6           // 이 조각 수만큼 가까우면 가장 촘촘하다
+
+        list<float> this.tall = []      // 꼭짓점의 높이
+        list<float> this.path = []      // 길이 난 정도 0~1
+        Noise this.noise = Noise(seed)
+        Noise this.wet = Noise(seed + 7919)
+        list<Chunk> this.chunks = []
+        int this.across = this.cells / 32
+        list<Plant> this.plants = []
+        list<Thing> this.things = []
+        shell.Field this.land = null
+        Posts this.posts = Posts()
+        Both this.hull = null
+        int this.edits = 0              // 충돌 모양이 바뀔 때마다 오른다
+        bool this.built = false
+        int this.made = 0               // 만든 조각 메시의 수 (재 보는 용도)
+    }
+
+    // ---- 만들기 ----
+
+    // 높이를 스스로 정하려면 이 함수를 고쳐 쓴다
+    function shape(float x, float z) -> float {
+        float k = 1.0 / this.wave
+        float px = x * k
+        float pz = z * k
+        float bend = this.noise.layers(px * 0.8 + 31.7, 4.2, pz * 0.8, 2) * this.warp
+        float turn = this.noise.layers(px * 0.8, 9.1, pz * 0.8 + 17.3, 2) * this.warp
+        px += bend
+        pz += turn
+        float hill = this.noise.layers(px, 0.5, pz, this.layers) * 0.75 + 0.22
+        float spread = MikaMath.smooth(-0.15, 0.35, this.noise.at(px * 0.6 + 5.5, 2.5, pz * 0.6 + 8.5))
+        float crest = this.noise.ridges(px * 1.1 + 12.4, 6.5, pz * 1.1, this.layers)
+        float y = hill * 0.5 + crest * crest * crest * spread * this.ridge * 1.3
+        if (this.steps > 0) {
+            float s = y * float(this.steps)
+            y = (floor(s) + MikaMath.smooth(0.55, 1.0, s - floor(s))) / float(this.steps)
+        }
+        if (this.island > 0.0) {
+            float far = sqrt(x * x + z * z) / (this.size / 2.0)
+            y = MikaMath.mix(y, -0.22, MikaMath.smooth(0.5, 0.95, far) * minFloat(this.island, 1.0))
+        }
+        return this.sea + y * this.height
+    }
+    function build() -> void {
+        if (this.built) { return }
+        this.built = true
+        int wide = this.cells + 1
+        float half = this.size / 2.0
+        this.tall = []
+        this.path = []
+        for r in (0..this.cells) {
+            for c in (0..this.cells) {
+                float y = this.shape(float(c) * this.cell - half, float(r) * this.cell - half)
+                this.tall.push(y == y && fabs(y) < 1000000.0 ? y : 0.0)
+                this.path.push(0.0)
+            }
+        }
+        for i in (1..this.erosion) { this.crumble() }
+        this.chunks = []
+        for r in (0..this.across - 1) {
+            for c in (0..this.across - 1) { this.chunks.push(Chunk(c * 32, r * 32)) }
+        }
+        for k in this.chunks { this.measure(k) }
+        this.land = shell.Field(this.cells, this.cells, 0.0 - half, 0.0 - half, this.cell, this.cell)
+        this.land.tall = this.tall
+        this.land.settle()
+        this.posts.wide = maxFloat(this.cell * 4.0, 1.0)
+        this.hull = Both(this.land, this.posts)
+        this.edits += 1
+    }
+    // 너무 가파른 곳의 흙을 가장 낮은 이웃으로 옮긴다
+    function crumble() -> void {
+        float most = MikaMath.sinDeg(this.talus) / MikaMath.cosDeg(this.talus) * this.cell
+        int wide = this.cells + 1
+        list<float> t = this.tall
+        for r in (1..this.cells - 1) {
+            for c in (1..this.cells - 1) {
+                int i = r * wide + c
+                int best = i
+                for o in [i - 1, i + 1, i - wide, i + wide] {
+                    if (t[o] < t[best]) { best = o }
+                }
+                float over = t[i] - t[best] - most
+                if (over > 0.0) {
+                    t[i] -= over * 0.5
+                    t[best] += over * 0.5
+                }
+            }
+        }
+    }
+    function measure(Chunk k) -> void {
+        int wide = this.cells + 1
+        for r in (k.row..k.row + 32) {
+            for c in (k.col..k.col + 32) {
+                float y = this.tall[r * wide + c]
+                if (r == k.row && c == k.col || y < k.low) { k.low = y }
+                if (r == k.row && c == k.col || y > k.high) { k.high = y }
+            }
+        }
+    }
+
+    // ---- 묻기 ----
+
+    // 그 자리의 높이. 부딪히는 땅과 똑같다. 땅 밖이면 가장자리의 높이
+    function heightAt(float x, float z) -> float {
+        this.build()
+        int wide = this.cells + 1
+        float half = this.size / 2.0
+        float u = MikaMath.clamp((x + half) / this.cell, 0.0, float(this.cells))
+        float v = MikaMath.clamp((z + half) / this.cell, 0.0, float(this.cells))
+        int c = minInt(int(u), this.cells - 1)
+        int r = minInt(int(v), this.cells - 1)
+        u -= float(c)
+        v -= float(r)
+        int a = r * wide + c
+        int b = a + wide
+        list<float> t = this.tall
+        if (u + v <= 1.0) { return t[a] + (t[a + 1] - t[a]) * u + (t[b] - t[a]) * v }
+        return t[b + 1] + (t[b] - t[b + 1]) * (1.0 - u) + (t[a + 1] - t[b + 1]) * (1.0 - v)
+    }
+    function normalAt(float x, float z) -> Vec3 {
+        float e = this.cell
+        return vec(this.heightAt(x - e, z) - this.heightAt(x + e, z), 2.0 * e, this.heightAt(x, z - e) - this.heightAt(x, z + e)).unit()
+    }
+    // 기운 각도
+    function slopeAt(float x, float z) -> float { return MikaMath.acosDeg(this.normalAt(x, z).y) }
+    function inside(float x, float z) -> bool { return fabs(x) <= this.size / 2.0 && fabs(z) <= this.size / 2.0 }
+    // 바다 해변 풀밭 숲 바위 눈
+    function biomeAt(float x, float z) -> string {
+        float y = this.heightAt(x, z) - this.sea
+        if (y < 0.0) { return "바다" }
+        if (this.slopeAt(x, z) > 40.0) { return "바위" }
+        if (y > this.height * 0.62) { return "눈" }
+        if (y < this.height * 0.04) { return "해변" }
+        return this.wetAt(x, z) > 0.0 ? "숲" : "풀밭"
+    }
+    function wetAt(float x, float z) -> float { return this.wet.layers(x * 2.2 / this.wave, 3.5, z * 2.2 / this.wave, 2) }
+
+    // ---- 고치기 ----
+
+    // 바뀐 네모 안의 조각을 다시 만들게 한다
+    function touched(float x0, float z0, float x1, float z1) -> void {
+        float half = this.size / 2.0
+        float wide = this.cell * 32.0
+        // 옆 조각의 법선도 바뀌므로 한 칸 넓게 본다
+        for i in (0..this.chunks.len() - 1) {
+            Chunk k = this.chunks[i]
+            float x = float(k.col) * this.cell - half
+            float z = float(k.row) * this.cell - half
+            if (x > x1 + this.cell || x + wide < x0 - this.cell || z > z1 + this.cell || z + wide < z0 - this.cell) { continue }
+            k.levels = [null, null, null, null]
+            k.plants = []
+            this.measure(k)
+        }
+        for t in this.things {
+            if (t.at.x >= x0 && t.at.x <= x1 && t.at.z >= z0 && t.at.z <= z1) { t.at.y = this.heightAt(t.at.x, t.at.z) - this.plants[t.kind].sink * t.size }
+        }
+        this.land.settle()
+        this.repost()
+    }
+    function repost() -> void {
+        Posts p = Posts()
+        p.wide = this.posts.wide
+        for t in this.things {
+            Plant k = this.plants[t.kind]
+            if (!t.gone && k.thick > 0.0) { p.plant(t.at.x, t.at.y - this.cell, t.at.z, k.thick * t.size, t.at.y + k.tall * t.size) }
+        }
+        this.posts = p
+        this.hull = Both(this.land, p)
+        this.edits += 1
+    }
+    // 둥글게 돋우거나(+) 판다(-)
+    function raise(float x, float z, float radius, float amount) -> void {
+        this.brush(x, z, radius, function(float y, float k) -> float { return y + amount * k })
+    }
+    // 둥글게 고른다
+    function flatten(float x, float z, float radius, float y) -> void {
+        this.brush(x, z, radius, function(float now, float k) -> float { return MikaMath.mix(now, y, minFloat(k * 2.0, 1.0)) })
+    }
+    // k는 가운데 1, 가장자리 0
+    function brush(float x, float z, float radius, function(float, float) -> float change) -> void {
+        this.build()
+        float half = this.size / 2.0
+        int wide = this.cells + 1
+        int c0 = maxInt(int((x - radius + half) / this.cell), 0)
+        int c1 = minInt(int((x + radius + half) / this.cell) + 1, this.cells)
+        int r0 = maxInt(int((z - radius + half) / this.cell), 0)
+        int r1 = minInt(int((z + radius + half) / this.cell) + 1, this.cells)
+        for r in (r0..r1) {
+            for c in (c0..c1) {
+                float dx = float(c) * this.cell - half - x
+                float dz = float(r) * this.cell - half - z
+                float far = sqrt(dx * dx + dz * dz) / maxFloat(radius, 0.001)
+                if (far < 1.0) { this.tall[r * wide + c] = change(this.tall[r * wide + c], 1.0 - MikaMath.smooth(0.0, 1.0, far)) }
+            }
+        }
+        this.touched(x - radius, z - radius, x + radius, z + radius)
+    }
+    // 점들을 잇는 길을 낸다. 길의 높이는 점의 높이를 고르게 잇고, 물보다는 높다
+    function road(list<Vec3> points, float width) -> void {
+        this.build()
+        if (points.len() < 2) { return }
+        float half = this.size / 2.0
+        int wide = this.cells + 1
+        float reach = maxFloat(width, this.cell) * 1.5 + this.cell
+        // 가장 가까운 토막 하나만 따르도록 거리를 간직한다
+        list<float> near = []
+        list<float> want = []
+        for v in this.tall {
+            near.push(reach)
+            want.push(0.0)
+        }
+        for i in (0..points.len() - 2) {
+            Vec3 a = points[i]
+            Vec3 b = points[i + 1]
+            float dx = b.x - a.x
+            float dz = b.z - a.z
+            float n = dx * dx + dz * dz
+            for r in (maxInt(int((minFloat(a.z, b.z) - reach + half) / this.cell), 0)..minInt(int((maxFloat(a.z, b.z) + reach + half) / this.cell) + 1, this.cells)) {
+                for c in (maxInt(int((minFloat(a.x, b.x) - reach + half) / this.cell), 0)..minInt(int((maxFloat(a.x, b.x) + reach + half) / this.cell) + 1, this.cells)) {
+                    float x = float(c) * this.cell - half
+                    float z = float(r) * this.cell - half
+                    float t = n == 0.0 ? 0.0 : MikaMath.clamp(((x - a.x) * dx + (z - a.z) * dz) / n, 0.0, 1.0)
+                    float ox = a.x + dx * t - x
+                    float oz = a.z + dz * t - z
+                    float d = sqrt(ox * ox + oz * oz)
+                    int at = r * wide + c
+                    if (d < near[at]) {
+                        near[at] = d
+                        want[at] = maxFloat(a.y + (b.y - a.y) * t, this.sea + this.height * 0.015)
+                    }
+                }
+            }
+        }
+        for i in (0..near.len() - 1) {
+            if (near[i] >= reach) { continue }
+            float k = 1.0 - MikaMath.smooth(width / 2.0 + this.cell * 0.75, reach, near[i])
+            this.tall[i] = MikaMath.mix(this.tall[i], want[i], k)
+            this.path[i] = maxFloat(this.path[i], 1.0 - MikaMath.smooth(width * 0.35, width * 0.6 + this.cell * 0.5, near[i]))
+        }
+        this.touched(0.0 - half, 0.0 - half, half, half)
+    }
+
+    // ---- 심기 ----
+
+    // 알맞은 자리에 심고 심은 수를 준다. 길을 낸 뒤에 부른다
+    function scatter(Plant plant) -> int {
+        this.build()
+        int kind = this.plants.len()
+        this.plants.push(plant)
+        if (plant.shapes.len() == 0) { return 0 }
+        for m in plant.shapes {
+            if (m.normals.len() != m.positions.len()) { m.smoothNormals() }
+        }
+        plant.span = plant.reach()
+        float half = this.size / 2.0
+        float gap = maxFloat(plant.gap, this.size / 1000.0)
+        int n = maxInt(int(this.size / gap), 1)
+        Noise dice = Noise(this.seed * 31 + kind * 977 + 13)
+        list<int> taken = []            // 칸마다 심은 것의 번호. 없으면 -1
+        for i in (1..n * n) { taken.push(-1) }
+        float flat = MikaMath.cosDeg(plant.steep)
+        int count = 0
+        for r in (0..n - 1) {
+            for c in (0..n - 1) {
+                // 무엇을 심든 못 심든 같은 수를 뽑아야 설정을 조금 바꿔도 나머지가 그대로다
+                float x = (float(c) + dice.next()) * this.size / float(n) - half
+                float z = (float(r) + dice.next()) * this.size / float(n) - half
+                float luck = dice.next()
+                float turn = dice.next() * 360.0
+                float size = dice.range(plant.small, plant.big)
+                int shape = minInt(int(dice.next() * float(plant.shapes.len())), plant.shapes.len() - 1)
+                if (luck >= plant.chance) { continue }
+                float y = this.heightAt(x, z)
+                if (y - this.sea < plant.low || y - this.sea > plant.high || this.pathAt(x, z) > 0.05) { continue }
+                bool close = false
+                for or in (maxInt(r - 1, 0)..r) {
+                    for oc in (maxInt(c - 1, 0)..minInt(c + 1, n - 1)) {
+                        int t = taken[or * n + oc]
+                        if (t < 0) { continue }
+                        float dx = this.things[t].at.x - x
+                        float dz = this.things[t].at.z - z
+                        if (dx * dx + dz * dz < gap * gap) { close = true }
+                    }
+                }
+                if (close || this.normalAt(x, z).y < flat) { continue }
+                if (plant.biomes.len() > 0 && !(this.biomeAt(x, z) in plant.biomes)) { continue }
+                Thing it = Thing(kind, shape, vec(x, y - plant.sink * size, z), turn, size)
+                it.chunk = minInt(int((z + half) / this.cell) / 32, this.across - 1) * this.across + minInt(int((x + half) / this.cell) / 32, this.across - 1)
+                taken[r * n + c] = this.things.len()
+                this.chunks[it.chunk].things.push(this.things.len())
+                this.things.push(it)
+                count += 1
+            }
+        }
+        for k in this.chunks { k.plants = [] }
+        if (plant.thick > 0.0 && count > 0) { this.repost() }
+        return count
+    }
+    function pathAt(float x, float z) -> float {
+        float half = this.size / 2.0
+        int c = whole((x + half) / this.cell + 0.5, this.cells)
+        int r = whole((z + half) / this.cell + 0.5, this.cells)
+        return this.path[r * (this.cells + 1) + c]
+    }
+    // 가장 가까운 심은 것의 번호. name이 ""이면 아무거나, far 안에 없으면 -1
+    function nearest(string name, float x, float z, float far) -> int {
+        int best = -1
+        float most = far * far
+        for i in (0..this.things.len() - 1) {
+            Thing t = this.things[i]
+            if (t.gone || name != "" && this.plants[t.kind].name != name) { continue }
+            float dx = t.at.x - x
+            float dz = t.at.z - z
+            if (dx * dx + dz * dz <= most) {
+                most = dx * dx + dz * dz
+                best = i
+            }
+        }
+        return best
+    }
+    // 베거나 캔 것을 없앤다
+    function remove(int thing) -> void {
+        if (thing < 0 || thing >= this.things.len() || this.things[thing].gone) { return }
+        Thing t = this.things[thing]
+        t.gone = true
+        this.chunks[t.chunk].plants = []
+        if (this.plants[t.kind].thick > 0.0) { this.repost() }
+    }
+
+    // ---- 길 찾기 ----
+
+    // 이 꼭짓점에 설 수 있는가
+    function dry(int i) -> bool { return this.tall[i] > this.sea }
+    // 이웃한 꼭짓점으로 갈 때 기울기. 옆 칸은 1, 대각선은 1.414칸
+    function grade(int a, int b, bool cross) -> float { return fabs(this.tall[a] - this.tall[b]) / (this.cell * (cross ? 1.4142135623730951 : 1.0)) }
+    // 칸마다 두 삼각형이 모두 slope도보다 완만한가. 모서리가 완만해도 면은 가파를 수 있다
+    function gentle(float slope) -> list<bool> {
+        int wide = this.cells + 1
+        float most = MikaMath.sinDeg(slope) / MikaMath.cosDeg(slope) * this.cell
+        most = most * most
+        list<float> t = this.tall
+        list<bool> out = []
+        for r in (0..this.cells - 1) {
+            for c in (0..this.cells - 1) {
+                int a = r * wide + c
+                int b = a + wide
+                float ux = t[a + 1] - t[a]
+                float uz = t[b] - t[a]
+                float vx = t[b + 1] - t[b]
+                float vz = t[b + 1] - t[a + 1]
+                out.push(ux * ux + uz * uz <= most && vx * vx + vz * vz <= most)
+            }
+        }
+        return out
+    }
+    // i에서 옆이나 대각선으로 갈 수 있는가. 지나며 밟는 칸이 모두 완만해야 한다
+    function open(list<bool> mild, int i, int dc, int dr) -> bool {
+        int c = i % (this.cells + 1)
+        int r = i / (this.cells + 1)
+        if (c + dc < 0 || c + dc > this.cells || r + dr < 0 || r + dr > this.cells) { return false }
+        int c1 = dc < 0 ? c - 1 : c
+        int r1 = dr < 0 ? r - 1 : r
+        int c0 = dc == 0 ? c - 1 : c1
+        int r0 = dr == 0 ? r - 1 : r1
+        for y in (maxInt(r0, 0)..minInt(r1, this.cells - 1)) {
+            for x in (maxInt(c0, 0)..minInt(c1, this.cells - 1)) {
+                if (!mild[y * this.cells + x]) { return false }
+            }
+        }
+        return true
+    }
+    // 걸어서 이어진 땅마다 번호를 매긴다. 물은 -1. 0번이 가장 넓다
+    function regions(float slope) -> list<int> {
+        this.build()
+        int wide = this.cells + 1
+        list<bool> mild = this.gentle(slope)
+        list<int> out = []
+        for i in (0..this.tall.len() - 1) { out.push(-1) }
+        list<int> sizes = []
+        list<int> stack = []
+        for s in (0..out.len() - 1) {
+            if (out[s] >= 0 || !this.dry(s)) { continue }
+            int id = sizes.len()
+            int n = 0
+            out[s] = id
+            stack.push(s)
+            while (stack.len() > 0) {
+                int i = stack.pop()
+                n += 1
+                for k in (0..3) {
+                    int dc = k == 0 ? -1 : (k == 1 ? 1 : 0)
+                    int dr = k == 2 ? -1 : (k == 3 ? 1 : 0)
+                    if (!this.open(mild, i, dc, dr)) { continue }
+                    int o = i + dr * wide + dc
+                    if (out[o] >= 0 || !this.dry(o)) { continue }
+                    out[o] = id
+                    stack.push(o)
+                }
+            }
+            sizes.push(n)
+        }
+        int big = 0
+        for i in (0..sizes.len() - 1) {
+            if (sizes[i] > sizes[big]) { big = i }
+        }
+        if (big > 0) {
+            for i in (0..out.len() - 1) {
+                if (out[i] == big) { out[i] = 0 } else if (out[i] == 0) { out[i] = big }
+            }
+        }
+        return out
+    }
+    // 가장 넓은 땅(0번)에서 가장 높거나 낮은 곳
+    function highest(list<int> areas) -> Vec3 { return this.farthest(areas, 1.0) }
+    function lowest(list<int> areas) -> Vec3 { return this.farthest(areas, -1.0) }
+    function farthest(list<int> areas, float sign) -> Vec3 {
+        int best = -1
+        for i in (0..areas.len() - 1) {
+            if (areas[i] == 0 && (best < 0 || this.tall[i] * sign > this.tall[best] * sign)) { best = i }
+        }
+        return best < 0 ? vec(0.0, this.heightAt(0.0, 0.0), 0.0) : this.pointOf(best)
+    }
+    function pointOf(int i) -> Vec3 {
+        float half = this.size / 2.0
+        return vec(float(i % (this.cells + 1)) * this.cell - half, this.tall[i], float(i / (this.cells + 1)) * this.cell - half)
+    }
+    function indexOf(float x, float z) -> int {
+        float half = this.size / 2.0
+        return whole((z + half) / this.cell + 0.5, this.cells) * (this.cells + 1) + whole((x + half) / this.cell + 0.5, this.cells)
+    }
+    // slope도까지 걸을 수 있을 때의 길. 부딪히는 나무와 바위는 피한다. 이어져 있지 않으면 빈 목록
+    function route(float x0, float z0, float x1, float z1, float slope) -> list<Vec3> {
+        this.build()
+        list<Vec3> out = []
+        int from_ = this.indexOf(x0, z0)
+        int to = this.indexOf(x1, z1)
+        if (!this.dry(from_) || !this.dry(to)) { return out }
+        int wide = this.cells + 1
+        list<bool> mild = this.gentle(slope)
+        list<bool> shut = this.taken()
+        list<float> cost = []
+        list<int> back = []
+        for i in (0..this.tall.len() - 1) {
+            cost.push(1000000000000.0)
+            back.push(-1)
+        }
+        Heap heap = Heap()
+        cost[from_] = 0.0
+        heap.push(0.0, from_)
+        int tx = to % wide
+        int tz = to / wide
+        while (heap.keys.len() > 0) {
+            float now = heap.keys[0]
+            int i = heap.pop()
+            if (i == to) { break }
+            int c = i % wide
+            int r = i / wide
+            if (now > cost[i] + this.guess(c, r, tx, tz) + 0.001) { continue }
+            for dr in (-1..1) {
+                for dc in (-1..1) {
+                    if (dr == 0 && dc == 0 || !this.open(mild, i, dc, dr)) { continue }
+                    int o = i + dr * wide + dc
+                    bool cross = dr != 0 && dc != 0
+                    if (!this.dry(o) || shut[o] && o != to) { continue }
+                    float up = this.grade(i, o, cross)
+                    float next = cost[i] + (cross ? 1.4142135623730951 : 1.0) * (1.0 + up * 1.5)
+                    if (next < cost[o] - 0.000001) {
+                        cost[o] = next
+                        back[o] = i
+                        heap.push(next + this.guess(c + dc, r + dr, tx, tz), o)
+                    }
+                }
+            }
+        }
+        if (back[to] < 0 && from_ != to) { return out }
+        int at = to
+        while (at >= 0) {
+            out.push(this.pointOf(at))
+            at = back[at]
+        }
+        out.reverse()
+        return out
+    }
+    // 심은 기둥에서 한 칸 안쪽의 꼭짓점
+    function taken() -> list<bool> {
+        int wide = this.cells + 1
+        float half = this.size / 2.0
+        list<bool> out = []
+        for v in this.tall { out.push(false) }
+        list<float> v = this.posts.posts
+        for n in (0..v.len() / 5 - 1) {
+            float x = v[n * 5]
+            float z = v[n * 5 + 2]
+            float reach = v[n * 5 + 3] + this.cell
+            for r in (whole((z - reach + half) / this.cell, this.cells)..whole((z + reach + half) / this.cell, this.cells)) {
+                for c in (whole((x - reach + half) / this.cell, this.cells)..whole((x + reach + half) / this.cell, this.cells)) {
+                    float dx = float(c) * this.cell - half - x
+                    float dz = float(r) * this.cell - half - z
+                    if (dx * dx + dz * dz < reach * reach) { out[r * wide + c] = true }
+                }
+            }
+        }
+        return out
+    }
+    function guess(int c, int r, int tc, int tr) -> float {
+        float a = fabs(float(c - tc))
+        float b = fabs(float(r - tr))
+        return maxFloat(a, b) + minFloat(a, b) * 0.41421356
+    }
+
+    // ---- 보이는 것 ----
+
+    // 꼭짓점의 법선. 가장 촘촘한 격자로 재므로 세밀함이 달라도 경계가 맞는다
+    function slopeOf(int c, int r) -> list<float> {
+        int wide = this.cells + 1
+        int l = maxInt(c - 1, 0)
+        int e = minInt(c + 1, this.cells)
+        int u = maxInt(r - 1, 0)
+        int d = minInt(r + 1, this.cells)
+        float gx = (this.tall[r * wide + e] - this.tall[r * wide + l]) / (float(e - l) * this.cell)
+        float gz = (this.tall[d * wide + c] - this.tall[u * wide + c]) / (float(d - u) * this.cell)
+        float n = sqrt(gx * gx + 1.0 + gz * gz)
+        return [0.0 - gx / n, 1.0 / n, 0.0 - gz / n]
+    }
+    // 풀, 바위, 눈의 비율. 나머지는 모래(길도 모래)
+    function mixOf(int c, int r, float up) -> list<float> {
+        int i = r * (this.cells + 1) + c
+        float y = (this.tall[i] - this.sea) / this.height
+        float jag = this.wet.at(float(c) * 0.23, 7.5, float(r) * 0.23) * 0.05
+        float rock = 1.0 - MikaMath.smooth(0.68, 0.82, up + jag)
+        float snow = MikaMath.smooth(0.58, 0.68, y + jag) * (1.0 - rock * 0.75)
+        float grass = MikaMath.smooth(0.025, 0.06, y + jag * 0.4) * (1.0 - this.path[i])
+        rock = maxFloat(rock - snow, 0.0)
+        return [grass * (1.0 - rock - snow), rock, snow]
+    }
+    // level이 1 오를 때마다 칸이 두 배로 커진다
+    function mesh(Chunk k, int level) -> MeshData {
+        if (k.levels[level] != null) { return k.levels[level] }
+        this.made += 1
+        int step = 1
+        for i in (1..level) { step = step * 2 }
+        int n = 32 / step
+        int wide = this.cells + 1
+        float half = this.size / 2.0
+        MeshData m = MeshData()
+        // 세밀함이 다른 이웃과의 틈은 가장자리에 드리운 치마로 가린다
+        float skirt = this.cell * float(step) * 1.5 + this.cell * 2.0
+        for turn in (0..4) {
+            for r in (0..turn == 0 ? n : 0) {
+                for c in (0..n) {
+                    int gc = k.col + (turn == 3 ? 0 : (turn == 4 ? n : c)) * step
+                    int gr = k.row + (turn == 0 ? r : (turn == 1 ? 0 : (turn == 2 ? n : c))) * step
+                    list<float> up = this.slopeOf(gc, gr)
+                    m.positions.push(float(gc) * this.cell - half)
+                    m.positions.push(this.tall[gr * wide + gc] - (turn == 0 ? 0.0 : skirt))
+                    m.positions.push(float(gr) * this.cell - half)
+                    for v in up { m.normals.push(v) }
+                    for v in this.mixOf(gc, gr, up[1]) { m.colors.push(screen(v)) }
+                    m.colors.push(1.0)
+                }
+            }
+        }
+        for r in (0..n - 1) {
+            for c in (0..n - 1) {
+                int a = r * (n + 1) + c
+                int b = a + n + 1
+                for i in [a, b, a + 1, a + 1, b, b + 1] { m.indices.push(i) }
+            }
+        }
+        int first = (n + 1) * (n + 1)
+        for side in (0..3) {
+            for c in (0..n - 1) {
+                int a = side == 0 ? c : (side == 1 ? n * (n + 1) + c : (side == 2 ? c * (n + 1) : c * (n + 1) + n))
+                int b = a + (side < 2 ? 1 : n + 1)
+                int d = first + side * (n + 1) + c
+                if (side == 0 || side == 3) {
+                    for i in [a, b, d, b, d + 1, d] { m.indices.push(i) }
+                } else {
+                    for i in [b, a, d, b, d, d + 1] { m.indices.push(i) }
+                }
+            }
+        }
+        k.levels[level] = m
+        return m
+    }
+    // 이 조각에 심은 것을 종류마다 한 메시로 묶는다. 하나도 없는 종류는 null
+    function plantsOf(Chunk k) -> list<MeshData> {
+        if (k.plants.len() == this.plants.len()) { return k.plants }
+        this.made += 1
+        list<MeshData> out = []
+        for p in this.plants { out.push(null) }
+        for id in k.things {
+            Thing t = this.things[id]
+            if (t.gone) { continue }
+            if (out[t.kind] == null) { out[t.kind] = MeshData() }
+            MeshData m = out[t.kind]
+            MeshData s = this.plants[t.kind].shapes[t.shape]
+            int first = m.vertices()
+            float c = MikaMath.cosDeg(t.turn) * t.size
+            float n = MikaMath.sinDeg(t.turn) * t.size
+            bool dyed = s.colors.len() == s.vertices() * 4
+            for i in (0..s.vertices() - 1) {
+                float x = s.positions[i * 3]
+                float z = s.positions[i * 3 + 2]
+                m.positions.push(t.at.x + x * c + z * n)
+                m.positions.push(t.at.y + s.positions[i * 3 + 1] * t.size)
+                m.positions.push(t.at.z + z * c - x * n)
+                x = s.normals[i * 3]
+                z = s.normals[i * 3 + 2]
+                m.normals.push((x * c + z * n) / t.size)
+                m.normals.push(s.normals[i * 3 + 1])
+                m.normals.push((z * c - x * n) / t.size)
+                for q in (0..3) { m.colors.push(dyed ? s.colors[i * 4 + q] : 1.0) }
+            }
+            for i in s.indices { m.indices.push(first + i) }
+        }
+        k.plants = out
+        return out
+    }
+    // 눈에서 이만큼 떨어진 조각의 세밀함. 경계에서 왔다 갔다 하지 않게 지금 것을 조금 더 붙든다
+    function levelFor(Chunk k, float far) -> int {
+        float unit = this.near * this.cell * 32.0
+        int want = far < unit ? 0 : (far < unit * 2.2 ? 1 : (far < unit * 4.8 ? 2 : 3))
+        if (k.shown >= 0 && want != k.shown) {
+            float slack = want > k.shown ? 0.9 : 1.1
+            int again = far * slack < unit ? 0 : (far * slack < unit * 2.2 ? 1 : (far * slack < unit * 4.8 ? 2 : 3))
+            if (again == k.shown) { want = again }
+        }
+        return want
+    }
+}
+function whole(float v, int most) -> int { return v <= 0.0 ? 0 : (v >= float(most) ? most : int(v)) }
+// 렌더러는 색을 화면 색으로 받아 빛의 양으로 바꾼다. 비율이 그대로 가도록 거꾸로 바꿔 둔다
+function screen(float v) -> float { return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 0.4166666667) - 0.055 }
+
+// 작은 것부터 꺼내는 줄
+class Heap {
+    function init() {
+        list<float> this.keys = []
+        list<int> this.items = []
+    }
+    function push(float key, int item) -> void {
+        this.keys.push(key)
+        this.items.push(item)
+        int i = this.keys.len() - 1
+        while (i > 0 && this.keys[(i - 1) / 2] > this.keys[i]) {
+            this.swap(i, (i - 1) / 2)
+            i = (i - 1) / 2
+        }
+    }
+    function swap(int a, int b) -> void {
+        float k = this.keys[a]
+        this.keys[a] = this.keys[b]
+        this.keys[b] = k
+        int t = this.items[a]
+        this.items[a] = this.items[b]
+        this.items[b] = t
+    }
+    function pop() -> int {
+        int out = this.items[0]
+        int last = this.keys.len() - 1
+        this.swap(0, last)
+        this.keys.pop()
+        this.items.pop()
+        int i = 0
+        while (true) {
+            int c = i * 2 + 1
+            if (c >= last) { break }
+            if (c + 1 < last && this.keys[c + 1] < this.keys[c]) { c += 1 }
+            if (this.keys[i] <= this.keys[c]) { break }
+            this.swap(i, c)
+            i = c
+        }
+        return out
+    }
+}
+
+// ---- 바로 쓸 수 있는 모양 ----
+
+function dye(MeshData m, int from_, float r, float g, float b) -> void {
+    for i in (from_..m.vertices() - 1) {
+        for v in [r, g, b, 1.0] { m.colors.push(v) }
+    }
+}
+// 각진 원뿔대. 면마다 꼭짓점을 따로 둔다
+function cone(MeshData m, int sides, float y0, float r0, float y1, float r1) -> void {
+    for i in (0..sides - 1) {
+        float a = float(i) * 360.0 / float(sides)
+        float b = float(i + 1) * 360.0 / float(sides)
+        Vec3 p = MikaMath.heading(a, 0.0)
+        Vec3 q = MikaMath.heading(b, 0.0)
+        Vec3 low = vec(0.0, y0, 0.0)
+        Vec3 top = vec(0.0, y1, 0.0)
+        if (r1 <= 0.0) {
+            int n = m.vertices()
+            m.vertex(low.add(p.mul(r0)))
+            m.vertex(low.add(q.mul(r0)))
+            m.vertex(top)
+            m.triangle(n, n + 1, n + 2)
+        } else {
+            m.quad(low.add(p.mul(r0)), low.add(q.mul(r0)), top.add(q.mul(r1)), top.add(p.mul(r1)))
+        }
+    }
+}
+// 바늘잎나무. 키는 100 남짓
+function pine(int seed) -> MeshData {
+    Noise dice = Noise(seed)
+    MeshData m = MeshData()
+    cone(m, 5, -4.0, 5.0, 26.0, 3.5)
+    dye(m, 0, 0.42, 0.31, 0.22)
+    float y = 18.0
+    float r = dice.range(26.0, 32.0)
+    float g = dice.range(0.36, 0.46)
+    for i in (0..2) {
+        int n = m.vertices()
+        float tall = dice.range(38.0, 46.0)
+        cone(m, 7, y, r, y + tall, 0.0)
+        dye(m, n, g * 0.45, g + float(i) * 0.035, g * 0.62)
+        y += tall * 0.55
+        r = r * 0.74
+    }
+    m.smoothNormals()
+    return m
+}
+// 둥근 덩어리. 나뭇잎과 바위에 쓴다
+function lump(MeshData m, int seed, Vec3 at, Vec3 size, float rough) -> void {
+    Noise n = Noise(seed)
+    MeshData ball = MeshData()
+    for r in (0..5) {
+        for c in (0..7) {
+            Vec3 p = MikaMath.heading(float(c) * 360.0 / 7.0, float(r) * 36.0 - 90.0)
+            if (c == 7) { p = MikaMath.heading(0.0, float(r) * 36.0 - 90.0) }
+            float k = 1.0 + n.at(p.x * 1.7 + 3.3, p.y * 1.7 + 5.1, p.z * 1.7 + 7.7) * rough
+            ball.vertex(p.mul(k).each(size).add(at))
+        }
+    }
+    for r in (0..4) {
+        for c in (0..6) {
+            int a = r * 8 + c
+            if (r > 0) { flatFace(m, ball.at(a), ball.at(a + 1), ball.at(a + 9)) }
+            if (r < 4) { flatFace(m, ball.at(a), ball.at(a + 9), ball.at(a + 8)) }
+        }
+    }
+}
+function flatFace(MeshData m, Vec3 a, Vec3 b, Vec3 c) -> void {
+    int n = m.vertices()
+    m.vertex(a)
+    m.vertex(b)
+    m.vertex(c)
+    m.triangle(n, n + 1, n + 2)
+}
+// 넓은잎나무
+function tree(int seed) -> MeshData {
+    Noise dice = Noise(seed)
+    MeshData m = MeshData()
+    cone(m, 5, -4.0, 5.5, 44.0, 3.5)
+    dye(m, 0, 0.45, 0.33, 0.24)
+    for i in (0..2) {
+        int n = m.vertices()
+        lump(m, seed * 7 + i, vec(dice.range(-13.0, 13.0), 52.0 + float(i) * 13.0, dice.range(-13.0, 13.0)), vec(24.0, 19.0, 24.0).mul(1.0 - float(i) * 0.14), 0.5)
+        float g = dice.range(0.5, 0.6) + float(i) * 0.03
+        dye(m, n, g * 0.66, g, g * 0.4)
+    }
+    m.smoothNormals()
+    return m
+}
+function boulder(int seed) -> MeshData {
+    Noise dice = Noise(seed)
+    MeshData m = MeshData()
+    lump(m, seed, vec(0.0, 8.0, 0.0), vec(dice.range(16.0, 24.0), dice.range(11.0, 17.0), dice.range(16.0, 24.0)), 0.9)
+    float g = dice.range(0.5, 0.6)
+    dye(m, 0, g, g * 0.97, g * 0.93)
+    m.smoothNormals()
+    return m
+}
+// 풀 한 포기
+function tuft(int seed) -> MeshData {
+    Noise dice = Noise(seed)
+    MeshData m = MeshData()
+    for i in (0..5) {
+        Vec3 way = MikaMath.heading(dice.range(0.0, 360.0), 0.0)
+        Vec3 side = vec(way.z, 0.0, 0.0 - way.x).mul(1.3)
+        Vec3 at = way.mul(dice.range(0.0, 5.0))
+        flatFace(m, at.sub(side), at.add(side), at.add(way.mul(dice.range(2.0, 6.0))).add(vec(0.0, dice.range(9.0, 17.0), 0.0)))
+    }
+    for i in (0..m.vertices() - 1) {
+        float g = i % 3 == 2 ? 0.74 : 0.5
+        for v in [g * 0.72, g, g * 0.4, 1.0] { m.colors.push(v) }
+        // 땅과 같은 밝기로 보이게 위를 본다
+        for v in [0.0, 1.0, 0.0] { m.normals.push(v) }
+    }
+    return m
+}

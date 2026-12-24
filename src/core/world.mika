@@ -8,6 +8,7 @@ from core.sound import Sound
 import core.sources
 import core.solid
 import MikaMath
+import MikaTerrain
 from core.solid import Solid, Eye
 
 function sinDeg(float d) -> float { return solid.sinOf(d * 0.01745329252) }
@@ -214,6 +215,7 @@ class Actor {
         float this.facedDir = 0.0       // 지난번에 맞춘 dir과 ry. 둘 가운데 바뀐 쪽을 따른다
         float this.facedTurn = 0.0
         MikaMath.MeshData this.mesh = null
+        MikaTerrain.Terrain this.terrain = null
         float this.meshW = 1.0          // setMesh 때의 크기. 지금 크기와 견주어 늘여 그린다
         float this.meshH = 1.0
         float this.meshD = 1.0
@@ -549,6 +551,33 @@ class Actor {
         this.meshH = this.h
         this.meshD = this.d
         if (mesh.colors.len() > 0) { this.fill = gfx.parseColor("#ffffff") }
+    }
+    // 지형으로 보이고 부딪힌다. 지형의 (0, 0, 0)이 오브젝트의 자리이고, 크기를 바꿔도 지형은 그대로다
+    function setTerrain(MikaTerrain.Terrain land) -> void {
+        if (land == null) { return }
+        land.build()
+        this.shape = "terrain"
+        this.terrain = land
+        this.solid = null
+        this.image = ""
+        this.setSizeXYZ(land.size, maxFloat(land.land.high[1] - land.land.low[1], 1.0), land.size)
+        this.fill = gfx.parseColor("#ffffff")
+        this.physics = "solid"
+    }
+    // 시드로 섬을 만든다. size는 한 변의 길이, height는 산의 높이
+    function makeTerrain(float seed, float size, float height) -> void {
+        size = maxFloat(minFloat(size, 20000.0), 200.0)
+        MikaTerrain.Terrain land = MikaTerrain.Terrain(int(seed), size, maxInt(64, minInt(int(size / 12.0), 256)))
+        land.height = maxFloat(height, 1.0)
+        this.setTerrain(land)
+    }
+    // 지형에 심는다. kind는 pine tree rock grass, gap은 서로 떨어지는 거리
+    function plantTerrain(string kind, float gap) -> void {
+        if (this.terrain == null) {
+            this.world.note("${this.name}: 지형을 만든 다음에 심어 주세요")
+            return
+        }
+        this.terrain.scatter(MikaTerrain.ready(kind, gap))
     }
     // 상자 대신 알약 모양으로 움직인다. slope도보다 가파른 곳은 못 오르고 step보다 낮은 턱은 그냥 오른다
     function useCapsule(float slope, float step) -> void {
