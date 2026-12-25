@@ -325,6 +325,14 @@ class Actor {
         int this.lunge = 0              // 벽에서 도약하는 중
         float this.lungeX = 0.0
         float this.lungeY = 1.0
+        // 앞으로 뛰기: 달리며 뛰거나 뜬 채로 달리기 키를 누르면 몸을 앞으로 던진다
+        float this.leapBy = 0.0         // 달리기 빠르기의 몇 배. 0이면 쓰지 않는다
+        float this.leapUse = 0.0        // 드는 힘
+        int this.leapT = 0              // 몸을 던진 뒤 남은 틱
+        bool this.leapUsed = false      // 이번에 떠서 이미 썼다
+        float this.catches = 0.0        // 벽을 잡을 때 가던 기세가 남는 정도
+        float this.slip = 0.0           // 잡은 채로 미끄러지는 빠르기. 0보다 작으면 위로
+        int this.letAt = -999           // 벽을 놓은 틱
         float this.climbGrip = 1.0           // 벽일 때 얼마나 잘 잡히는가. 0이면 못 잡는다
         float this.fallTop = 0.0        // 떠 있는 동안 가장 높았던 곳
         float this.fallHigh = 0.0         // 마지막으로 내려선 높이
@@ -852,6 +860,15 @@ class Actor {
         this.descends = maxFloat(down, 0.0) / 100.0
     }
     function isSprinting() -> bool { return this.sprinting }
+    // 앞으로 뛰기. percent는 달리기 빠르기의 몇 %로 나가는지, cost는 드는 힘. 땅에서는 달리며 뛸 때, 공중에서는 한 번 달리기 키로
+    function useLeap(float percent, float cost) -> void {
+        this.leapBy = maxFloat(percent, 0.0) / 100.0
+        this.leapUse = maxFloat(cost, 0.0)
+        if (this.sprintKey == "") { this.world.note("${this.name}: useLeap은 useSprint 다음에 써요") }
+    }
+    function isLeaping() -> bool { return this.leapT > 0 }
+    // 벽을 잡을 때 떨어지던 기세로 미끄러지다 멈추고, 오르던 기세로 조금 더 오른다. 0이면 바로 멈춘다
+    function setClimbCatch(float percent) -> void { this.catches = maxFloat(minFloat(percent, 200.0), 0.0) / 100.0 }
     function stopClimbing() -> void {
         this.lunge = 0
         this.lastLeap = false

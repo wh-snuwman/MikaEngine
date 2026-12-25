@@ -106,11 +106,24 @@ class Reach {
         float this.drop = 0.0           // 바닥에 맞추어 발을 올리고 내린 양
         // 1인칭의 손: 눈에서 본 자리(오른쪽, 위, 앞)와 그 빠르기. 용수철에 매달린 것처럼 늦게 따라온다
         bool this.loose = false
+        float this.soft = 0.0           // 막 놓은 손은 힘이 빠져 있다가 돌아온다
+        list<float> this.vel = [0.0, 0.0, 0.0]      // 손발마다 따로 가진 빠르기 (게임 세계)
+        list<float> this.turn = [0.0, 0.0, 0.0]     // 팔뚝이 도는 빠르기
+        list<float> this.swing = [0.0, 0.0, 0.0, 0.0]   // 늘어진 다리의 기울기 둘(도)과 그 빠르기 둘
         list<float> this.spot = [0.0, 0.0, 0.0]
         list<float> this.pace = [0.0, 0.0, 0.0]
         list<float> this.arm = []       // 팔꿈치에서 손으로 가는 방향
         list<float> this.last = []      // 한 틱 전 손의 자리
         list<float> this.bent = [0.0, 0.0, 0.0]     // 손목이 뒤로 젖혀진 만큼
+    }
+    // 용수철에 끌려 (x, y, z)로 간다. stiff는 당기는 힘, keep은 한 틱 뒤에 남는 빠르기
+    function haul(float x, float y, float z, float stiff, float keep) -> void {
+        this.vel[0] = (this.vel[0] + (x - this.x) * stiff) * keep
+        this.vel[1] = (this.vel[1] + (y - this.y) * stiff) * keep
+        this.vel[2] = (this.vel[2] + (z - this.z) * stiff) * keep
+        this.x += this.vel[0]
+        this.y += this.vel[1]
+        this.z += this.vel[2]
     }
 }
 

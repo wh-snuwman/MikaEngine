@@ -138,7 +138,6 @@ class Space3D : Space {
         float this.shy = 0.0            // 벽에서 눈이 물러선 거리
         float this.wasYaw = 0.0
         float this.wasPitch = 0.0
-        list<float> this.legs = [0.0, 0.0, 0.0, 0.0]    // 늘어진 다리가 쏠린 만큼(x, z)과 그 빠르기
         float this.step = 0.0           // 걸을 때 손이 흔들리는 박자
         list<float> this.eyeOn = []
         list<float> this.eyeAt = []     // 카메라가 있는 눈의 자리. 부드럽게 따라간다
@@ -947,7 +946,8 @@ class Space3D : Space {
         bool held = this.world.input.isHeld(a.sprintKey)
         if (!held) { a.spent = false }
         if (!held || !ahead || a.spent) { return false }
-        if (a.sprintFor > 0.0) {
+        // 떠 있을 때는 힘이 들지 않는다. 앞으로 뛰기를 쓸 때만
+        if (a.sprintFor > 0.0 && (a.leapBy <= 0.0 || a.air < 6)) {
             a.tire(100.0 / (a.sprintFor * 60.0))
             a.breath = 40
             if (a.vigorLeft() <= 0.0) { a.spent = true }
@@ -972,8 +972,25 @@ class Space3D : Space {
         a.walked = 0.0
         if (up) { a.handAt = this.world.ticks } else { a.stepAt = this.world.ticks }
     }
+    // 몸을 (x, z) 쪽으로 던진다
+    function hurl(Actor a, float x, float z, float k) -> void {
+        float n = world.hypot(x, z)
+        if (n < 0.001) { return }
+        float fast = a.ctrlSpeed * maxFloat(a.sprintBy, 1.0) * a.leapBy * k
+        if (a.easeGround < 1.0) {
+            a.glideX = x / n * fast
+            a.glideZ = z / n * fast
+        } else {
+            a.wallKick = x / n * fast
+            a.wallKickZ = z / n * fast
+        }
+        a.leapT = 26
+        a.leapUsed = true
+    }
     function control(Actor a) -> void {
         this.tread(a)
+        a.leapT = a.climbing() ? 0 : maxInt(a.leapT - 1, 0)
+        if (a.onGround) { a.leapUsed = false }
         a.sprinting = false
         a.breath = maxInt(a.breath - 1, 0)
         Input k = this.world.input
@@ -1004,7 +1021,8 @@ class Space3D : Space {
                     a.lungeX = far > 0.0 ? side / far : 0.0
                     a.lungeY = far > 0.0 ? ahead / far : 1.0
                     // 마지막 도약은 남은 힘을 모두 쓴다. 뛰는 동안 턱에 닿지 못하면 떨어진다
-                    a.tire(weak ? 100.0 : world.leapCost())
+                    // 비상 힘이 있으면 막대가 바닥나기 직전의 도약은 거의 공짜다
+                    a.tire(weak ? 100.0 : minFloat(world.leapCost(), a.climbExtra > world.leapCost() ? a.climbPower + 3.0 : 100.0))
                     if (weak) { a.climbExtra = 0.0 }
                 }
             }
@@ -1046,6 +1064,11 @@ class Space3D : Space {
         if (a.ctrl == "arrows") { return }
         for key in k.pressed {
             if (key == "space" && !down) { a.wantJump = a.buffer }
+            if (key == a.sprintKey && a.leapBy > 0.0 && !a.leapUsed && !a.onGround && !down && a.vy > -3.0) {
+                // 뛰자마자 달리기 키: 힘을 더 쓰지 않고 조금 짧게 나간다
+                this.hurl(a, goX, goZ, 0.86)
+                if (a.leapUsed) { a.vy += 0.3 }
+            }
         }
         for key in k.released {
             if (key == "space" && a.vy > 0.0) { a.vy = a.vy * a.jumpCut }
@@ -1073,6 +1096,12 @@ class Space3D : Space {
                 a.vy = a.ctrlJump + maxFloat(minFloat(a.lift, 12.0), 0.0)
                 a.air = 99
                 a.wantJump = 0
+                // 달리며 뛰면 앞으로 몸을 던진다. 힘이 바닥나도 할 수 있다
+                if (ground && a.leapBy > 0.0 && ahead > 0.0 && this.world.input.isHeld(a.sprintKey)) {
+                    this.hurl(a, goX, goZ, 1.0)
+                    a.tire(a.leapUse)
+                    a.breath = 40
+                }
                 this.world.hop(a)
             }
         }
@@ -1203,17 +1232,17 @@ class Space3D : Space {
             float pz = this.eyeOn.len() == 3 ? this.eyeOn[2] : a.z
             float back = a.w * 0.3
             bool hit = this.feel(a, solids, tops, px + rx * wide + ux * high + a.climbNX * back, py + flat * high + a.climbNY * back, pz + rz * wide + uz * high + a.climbNZ * back, 0.0 - a.climbNX, 0.0 - a.climbNY, 0.0 - a.climbNZ, back + a.w * 2.4)
-            r.fx = r.x
-            r.fy = r.y
-            r.fz = r.z
-            if (new_ && r.weight < 0.5) {
-                // 처음 잡을 때는 아래에서 두 손이 올라온다
-                r.fx = px + rx * wide * 1.3
-                r.fy = py - a.h * 0.45
-                r.fz = pz + rz * wide * 1.3
+            if (new_) {
+                r.vel = [this.wasGo[0] * 0.6, this.wasGo[1] * 0.6, this.wasGo[2] * 0.6]
+                if (r.weight < 0.5) {
+                    // 처음 잡을 때는 아래에서 두 손이 올라온다
+                    r.x = px + rx * wide * 1.3
+                    r.y = py - a.h * 0.45
+                    r.z = pz + rz * wide * 1.3
+                }
             }
             // 놓은 손은 화면 바깥 아래에 늘어져 있다가 올라온다
-            r.fy = maxFloat(r.fy, py - a.h * 0.6)
+            r.y = maxFloat(r.y, py - a.h * 0.6)
             r.placed = true
             r.move = 0.0
             r.held = hit
@@ -1223,19 +1252,21 @@ class Space3D : Space {
             r.tz = hit ? s.z + s.nz * a.h * 0.055 : pz + rz * wide - a.climbNZ * a.w * 1.1
         }
         if (r.move < 1.0) {
-            // 0.13초 만에 휙 뻗는다
-            r.move = minFloat(r.move + 0.125, 1.0)
-            if (r.move > 0.85 && !r.sounded) {
+            // 팔에 무게가 있어 천천히 떨어졌다가 휙 나가고, 닿으면 살짝 눌렸다 멎는다. 바깥으로 둥글게 돈다
+            r.move = minFloat(r.move + (a.lunge > 0 ? 0.13 : 0.085), 1.0)
+            float bow = world.sinDeg(minFloat(r.move * 1.5, 1.0) * 180.0)
+            float off = bow * a.h * 0.16
+            float wide = bow * a.h * 0.10 * out
+            r.haul(r.tx + a.climbNX * off + rx * wide, r.ty + a.climbNY * off, r.tz + a.climbNZ * off + rz * wide, i == 0 ? 0.17 : 0.155, 0.66)
+            if (r.move > 0.5 && !r.sounded && doll.far3(r.tx - r.x, r.ty - r.y, r.tz - r.z) < a.h * 0.06) {
                 r.sounded = true
                 if (r.held) { a.handAt = this.world.ticks }
+                // 잡아채는 힘이 매달린 다리로 간다
+                for foot in (2..3) { d.limbs[foot].swing[2] += rx * out * 0.9 }
+                this.dipV -= 0.07
             }
-            // 빠르게 나가 끝에서 멎고, 바깥으로 둥글게 돈다
-            float k = 1.0 - (1.0 - r.move) * (1.0 - r.move)
-            float off = world.sinDeg(r.move * 180.0) * a.h * 0.12
-            float wide = world.sinDeg(r.move * 180.0) * a.h * 0.07 * out
-            r.x = r.fx + (r.tx - r.fx) * k + a.climbNX * off + rx * wide
-            r.y = r.fy + (r.ty - r.fy) * k + a.climbNY * off
-            r.z = r.fz + (r.tz - r.fz) * k + a.climbNZ * off + rz * wide
+        } else {
+            r.haul(r.tx, r.ty, r.tz, 0.3, 0.55)
         }
         r.goal = 1.0
         r.weight = 1.0
@@ -1287,7 +1318,28 @@ class Space3D : Space {
                     float hx = s.x + s.nx * skin
                     float hy = s.y + s.ny * skin
                     float hz = s.z + s.nz * skin
-                    if (!r.placed) {
+                    if (own) {
+                        // 발마다 따로: 늘어져 있던 자리에서 벽을 찾아 디디고, 멀어지면 미끄러져 다시 디딘다
+                        bool first = !r.placed
+                        if (first) {
+                            r.placed = true
+                            r.x = at[0]
+                            r.y = at[1]
+                            r.z = at[2]
+                            r.vel = [this.wasGo[0], this.wasGo[1], this.wasGo[2]]
+                        }
+                        float gap = doll.far3(hx - r.tx, hy - r.ty, hz - r.tz)
+                        if (first || r.move >= 1.0 && gap > a.h * (i == 2 ? 0.17 : 0.21) && (d.limbs[5 - i].move >= 0.6 || gap > a.h * 0.4)) {
+                            r.move = 0.0
+                            r.tx = hx + this.wasGo[0] * 7.0
+                            r.ty = hy + this.wasGo[1] * 7.0
+                            r.tz = hz + this.wasGo[2] * 7.0
+                        }
+                        r.move = minFloat(r.move + 0.075, 1.0)
+                        float off = world.sinDeg(r.move * 180.0) * a.h * 0.13
+                        r.haul(r.tx + s.nx * off, r.ty + s.ny * off, r.tz + s.nz * off, i == 2 ? 0.13 : 0.115, 0.7)
+                        r.goal = 0.8
+                    } else if (!r.placed) {
                         r.placed = true
                         r.x = hx
                         r.y = hy
@@ -1295,15 +1347,15 @@ class Space3D : Space {
                         r.move = 1.0
                     }
                     // 잡은 곳에서 멀어지면 옮겨 잡는다. 한꺼번에 둘까지만 뗀다
-                    float gap = doll.far3(hx - r.x, hy - r.y, hz - r.z)
-                    if (r.move >= 1.0 && gap > a.h * 0.16 && (moving < 2 || gap > a.h * 0.4)) {
+                    float gap = own ? 0.0 : doll.far3(hx - r.x, hy - r.y, hz - r.z)
+                    if (!own && r.move >= 1.0 && gap > a.h * 0.16 && (moving < 2 || gap > a.h * 0.4)) {
                         r.move = 0.0
                         moving += 1
                         r.fx = r.x
                         r.fy = r.y
                         r.fz = r.z
                     }
-                    if (r.move < 1.0) {
+                    if (!own && r.move < 1.0) {
                         // 가는 쪽으로 조금 더 멀리 잡는다
                         r.tx = hx + (a.x - d.wasX) * 6.0
                         r.ty = hy + (a.y - d.wasY) * 6.0
@@ -1315,8 +1367,7 @@ class Space3D : Space {
                         r.y = r.fy + (r.ty - r.fy) * k + s.ny * off
                         r.z = r.fz + (r.tz - r.fz) * k + s.nz * off
                     }
-                    // 자기 다리는 반쯤 늘어져 흔들린다
-                    r.goal = own ? 0.45 : 1.0
+                    if (!own) { r.goal = 1.0 }
                 }
                 // 팔꿈치와 무릎은 벽에서 먼 쪽으로, 몸 바깥으로
                 float out = i % 2 == 0 ? 1.0 : -1.0
@@ -1379,6 +1430,12 @@ class Space3D : Space {
                     float plunge = a.onGround ? 0.0 : minFloat(maxFloat((0.0 - a.vy - 6.0) / 9.0, 0.0), 1.0)
                     want[0] += a.h * 0.04 * plunge * out
                     want[1] += a.h * (0.13 + world.sinDeg(this.step * 7.3 + float(i) * 160.0) * 0.03) * plunge
+                    if (a.leapT > 0) {
+                        // 몸을 던질 때는 두 팔을 앞으로 뻗었다가 내린다
+                        float k = minFloat(float(a.leapT) / 14.0, 1.0)
+                        list<float> dive = [a.h * 0.15 * out, a.h * (i == 0 ? -0.03 : -0.06), a.h * 0.5]
+                        for n in (0..2) { want[n] += (dive[n] - want[n]) * k }
+                    }
                     if (leaps) {
                         this.flail = 1.0
                         want = [a.h * 0.15 * out, a.h * (i == 0 ? 0.17 : 0.11), a.h * 0.36]
@@ -1389,13 +1446,21 @@ class Space3D : Space {
                         r.spot = want[0:3]
                         if (r.weight > 0.5) { r.spot = [(r.x - ex) * right[0] + (r.z - ez) * right[2], (r.x - ex) * up[0] + (r.y - ey) * up[1] + (r.z - ez) * up[2], (r.x - ex) * ahead[0] + (r.y - ey) * ahead[1] + (r.z - ez) * ahead[2]] }
                         r.pace = [0.0, 0.0, 0.0]
+                        // 손끝이 떨어지며 튕겨 나오고, 팔에 힘이 풀려 처졌다가 돌아온다
+                        if (hangs || r.weight > 0.5) {
+                            r.soft = 1.0
+                            r.pace = [a.h * 0.012 * out, a.h * 0.01, a.h * -0.03]
+                        }
                     }
+                    r.soft = leaps ? 0.0 : r.soft * (i == 0 ? 0.95 : 0.94)
+                    want[1] -= a.h * 0.13 * r.soft
+                    want[2] -= a.h * 0.05 * r.soft
                     // 몸이 갑자기 움직이면 손은 뒤처지고, 고개를 돌리면 늦게 따라온다
                     list<float> late = [(((this.yaw - this.wasYaw) % 360.0 + 540.0) % 360.0 - 180.0) * 0.0048 * a.h, (this.pitch - this.wasPitch) * 0.0048 * a.h, 0.0]
                     for k in (0..2) {
                         list<float> axis = k == 0 ? right : (k == 1 ? up : ahead)
                         float hit = this.jolt[0] * axis[0] + this.jolt[1] * axis[1] + this.jolt[2] * axis[2]
-                        r.pace[k] = (r.pace[k] + (want[k] - r.spot[k]) * 0.055 - hit * 0.38) * 0.84
+                        r.pace[k] = (r.pace[k] + (want[k] - r.spot[k]) * (i == 0 ? 0.052 : 0.06) * (1.0 - r.soft * 0.6) - hit * (i == 0 ? 0.42 : 0.36)) * (i == 0 ? 0.85 : 0.835)
                         r.spot[k] += r.pace[k] + maxFloat(minFloat(late[k], a.h * 0.03), a.h * -0.03)
                         float far = r.weight > 0.9 ? a.h * 0.17 : a.h
                         if (r.weight > 0.9 && fabs(r.spot[k] - want[k]) > far) { r.spot[k] += (want[k] + (r.spot[k] > want[k] ? far : 0.0 - far) - r.spot[k]) * 0.3 }
@@ -1452,12 +1517,15 @@ class Space3D : Space {
             this.wasGo[k] = jumped ? 0.0 : go[k]
         }
         bool free = hangs || !a.onGround
-        // 다리는 몸이 가는 쪽의 뒤로 쏠렸다가 되돌아온다 (도)
-        for k in (0..1) {
-            float want = free ? maxFloat(minFloat(0.0 - this.wasGo[k * 2] * 7.0, 24.0), -24.0) : 0.0
-            this.legs[k + 2] = (this.legs[k + 2] + (want - this.legs[k]) * 0.03 - this.jolt[k * 2] * 1.6) * 0.93
-            this.legs[k] += this.legs[k + 2]
-            if (!free) { this.legs[k] = this.legs[k] * 0.8 }
+        // 다리는 몸이 가는 쪽의 뒤로 쏠렸다가 되돌아온다 (도). 두 다리는 무게가 달라 따로 흔들린다
+        for i in (2..3) {
+            list<float> leg = d.limbs[i].swing
+            for k in (0..1) {
+                float want = free ? maxFloat(minFloat(0.0 - this.wasGo[k * 2] * (i == 2 ? 7.5 : 6.2), 28.0), -28.0) : 0.0
+                leg[k + 2] = (leg[k + 2] + (want - leg[k]) * (i == 2 ? 0.026 : 0.035) - this.jolt[k * 2] * (i == 2 ? 1.9 : 1.5)) * (i == 2 ? 0.945 : 0.93)
+                leg[k] = maxFloat(minFloat(leg[k] + leg[k + 2], 60.0), -60.0)
+                if (!free) { leg[k] = leg[k] * 0.8 }
+            }
         }
         if (!free) { return }
         float right = this.reach + this.step * 1.4
@@ -1470,8 +1538,8 @@ class Space3D : Space {
             float kick = world.sinDeg(right + (i == 2 ? 0.0 : 180.0)) * (hangs ? 9.0 : 13.0)
             float fx = 0.0 - world.sinDeg(this.yaw)
             float fz = 0.0 - world.cosDeg(this.yaw)
-            float x = this.legs[0] + fx * kick
-            float z = this.legs[1] + fz * kick
+            float x = d.limbs[i].swing[0] + fx * kick
+            float z = d.limbs[i].swing[1] + fz * kick
             // 아래로 늘어진 것을 (x, z) 쪽으로 미는 축
             graphics.turnBone(d.pose, hip, d.into(0, 0.0 - z, 0.0, x), d.into(1, 0.0 - z, 0.0, x), d.into(2, 0.0 - z, 0.0, x))
             graphics.turnBone(d.pose, knee, d.into(0, 0.0 - z, 0.0, x) * 0.8, d.into(1, 0.0 - z, 0.0, x) * 0.8, d.into(2, 0.0 - z, 0.0, x) * 0.8)
@@ -1519,7 +1587,13 @@ class Space3D : Space {
         }
         float long = maxFloat(doll.far3(to[0], to[1], to[2]), 0.01)
         if (r.arm.len() < 3) { r.arm = [to[0] / long, to[1] / long, to[2] / long] }
-        for k in (0..2) { r.arm[k] += (to[k] / long - r.arm[k]) * 0.3 }
+        // 팔뚝은 손을 늦게 따라 돌고 조금 지나쳤다가 돌아온다
+        for k in (0..2) {
+            r.turn[k] = (r.turn[k] + (to[k] / long - r.arm[k]) * 0.12) * 0.7
+            r.arm[k] += r.turn[k]
+        }
+        float full = maxFloat(doll.far3(r.arm[0], r.arm[1], r.arm[2]), 0.01)
+        for k in (0..2) { r.arm[k] = r.arm[k] / full }
         list<float> e = d.where(d.pose, elbow)
         float px = (e[0] - d.cx) / d.size + r.arm[0] * 2.0
         float py = (e[1] - d.cy) / d.size + r.arm[1] * 2.0
@@ -2180,6 +2254,16 @@ class Space3D : Space {
             this.grab(a, this.ways[s.on], s.nx, s.ny, s.nz)
             a.climbs = true
             a.climbOff = false
+            a.slip = 0.0
+            if (a.catches > 0.0) {
+                // 가던 기세가 손끝에서 풀린다
+                a.slip = maxFloat(minFloat((0.0 - a.vy) * 0.9, 16.0), -3.0) * a.catches
+                if (a.climbUp > 0.0 && a.slip < 1.0) {
+                    // 잡으면서 몸을 끌어 올린다. 놓자마자 다시 잡으면 힘이 든다
+                    a.slip = minFloat(a.slip, -1.7 * a.catches)
+                    if (this.world.ticks - a.letAt < 45) { a.tire(minFloat(3.0, maxFloat(a.vigorLeft() - 0.5, 0.0))) }
+                }
+            }
         } else {
             this.ready(a, walls, [])
         }
@@ -2229,6 +2313,9 @@ class Space3D : Space {
         }
         if (!held || a.climbHold == null || a.climbHold.dead || !a.climbHold.visible) {
             a.stopClimbing()
+            a.letAt = this.world.ticks
+            // 바로 다시 잡을 수 있다
+            if (a.catches > 0.0) { a.climbRest = 5 }
             return false
         }
         if (a.climbOff) {
@@ -2279,6 +2366,27 @@ class Space3D : Space {
         float uz = 0.0 - a.climbNZ * a.climbNY / flat
         float sx = a.climbNZ / flat
         float sz = 0.0 - a.climbNX / flat
+        if (fabs(a.slip) > 0.06) {
+            Actor hold = a.climbHold
+            list<float> from_ = [a.x, a.y, a.z, a.climbNX, a.climbNY, a.climbNZ]
+            float far = fabs(a.slip)
+            this.crawl(a, 0.0 - ux * a.slip, 0.0 - uy * a.slip, 0.0 - uz * a.slip, far)
+            if (tires && a.slip > 0.0) { a.tire(a.slip * 0.1) }
+            a.slip = a.slip * 0.84
+            if (!a.climbs) {
+                if (a.slip > 0.0) {
+                    a.slip = 0.0
+                    return true
+                }
+                a.x = from_[0]
+                a.y = from_[1]
+                a.z = from_[2]
+                this.grab(a, hold, from_[3], from_[4], from_[5])
+                a.climbs = true
+                a.slip = 0.0
+            }
+            if (a.climbPull.len() > 0) { return true }
+        }
         float push = world.hypot(side, up)
         if (a.tiredBy < 1.0 && tires && a.vigorLeft() < 25.0 && a.lunge == 0) { fast = a.tiredBy + (1.0 - a.tiredBy) * a.vigorLeft() / 25.0 }
         // 손을 바꿀 때마다 당겼다 쉰다
@@ -2494,7 +2602,9 @@ class Space3D : Space {
     }
     // 정해 둔 길로 몸을 옮긴다
     function heave(Actor a, list<Actor> walls) -> void {
-        float left = maxFloat(a.climbSpeed * 1.6, 3.0)
+        // 도약하던 기세로 턱을 만나면 단숨에 넘어 앞으로 튀어 나간다
+        bool vaults = a.lunge > 0 && a.leapBy > 0.0
+        float left = maxFloat(a.climbSpeed * (vaults ? 4.0 : 1.6), vaults ? 6.5 : 3.0)
         while (left > 0.0 && a.climbPull.len() > 0) {
             float dx = a.climbPull[0] - a.x
             float dy = a.climbPull[1] - a.y
@@ -2513,6 +2623,12 @@ class Space3D : Space {
         a.climbHold = null
         a.climbOff = false
         a.fallTop = a.y
+        if (vaults) {
+            a.lunge = 0
+            a.lastLeap = false
+            a.vy = a.ctrlJump * 0.6
+            this.hurl(a, 0.0 - a.climbNX, 0.0 - a.climbNZ, 0.62)
+        }
     }
     function bodyStep(Actor a) -> void {
         if (a.doll != null && a.doll.limp) { return }
@@ -2853,7 +2969,7 @@ class Space3D : Space {
         this.bowed += (bow - this.bowed) * 0.12
         this.nod = (this.bowed - this.dip * 0.45) * m
         this.wideWas = this.wide
-        float open = a.isSprinting() && pace > 2.2 ? 7.0 : (a.lunge > 0 ? 6.0 : 0.0)
+        float open = a.leapT > 0 ? 10.0 : (a.isSprinting() && pace > 2.2 ? 7.0 : (a.lunge > 0 ? 6.0 : 0.0))
         if (!stands && a.vy < -4.0) { open = minFloat((0.0 - a.vy - 4.0) * 2.0, 14.0) }
         this.wide += (open * m - this.wide) * 0.07
         float c = world.cosDeg(this.yaw)

@@ -1397,5 +1397,60 @@ w.input.held["f"] = false
 release(w)
 t.ok("오르며 손을 짚는다 ${gripped_}", gripped_ >= 2 && gripped_ <= 10)
 
+print("-- 앞으로 뛰기와 기세 있는 잡기")
+function far_(bool runs, bool late, float cost) -> list<float> {
+    Runner w = deep(`[{"name":"g","shape":"box","y":-20,"w":4000,"h":40,"d":4000,"physics":"solid"},{"name":"p","shape":"box","y":40,"w":30,"h":50,"d":30,"physics":"body"}]`)
+    Actor p = named(w, "p")
+    p.usePlatformer(1.9, 2.4)
+    p.setMoveSmooth(16.0, 4.0)
+    p.useClimbing(0.9, 10.0, "f")
+    p.useSprint(166.0, 10.0, "shift")
+    p.useLeap(150.0, cost)
+    run(w, 40)
+    w.input.held["up"] = true
+    if (runs) { w.input.held["shift"] = true }
+    run(w, 40)
+    float at = p.z
+    float left = p.climbStamina()
+    w.input.pressed.push("space")
+    run(w, 1)
+    if (late) {
+        run(w, 4)
+        w.input.pressed.push("shift")
+    }
+    bool threw = false
+    int ticks = 0
+    while (ticks < 200 && (ticks < 5 || !p.onGround)) {
+        run(w, 1)
+        threw = threw || p.isLeaping()
+        ticks += 1
+    }
+    return [fabs(p.z - at), left - p.climbStamina(), threw ? 1.0 : 0.0]
+}
+list<float> plain_ = far_(false, false, 4.0)
+list<float> leap_ = far_(true, false, 4.0)
+list<float> late_ = far_(false, true, 4.0)
+t.ok("달리며 뛰면 멀리 간다 ${plain_[0]} ${leap_[0]}", leap_[0] > plain_[0] * 1.5 && leap_[2] == 1.0 && plain_[2] == 0.0)
+t.ok("앞으로 뛰면 힘이 든다 ${leap_[1]}", leap_[1] > 2.0)
+t.ok("뛰자마자 달리기 키도 멀리 가고 힘은 안 든다 ${late_[0]} ${late_[1]}", late_[0] > plain_[0] * 1.4 && late_[1] < 0.5)
+function catch_(float percent) -> float {
+    Runner w = deep(`[{"name":"c","shape":"box","x":70,"y":600,"w":40,"h":1400,"d":400,"physics":"solid"},{"name":"p","shape":"box","x":30,"y":900,"w":30,"h":50,"d":30,"physics":"body"}]`)
+    Actor p = named(w, "p")
+    p.usePlatformer(1.9, 2.4)
+    p.useClimbing(0.9, 10.0, "f")
+    p.setClimbCatch(percent)
+    p.dir = 0.0
+    run(w, 30)
+    float fast = p.vy
+    w.input.held["f"] = true
+    run(w, 1)
+    float at = p.y
+    run(w, 40)
+    return p.climbing() && fast < -2.0 ? at - p.y : -1.0
+}
+float stiff_ = catch_(0.0)
+float soft_ = catch_(100.0)
+t.ok("기세 있는 잡기는 미끄러지다 멎는다 ${stiff_} ${soft_}", fabs(stiff_) < 1.0 && soft_ > 5.0 && soft_ < 200.0)
+
 print("물리 통과 ${t.pass}, 실패 ${t.fail}")
 os.exit(t.fail == 0 ? 0 : 1)
