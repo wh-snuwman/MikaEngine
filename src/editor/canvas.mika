@@ -573,8 +573,8 @@ class Canvas {
             this.skin.draw(f, x, y, this.g.color(this.ui.t.shadow), this.g.color(this.ui.t.shadow), 0.0, 0.34)
             return
         }
-        gfx.Color fill = this.skin.shade(color, on ? -0.35 : (hot ? -0.37 : -0.43))
-        gfx.Color edge = on ? this.g.color(this.ui.t.blockFocus) : this.skin.shade(color, -0.34)
+        gfx.Color fill = this.skin.shade(color, on ? 0.30 : (hot ? 0.25 : 0.16))
+        gfx.Color edge = on ? this.g.color(this.ui.t.blockFocus) : this.skin.shade(color, -0.10)
         this.skin.draw(f, x, y, fill, edge, on ? 1.0 : 0.7, 1.0)
     }
     // 머리 블록의 표시: 무엇이 시작시키는지
@@ -639,7 +639,7 @@ class Canvas {
             } else if (bit.look == "color") {
                 this.g.frame(cx, fy, bit.w, 20.0, 10.0, bit.param < b.args.len() ? b.args[bit.param] : this.ui.t.slotNone, over ? this.ui.t.blockInk : this.ui.t.blockFocus, over ? 1.2 : 0.8)
             } else if (bit.look == "pick" || bit.look == "fname") {
-                this.g.rectAlpha(cx, fy, bit.w, 20.0, 4.0, this.ui.t.shadow, over ? 0.42 : 0.26)
+                this.g.rectAlpha(cx, fy, bit.w, 20.0, 4.0, this.ui.t.shadow, over ? 0.06 : 0.13)
                 this.g.mono(bit.text, cx + 8.0, ty - 0.5, this.size, this.ui.t.blockInk)
                 if (live && bit.look == "fname") { this.ui.spot("fname:" + bit.text, cx, fy, bit.w, 20.0) }
                 gfx.Color w = this.g.color(this.ui.t.blockInk)
@@ -740,8 +740,8 @@ class Canvas {
         }
         if (n.look == "rep") {
             string body = this.cat.colors[n.mine ? "함수" : (n.logic ? "판단" : "연산")]
-            gfx.Color fill = this.skin.shade(body, -0.39)
-            gfx.Color edge = this.skin.shade(body, -0.32)
+            gfx.Color fill = this.skin.shade(body, 0.12)
+            gfx.Color edge = this.skin.shade(body, -0.10)
             if (n.logic) {
                 this.g.shapeAt(12, left + n.w / 2.0, mid, n.w + 1.4, n.h + 1.4, 0.0, edge, 1.0, 0.0, edge, 0.0)
                 this.g.shapeAt(12, left + n.w / 2.0, mid, n.w, n.h, 0.0, fill, 1.0, 0.0, fill, 0.0)
@@ -766,7 +766,7 @@ class Canvas {
         } else if (n.look == "var") {
             this.chip(n.text, false, left, mid, n.w, false)
         } else if (n.look == "pick") {
-            this.g.rectAlpha(left, mid - 10.0, n.w, 20.0, 4.0, this.ui.t.shadow, 0.28)
+            this.g.rectAlpha(left, mid - 10.0, n.w, 20.0, 4.0, this.ui.t.shadow, 0.13)
             this.g.mono(n.text, left + 8.0, ty, this.size, this.ui.t.blockInk)
             gfx.Color w = this.g.color(this.ui.t.blockInk)
             this.g.shapeAt(2, left + n.w - 10.5, mid + 0.5, 7.0, 5.0, 180.0, w, 0.85, 0.0, w, 0.0)
@@ -997,11 +997,10 @@ class Canvas {
             this.blockSpot(b.op, x, y, 14.0)
             this.widest = maxFloat(this.widest, x + w - this.origin)
         }
-        gfx.Color edge = this.skin.shade(this.cat.colors["함수"], -0.48)
         bool on = live && b.id == this.selected
-        this.skin.draw(f, x, y, this.g.color(this.ui.t.bg), on ? this.g.color(this.ui.t.blockFocus) : edge, on ? 1.0 : 0.7, 1.0)
+        this.paint(f, x, y, this.cat.colors["Mika"], on, hot)
         this.g.clip(x, y, w - 8.0, h)
-        for i in (0..n - 1) { this.g.mono(i == 11 && lines.len() > 12 ? "..." : lines[i], x + 14.0, y + 7.0 + float(i) * 17.0, 12.0, hot ? this.ui.t.ink : this.ui.t.rawInk) }
+        for i in (0..n - 1) { this.g.mono(i == 11 && lines.len() > 12 ? "..." : lines[i], x + 14.0, y + 7.0 + float(i) * 17.0, 12.0, this.ui.t.blockInk) }
         this.g.unclip()
         if (hot) {
             this.ui.tip = "Mika 코드. 두 번 누르면 코드에서 고친다"
@@ -1109,7 +1108,7 @@ class Canvas {
     // 블록 안의 작은 단추. 마우스가 위에 있으면 true
     function button(string text, string spot, float x, float y, float w, bool live) -> bool {
         bool over = live && this.hover && this.drag.len() == 0 && this.carried == null && this.ui.over(x, y, w, 18.0)
-        this.g.rectAlpha(x, y, w, 18.0, 9.0, this.ui.t.shadow, over ? 0.42 : 0.2)
+        this.g.rectAlpha(x, y, w, 18.0, 9.0, this.ui.t.shadow, over ? 0.06 : 0.13)
         this.g.text(text, x + (w - this.g.textWidth(text, this.size, false)) / 2.0, y + 2.0, this.size, this.ui.t.blockInk)
         if (live) { this.ui.spot(spot, x, y, w, 18.0) }
         return over
