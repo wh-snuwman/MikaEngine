@@ -70,6 +70,31 @@ class GameObject : Actor {
     function scripts() -> void {}                   // 이벤트 등록
 
     function game() -> Game { return this.world as Game }
+    // Custom game logic can query scene objects without importing internal modules.
+    function sceneObjects() -> list<GameObject> {
+        list<GameObject> out = []
+        for a in this.world.actors {
+            if (!a.dead && a is GameObject) { out.push(a as GameObject else null) }
+        }
+        return out
+    }
+    function findGameObject(string name) -> GameObject {
+        Actor a = this.world.nearest(this, name)
+        if (a == null) { return null }
+        return a as GameObject else null
+    }
+    // Screen-space coordinates (not the 3D world-space mouse intersection).
+    function screenMouseX() -> float { return this.world.input.mouseX }
+    function screenMouseY() -> float { return this.world.input.mouseY }
+    function mouseClicked() -> bool { return this.world.input.clicked }
+    function mouseWheelY() -> float {
+        if (this.world.input.window == 0) { return 0.0 }
+        return graphics.scrollY()
+    }
+    function middleMouseDown() -> bool {
+        if (this.world.input.window == 0) { return false }
+        return graphics.mouseDown(2)
+    }
     function hook(string event, string arg, function() -> void run) -> void {
         this.hooks.push(CodeHook(this.hooks.len() + 1, event, arg, run))
     }
