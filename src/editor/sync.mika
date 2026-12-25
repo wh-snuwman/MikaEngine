@@ -10,11 +10,26 @@ function types(Session app) -> dict<string:string> { return model.varTypes(app.p
 function readCode(Session app) -> void {
     if (app.parseAt == 0.0) { return }
     app.parseAt = 0.0
-    Scene s = app.scene()
+    // 쓰던 코드는 장면을 바꾼 뒤에 읽더라도 원래 장면의 것이다
+    Scene s = app.p.scene(app.codeIn)
+    if (s == null) { s = app.scene() }
     Obj o = s.find(app.codeOf)
     if (o == null) { return }
     string text = app.code.text()
     if (text == code.objCode(app.p, o, app.cat)) { return }
+    // 함수 하나의 안쪽만 고쳤으면 나머지는 다시 읽지 않는다. 장면에 보이는 것도 그대로다
+    if (!app.codeStale && app.linkText != "" && app.linkKey == model.objKey(o) && code.patch(o, app.linkText, text, types(app), app.cat)) {
+        app.touched = true
+        app.checkStale = true
+        // 글자에 함수의 값을 끼워 보이는 오브젝트는 함수가 바뀌면 달라 보인다
+        if ("(" in o.text) { app.stale = true }
+        app.patches += 1
+        code.Read same = code.Read()
+        same.o = o
+        linkBlocks(app, o, same)
+        caretToBlock(app)
+        return
+    }
     code.Read r = code.readObj(text, types(app), app.cat)
     if (r.problem == "" && r.o.name != o.name && s.find(r.o.name) != null) {
         r.problem = "같은 이름의 오브젝트가 이미 있어요: ${r.o.name}"
@@ -27,7 +42,10 @@ function readCode(Session app) -> void {
         o.source = text
         o.broken = r.problem
         o.brokenLine = r.line
+        // 블록은 마지막으로 읽은 그대로다. 오류를 고치면 거기서부터 잇는다
+        string good = app.linkText
         linkBlocks(app, o, null)
+        app.linkText = good
         return
     }
     for i in (0..s.objects.len() - 1) {
@@ -35,7 +53,7 @@ function readCode(Session app) -> void {
     }
     r.o.file = o.file
     r.o.seat(o)
-    if (app.picked == o.name) { app.picked = r.o.name }
+    if (app.picked == o.name && s.name == app.scene().name) { app.picked = r.o.name }
     app.codeOf = r.o.name
     linkBlocks(app, r.o, r)
     caretToBlock(app)
@@ -47,10 +65,12 @@ function writeCode(Session app) -> void {
         app.codeOf = ""
         return
     }
-    if (!app.codeStale && app.codeOf == o.name || app.parseAt > 0.0) { return }
+    string here = app.scene().name
+    if (!app.codeStale && app.codeOf == o.name && app.codeIn == here || app.parseAt > 0.0) { return }
     app.codeStale = false
     string text = code.objCode(app.p, o, app.cat)
-    if (app.codeOf != o.name) { app.code.top() }
+    if (app.codeOf != o.name || app.codeIn != here) { app.code.top() }
+    app.codeIn = here
     if (text != app.code.text()) { app.code.setText(text) }
     app.codeOf = o.name
     linkBlocks(app, o, null)
@@ -65,6 +85,7 @@ function linkBlocks(Session app, Obj o, code.Read read) -> void {
     app.blockFrom = []
     app.blockTo = []
     app.blockOps = []
+    app.linkText = ""
     if (o.broken != "") { return }
     code.Read r = read == null ? code.readObj(app.code.text(), types(app), app.cat) : read
     if (r.problem != "") { return }
@@ -74,7 +95,11 @@ function linkBlocks(Session app, Obj o, code.Read read) -> void {
     code.flat(o.scripts, mine)
     code.flat(r.o.scripts, theirs)
     if (mine.len() != theirs.len()) { return }
+    app.linkText = app.code.text()
+    app.linkKey = r.o.sourceKey
     for i in (0..mine.len() - 1) {
+        mine[i].line = theirs[i].line
+        mine[i].endLine = theirs[i].endLine
         if (mine[i].op == "loose") { continue }
         app.blockIds.push(mine[i].id)
         app.blockOps.push(mine[i].op)

@@ -95,7 +95,9 @@ while (!graphics.shouldClose() && !app.quit) {
         time.sleep(0.008)
         continue
     }
+    float from_ = time.now()
     app.frame()
+    test.worst = maxFloat(test.worst, time.now() - from_)
     app.present()
     // 터미널 연결 같은 async 일이 돌 틈을 준다
     time.sleep(0.0005)

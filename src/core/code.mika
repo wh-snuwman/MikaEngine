@@ -1836,19 +1836,7 @@ class Parser {
                 }
             }
             if (name in this.defs) {
-                string params = this.source(start + 3, c)
-                model.ParamList ps = model.readParams(params)
-                for i in (0..ps.names.len() - 1) { this.scope.push(ps.names[i], ps.types[i]) }
-                Block b = Block("def")
-                string ret = this.toks[c + 2].text
-                if (ret == "void") { ret = "" }
-                b.args = [name, params, ret]
-                this.pos = open + 1
-                this.ret = ret
-                b.body = this.blockList() else return
-                this.ret = ""
-                this.scope.drop(0)
-                this.mark(b, start)
+                Block b = this.defined(start, c, open) else return
                 members.push(b)
                 continue
             }
@@ -1870,6 +1858,49 @@ class Parser {
         for b in events { o.scripts.push(b) }
         for b in members { o.scripts.push(b) }
         return true
+    }
+    // 블록으로 만든 함수. start는 function, c는 매개변수의 ), open은 몸통의 { 자리
+    function defined(int start, int c, int open) -> Block {
+        string params = this.source(start + 3, c)
+        model.ParamList ps = model.readParams(params)
+        for i in (0..ps.names.len() - 1) { this.scope.push(ps.names[i], ps.types[i]) }
+        Block b = Block("def")
+        string ret = this.toks[c + 2].text
+        if (ret == "void") { ret = "" }
+        b.args = [this.toks[start + 1].text, params, ret]
+        this.pos = open + 1
+        this.ret = ret
+        b.body = this.blockList() else return
+        this.ret = ""
+        this.scope.drop(0)
+        this.mark(b, start)
+        return b
+    }
+    // 함수나 이벤트 하나만 든 글을 읽는다. op은 고치기 전의 종류. 전체를 읽어야 알 수 있으면 에러
+    function alone(string op) -> Block {
+        if (this.lexer.problem != "") { return error(this.lexer.problem) }
+        Block b = null
+        if (op == "def" || op == "m_member") {
+            if (!this.is_(0, "function") || !this.is_(2, "(")) { return error("함수가 아니에요") }
+            string name = this.toks[1].text
+            int c = this.close(2)
+            if (c < 0 || !this.is_(c + 1, "->")) { return error("함수가 아니에요") }
+            string ret = this.toks[c + 2].text
+            if (op == "def") {
+                // 기다리는 호출이 생기면 손으로 쓴 함수로 바뀐다
+                if (!this.is_(c + 3, "{") || ret != "void" && this.hasWait(c + 3)) { return error("다시 읽어야 해요") }
+                b = this.defined(0, c, c + 3) else return
+            } else {
+                if (name in ["init", "scripts", "label"] || name in this.defs || model.retKind(ret) != "" && this.simpleParams(this.source(3, c))) { return error("다시 읽어야 해요") }
+                b = this.routine("m_member", 0) else return
+            }
+        } else {
+            b = this.event() else return
+            this.mark(b, 0)
+        }
+        this.skipLines()
+        if (this.tok().kind != "end" || b.op != op) { return error("다시 읽어야 해요") }
+        return b
     }
     // 여는 { 안에 기다리는 호출이 있는가. 있으면 손으로 쓴 함수로 둔다
     function hasWait(int from_) -> bool {
@@ -1983,6 +2014,76 @@ function pairProblem(Parser ps, Read r) -> void {
             r.line = ps.toks[open[-1]].line + 1
         }
     }
+}
+// 함수나 이벤트 하나의 안쪽만 고쳤으면 그것만 다시 읽어 바꿔 끼우고 true. 아니면 o를 그대로 두고 false.
+// o의 블록에는 before를 읽었을 때의 줄이 적혀 있어야 한다
+function patch(Obj o, string before, string text, dict<string:string> globals, Catalog cat) -> bool {
+    if ("\r" in before || "\r" in text) { return false }
+    list<string> was = before.split("\n")
+    list<string> now = text.split("\n")
+    int short = minInt(was.len(), now.len())
+    int head = 0
+    while (head < short && was[head] == now[head]) { head += 1 }
+    int tail = 0
+    while (tail < short - head && was[was.len() - 1 - tail] == now[now.len() - 1 - tail]) { tail += 1 }
+    // 첫 줄과 끝 줄은 그대로인 것을 찾는다. 이름과 받는 값이 바뀌면 다른 함수의 뜻도 바뀐다
+    int at = -1
+    for i in (0..o.scripts.len() - 1) {
+        Block b = o.scripts[i]
+        if (b.line > 0 && b.line <= head && b.endLine > was.len() - tail) { at = at == -1 ? i : -2 }
+    }
+    if (at < 0) { return false }
+    Block old = o.scripts[at]
+    if (!(old.op in ["def", "m_member"]) && !old.op.startsWith("on_")) { return false }
+    int first = old.line
+    int last = old.endLine
+    string open = was[first - 1].trim()
+    if (first >= last || !(open.startsWith("function ") || open.startsWith("this.")) || !(was[last - 1].trim() in ["}", "})"])) { return false }
+    for b in o.scripts {
+        if (b.id != old.id && b.line > 0 && b.line <= last && b.endLine >= first) { return false }
+    }
+    int more = now.len() - was.len()
+    Parser ps = Parser("\n".join(now[first - 1:last + more]), globals, cat)
+    // 괄호의 짝이 안 맞으면 어디까지가 이 함수인지부터 달라진다
+    Read pairs = Read()
+    pairProblem(ps, pairs)
+    if (pairs.problem != "") { return false }
+    ps.scope.fields = model.fieldTypes(o, ps.names)
+    ps.scope.funcs = model.funcTypes(o.scripts)
+    for b in o.scripts {
+        if (b.op == "def") { ps.defs.push(b.args[0]) }
+    }
+    var got = aloneWith(ps, old.op)
+    if (got is error) { return false }
+    Block made = got
+    list<Block> moved = []
+    flat([made], moved)
+    for b in moved {
+        b.line += first - 1
+        b.endLine += first - 1
+    }
+    moved = []
+    for b in o.scripts {
+        if (b.line > last) { flat([b], moved) }
+    }
+    for b in moved {
+        b.line += more
+        b.endLine += more
+    }
+    made.id = old.id
+    made.placed = old.placed
+    made.px = old.px
+    made.py = old.py
+    o.scripts[at] = made
+    o.source = text
+    o.broken = ""
+    o.brokenLine = 0
+    o.sourceKey = model.objKey(o)
+    return true
+}
+function aloneWith(Parser ps, string op) -> Block {
+    Block b = ps.alone(op) else return
+    return b
 }
 function readObj(string text, dict<string:string> globals, Catalog cat) -> Read {
     Read r = Read()

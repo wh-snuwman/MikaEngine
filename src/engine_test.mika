@@ -1,6 +1,7 @@
 // 창 없이 실행기, 변환기, 저장을 시험한다.
 //   engine_test.exe                      (엔진 폴더에서)
 //   engine_test.exe --dump 폴더 틱수      상태를 찍는다. 컴파일된 게임과 비교할 때 쓴다 (tests/parity.ps1)
+import json
 import core.model
 import core.blocks
 import core.runtime
@@ -657,6 +658,126 @@ code.Lexer longer = code.Lexer([many, "a / b // 끝"])
 longer.run()
 t.ok("긴 줄을 낱말로 나눈다", longer.problem == "" && longer.toks[-3].text == "// 끝" && longer.toks.len() == 4096 * 6 + 7)
 t.ok("긴 줄에서 멈추지 않는다", time.now() - began < 20.0)
+
+// 함수 하나의 안쪽만 고치면 그것만 다시 읽는다. 전체를 읽은 것과 블록도 줄도 같아야 한다
+function longCode() -> string { return "import MikaEngine\nfrom project import Vars\n\nclass O : MikaEngine.GameObject {\n    function init(Vars vars) {\n        super.init(\"o\", \"rect\")\n        Vars this.vars = vars\n        float this.hp = 3\n    }\n\n    function scripts() -> void {\n        // 처음\n        this.onStart(function() -> void {\n            this.hp = 1\n            this.wait(0.5)\n        })\n        this.onKey(\"a\", function() -> void {\n            this.hp += this.f(2)\n        })\n    }\n\n    function f(float n) -> float {\n        return n * 2\n    }\n    function g() -> void {\n        this.hp = 2\n    }\n    function h(list<int> v) -> int {\n        return v.len()\n    }\n}\n" }
+function linesOf(Obj o) -> string {
+    list<model.Block> all = []
+    code.flat(o.scripts, all)
+    string out = ""
+    for b in all { out += "${b.op} ${b.line} ${b.endLine}\n" }
+    return out
+}
+// "부분": 그 함수만 읽음, "전체": 전체를 읽어야 함. 결과가 다르거나 손대면 안 될 것을 바꾸면 까닭
+function patched(string old, string new_) -> string { return patchedFrom(longCode(), old, new_) }
+function patchedFrom(string from_, string old, string new_) -> string {
+    var cat = blocks.Catalog()
+    dict<string:string> none = {}
+    code.Read r = code.readObj(from_, none, cat)
+    if (r.problem != "") { return r.problem }
+    string key = model.objKey(r.o)
+    r.o.scripts[1].placed = true
+    r.o.scripts[1].px = 70.0
+    string text = from_.replace(old, new_)
+    if (text == from_) { return "바뀐 것이 없음" }
+    // 오류가 났다가 고친 때도 마지막으로 읽은 글에서 잇는다
+    r.o.broken = "오류"
+    bool did = code.patch(r.o, from_, text, none, cat)
+    if (!did) { return model.objKey(r.o) == key && r.o.broken != "" ? "전체" : "못 읽었는데 바뀜" }
+    code.Read all = code.readObj(text, none, cat)
+    if (all.problem != "") { return all.problem }
+    if (model.objKey(all.o) != model.objKey(r.o) || linesOf(all.o) != linesOf(r.o)) { return "다르게 읽음\n${linesOf(all.o)}\n${linesOf(r.o)}" }
+    if (r.o.broken != "" || r.o.source != text || r.o.sourceKey != model.objKey(r.o)) { return "원문이 다름" }
+    return r.o.scripts[1].placed && r.o.scripts[1].px == 70.0 ? "부분" : "자리를 잃음"
+}
+t.same("이벤트 안쪽", patched("this.hp = 1", "this.hp = 5\n            this.tick()"), "부분")
+t.same("이벤트 줄 지우기", patched("            this.hp = 1\n", ""), "부분")
+t.same("다른 함수를 부르는 이벤트", patched("this.f(2)", "this.f(3) + 1"), "부분")
+t.same("값 함수 안쪽", patched("return n * 2", "if (n > 1) {\n            return n\n        }\n        return 0"), "부분")
+t.same("함수 안쪽", patched("this.hp = 2", "for i in (1..3) {\n            this.hp += i\n        }"), "부분")
+t.same("손으로 쓴 함수 안쪽", patched("return v.len()", "int n = v.len()\n        return n"), "부분")
+t.same("손으로 쓴 함수가 만든 함수로", patchedFrom(longCode().replace("return n * 2", "this.wait(1)\n        return n"), "this.wait(1)\n        return n", "return n"), "전체")
+t.same("값 함수가 기다리면", patched("return n * 2", "this.wait(1)\n        return n"), "전체")
+t.same("함수 이름", patched("function g()", "function gg()"), "전체")
+t.same("받는 값", patched("f(float n)", "f(float m)"), "전체")
+t.same("이벤트의 칸", patched("this.onKey(\"a\"", "this.onKey(\"b\""), "전체")
+t.same("두 곳을 함께", patched("this.hp = ", "this.hp = 1 + "), "전체")
+t.same("init 안", patched("float this.hp = 3", "float this.hp = 4"), "전체")
+t.same("함수 사이", patched("    function g()", "\n    function g()"), "전체")
+t.same("닫지 않은 괄호", patched("return n * 2", "return (n * 2"), "전체")
+t.same("남는 괄호", patched("return n * 2", "return n) * 2"), "전체")
+t.same("닫지 않은 따옴표", patched("this.hp = 2", "this.say(\"아"), "전체")
+t.same("닫지 않은 설명", patched("this.hp = 2", "/// 설명"), "전체")
+t.same("함수를 둘로 나누기", patched("this.hp = 2", "this.hp = 2\n    }\n    function k() -> void {"), "전체")
+
+// 예전 project.json의 열쇠도 알아봐서 사람이 쓴 원문을 지킨다
+function oldKey(bool same) -> string {
+    dict<string:string> none = {}
+    code.Read r = code.readObj(longCode(), none, blocks.Catalog())
+    r.o.sourceKey = json.stringify(model.objTo(r.o, false)) else ""
+    if (!same) { r.o.scripts.pop(0) }
+    Project p = Project("옛것")
+    Scene s = Scene("게임")
+    s.objects = [r.o]
+    p.scenes.push(s)
+    Project q = model.parseProject(model.dump(p)) else p
+    return code.objCode(q, q.scenes[0].objects[0], blocks.Catalog())
+}
+t.ok("예전 열쇠의 원문을 지킨다", oldKey(true) == longCode())
+t.ok("예전 열쇠라도 블록이 바뀌었으면 다시 쓴다", oldKey(false) != longCode())
+
+// 문제 검사는 바뀐 오브젝트만 다시 한다. 처음부터 검사한 것과 늘 같아야 한다
+model.Checks keptChecks = model.Checks()
+Project cp = Project("검사")
+cp.setVar("score", "0")
+function checkedObj(string name, string body) -> Obj {
+    var cat = blocks.Catalog()
+    dict<string:string> g = {"score": "num"}
+    code.Read r = code.readObj("import MikaEngine\nfrom project import Vars\nclass O : MikaEngine.GameObject {\n    function init(Vars vars) {\n        super.init(\"${name}\", \"rect\")\n        Vars this.vars = vars\n    }\n    function scripts() -> void {\n        this.onStart(function() -> void {\n${body}\n        })\n    }\n}\n", g, cat)
+    if (r.problem != "") { print(r.problem) }
+    return r.o
+}
+Scene cs = Scene("하나")
+cs.objects = [checkedObj("가", "this.vars.score = 1"), checkedObj("나", "this.playSound(\"뿅\")\nif (this.touching(\"다\")) { this.vars.score = 2 }\nif (this.touching(\"#적\")) { this.vars.score = 3 }"), checkedObj("다", "this.loadSource(\"뿅\")")]
+cp.scenes.push(cs)
+function agree(Project cp, model.Checks keptChecks) -> string {
+    var cat = blocks.Catalog()
+    string fresh = "\n".join(model.check(cp, cat))
+    for i in (1..2) {
+        string again = "\n".join(model.recheck(cp, cat, keptChecks))
+        if (again != fresh) { return "다르게 검사함\n${again}\n처음부터 하면\n${fresh}" }
+    }
+    return "${fresh == "" ? 0 : fresh.split("\n").len()}개"
+}
+t.same("검사 기억: 태그 없음", agree(cp, keptChecks), "1개")
+cs.objects[0].tag = "적"
+t.same("검사 기억: 다른 오브젝트의 태그", agree(cp, keptChecks), "0개")
+cs.objects[2].scripts = []
+t.same("검사 기억: 다른 오브젝트가 로드하던 소리", agree(cp, keptChecks), "1개")
+cs.objects[2].name = "라"
+t.same("검사 기억: 다른 오브젝트의 이름", agree(cp, keptChecks), "2개")
+cp.varNames = []
+cp.vars = {}
+t.same("검사 기억: 변수 없앰", agree(cp, keptChecks), "4개")
+cp.setVar("score", "\"글\"")
+t.same("검사 기억: 변수의 종류", agree(cp, keptChecks), "4개")
+cp.setVar("score", "0")
+cs.objects[2].name = "가"
+t.same("검사 기억: 같은 이름 둘", agree(cp, keptChecks), "3개")
+cs.objects[2].name = "다"
+cs.objects[0].broken = "오류"
+cs.objects[0].brokenLine = 3
+t.same("검사 기억: 오류 난 오브젝트", agree(cp, keptChecks), "1개")
+cs.objects[0].brokenLine = 4
+t.same("검사 기억: 오류 줄", agree(cp, keptChecks), "1개")
+cs.objects[0].broken = ""
+cs.objects[0].fields["x"] = "1"
+cs.objects[0].fieldNames = ["x"]
+t.same("검사 기억: 필드", agree(cp, keptChecks), "2개")
+cs.name = "둘"
+t.same("검사 기억: 장면 이름", agree(cp, keptChecks), "2개")
+cs.objects.pop(1)
+t.same("검사 기억: 오브젝트 지움", agree(cp, keptChecks), "1개")
 
 // 이어지는 소리와 크기를 정한 소리
 sound.Sound hum = sound.Sound(false)
