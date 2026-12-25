@@ -573,7 +573,9 @@ class Canvas {
             this.skin.draw(f, x, y, this.g.color(this.ui.t.shadow), this.g.color(this.ui.t.shadow), 0.0, 0.34)
             return
         }
-        this.skin.draw(f, x, y, this.skin.shade(color, hot ? -0.45 : -0.62), on ? this.g.color(this.ui.t.main) : this.skin.shade(color, -0.08), on ? 2.0 : 1.0, 1.0)
+        gfx.Color fill = this.skin.shade(color, on ? -0.39 : (hot ? -0.42 : -0.49))
+        gfx.Color edge = on ? this.g.color(this.ui.t.blockFocus) : this.skin.shade(color, -0.34)
+        this.skin.draw(f, x, y, fill, edge, on ? 1.0 : 0.7, 1.0)
     }
     // 머리 블록의 표시: 무엇이 시작시키는지
     function badge(string op, float x, float y) -> void {
@@ -635,7 +637,7 @@ class Canvas {
                 this.g.shapeAt(12, cx + bit.w / 2.0, fy + 10.0, bit.w, 20.0, 0.0, c, 1.0, 0.0, c, 0.0)
                 this.g.mono(bit.text, cx + (bit.w - this.g.monoWidth(bit.text, this.size)) / 2.0, ty - 0.5, this.size, this.ui.t.slotInk)
             } else if (bit.look == "color") {
-                this.g.frame(cx, fy, bit.w, 20.0, 10.0, bit.param < b.args.len() ? b.args[bit.param] : this.ui.t.slotNone, this.ui.t.blockInk, over ? 3.0 : 2.0)
+                this.g.frame(cx, fy, bit.w, 20.0, 10.0, bit.param < b.args.len() ? b.args[bit.param] : this.ui.t.slotNone, over ? this.ui.t.blockInk : this.ui.t.blockFocus, over ? 1.2 : 0.8)
             } else if (bit.look == "pick" || bit.look == "fname") {
                 this.g.rectAlpha(cx, fy, bit.w, 20.0, 4.0, this.ui.t.shadow, over ? 0.42 : 0.26)
                 this.g.mono(bit.text, cx + 8.0, ty - 0.5, this.size, this.ui.t.blockInk)
@@ -717,12 +719,13 @@ class Canvas {
         this.ask(b, bit.param, bit.mode, path, this.kindOf(n), nx, mid + n.h / 2.0 + 4.0)
     }
     function chip(string text, bool logic, float x, float mid, float w, bool over) -> void {
-        gfx.Color c = this.g.color(over ? this.ui.t.dataGlow : this.ui.t.data)
+        string fill = over ? this.ui.t.dataHot : this.ui.t.data
+        gfx.Color c = this.g.color(fill)
         gfx.Color edge = this.g.color(this.ui.t.dataRim)
         if (logic) {
             this.g.shapeAt(12, x + w / 2.0, mid, w, 20.0, 0.0, c, 1.0, 1.0, edge, 0.0)
         } else {
-            this.g.frame(x, mid - 10.0, w, 20.0, 10.0, over ? this.ui.t.dataHot : this.ui.t.data, this.ui.t.dataRim, 1.0)
+            this.g.frame(x, mid - 10.0, w, 20.0, 10.0, fill, this.ui.t.dataRim, 0.7)
         }
         this.g.mono(text, x + (w - this.g.monoWidth(text, this.size)) / 2.0, mid - 7.5, this.size, this.ui.t.blockInk)
     }
@@ -737,14 +740,13 @@ class Canvas {
         }
         if (n.look == "rep") {
             string body = this.cat.colors[n.mine ? "함수" : (n.logic ? "판단" : "연산")]
-            string rim = n.mine ? this.ui.t.mineRim : (n.logic ? this.ui.t.logicRim : this.ui.t.mathRim)
-            gfx.Color fill = this.g.color(body)
-            gfx.Color edge = this.g.color(rim)
+            gfx.Color fill = this.skin.shade(body, -0.43)
+            gfx.Color edge = this.skin.shade(body, -0.32)
             if (n.logic) {
-                this.g.shapeAt(12, left + n.w / 2.0, mid, n.w + 2.0, n.h + 2.0, 0.0, edge, 1.0, 0.0, edge, 0.0)
+                this.g.shapeAt(12, left + n.w / 2.0, mid, n.w + 1.4, n.h + 1.4, 0.0, edge, 1.0, 0.0, edge, 0.0)
                 this.g.shapeAt(12, left + n.w / 2.0, mid, n.w, n.h, 0.0, fill, 1.0, 0.0, fill, 0.0)
             } else {
-                this.g.frame(left, top, n.w, n.h, minFloat(n.h / 2.0, 12.0), body, rim, 1.0)
+                this.g.shapeAt(0, left + n.w / 2.0, mid, n.w, n.h, 0.0, fill, 1.0, minFloat(n.h / 2.0, 12.0) * this.g.scale, edge, 0.7)
             }
             float cx = left + (n.logic ? 12.0 : 9.0)
             for p in n.parts {
@@ -995,9 +997,9 @@ class Canvas {
             this.blockSpot(b.op, x, y, 14.0)
             this.widest = maxFloat(this.widest, x + w - this.origin)
         }
-        string edge = this.cat.colors["함수"]
+        gfx.Color edge = this.skin.shade(this.cat.colors["함수"], -0.48)
         bool on = live && b.id == this.selected
-        this.skin.draw(f, x, y, this.g.color(this.ui.t.bg), this.g.color(on ? this.ui.t.bright : edge), on ? 2.0 : 1.5, 1.0)
+        this.skin.draw(f, x, y, this.g.color(this.ui.t.bg), on ? this.g.color(this.ui.t.blockFocus) : edge, on ? 1.0 : 0.7, 1.0)
         this.g.clip(x, y, w - 8.0, h)
         for i in (0..n - 1) { this.g.mono(i == 11 && lines.len() > 12 ? "..." : lines[i], x + 14.0, y + 7.0 + float(i) * 17.0, 12.0, hot ? this.ui.t.ink : this.ui.t.rawInk) }
         this.g.unclip()
