@@ -15,6 +15,8 @@ import editor.reporter
 import core.expr
 from core.expr import Expr, Names
 
+function rawCodeSize() -> float { return 13.0 }
+
 // 블록이 들어갈 수 있는 자리. owner의 part번째 묶음에서 index번째. part가 3이면 떼어 둔 묶음의 머리 위
 class Slot {
     function init(float x, float y, int owner, int part, list<Block> target, int index) {
@@ -187,7 +189,7 @@ class Canvas {
         Block this.growTo = null       // 오류 칸을 늘릴 블록
         string this.growOp = ""
         Block this.codeBlock = null     // 코드 블록을 고치고 싶다
-        float this.size = 13.0
+        float this.size = 14.0
         gfx.Rect this.seen = null       // 블록 화면의 자리
         list<blocks.Reporter> this.values = blocks.reporters()
         list<blocks.Reporter> this.deeper = blocks.spaceReporters()
@@ -418,7 +420,7 @@ class Canvas {
         }
         return null
     }
-    function word(Line_ out, string text) -> void { out.bits.push(Bit(text, -1, "word", this.g.textWidth(text, this.size, false))) }
+    function word(Line_ out, string text) -> void { out.bits.push(Bit(text, -1, "word", this.g.textWidth(text, this.size, true))) }
     // 함수 블록: 이름과 매개변수
     function defLine(Block b) -> Line_ {
         Line_ out = Line_()
@@ -573,31 +575,31 @@ class Canvas {
             this.skin.draw(f, x, y, this.g.color(this.ui.t.shadow), this.g.color(this.ui.t.shadow), 0.0, 0.34)
             return
         }
-        gfx.Color fill = this.skin.shade(color, on ? -0.35 : (hot ? -0.37 : -0.43))
-        gfx.Color edge = on ? this.g.color(this.ui.t.blockFocus) : this.skin.shade(color, -0.34)
-        this.skin.draw(f, x, y, fill, edge, on ? 1.0 : 0.7, 1.0)
+        gfx.Color fill = this.skin.shade(color, on ? -0.38 : (hot ? -0.40 : -0.43))
+        gfx.Color edge = on ? this.g.color(this.ui.t.blockFocus) : this.skin.shade(color, -0.25)
+        this.skin.draw(f, x, y, fill, edge, on ? 1.0 : 0.9, 1.0)
     }
     // 머리 블록의 표시: 무엇이 시작시키는지
     function badge(string op, float x, float y) -> void {
         gfx.Color w = this.g.color(this.ui.t.blockInk)
-        gfx.Color none = this.skin.shade(this.cat.color(op), 0.0)
+        gfx.Color well = this.skin.shade(this.cat.color(op), -0.53)
         if (op == "on_start") {
             this.g.shapeAt(2, x + 19.0, y + 18.0, 12.0, 11.0, -90.0, w, 1.0, 0.0, w, 0.0)
         } else if (op.startsWith("on_key")) {
-            this.g.shapeAt(0, x + 18.0, y + 18.0, 15.0, 13.0, 0.0, none, 1.0, 3.0 * this.g.scale, w, 1.6)
+            this.g.shapeAt(0, x + 18.0, y + 18.0, 15.0, 13.0, 0.0, well, 1.0, 3.0 * this.g.scale, w, 1.6)
             this.g.shapeAt(0, x + 18.0, y + 20.5, 7.0, 1.6, 0.0, w, 1.0, 0.0, w, 0.0)
         } else if (op == "on_timer" || op == "on_update") {
-            this.g.shapeAt(1, x + 18.0, y + 18.0, 15.0, 15.0, 0.0, none, 1.0, 0.0, w, 1.6)
+            this.g.shapeAt(1, x + 18.0, y + 18.0, 15.0, 15.0, 0.0, well, 1.0, 0.0, w, 1.6)
             this.g.shapeAt(0, x + 18.0, y + 15.8, 1.6, 5.4, 0.0, w, 1.0, 0.0, w, 0.0)
             this.g.shapeAt(0, x + 20.0, y + 18.0, 4.8, 1.6, 0.0, w, 1.0, 0.0, w, 0.0)
         } else if (op == "on_message") {
-            this.g.shapeAt(0, x + 18.0, y + 18.0, 16.0, 11.0, 0.0, none, 1.0, 2.0 * this.g.scale, w, 1.6)
+            this.g.shapeAt(0, x + 18.0, y + 18.0, 16.0, 11.0, 0.0, well, 1.0, 2.0 * this.g.scale, w, 1.6)
             this.g.shapeAt(0, x + 15.0, y + 16.5, 8.0, 1.5, -35.0, w, 1.0, 0.0, w, 0.0)
             this.g.shapeAt(0, x + 21.0, y + 16.5, 8.0, 1.5, 35.0, w, 1.0, 0.0, w, 0.0)
         } else if (op == "def") {
             this.g.textCenter("f", x + 8.0, y + 7.0, 20.0, 20.0, 15.0, true, this.ui.t.blockInk)
         } else {
-            this.g.shapeAt(1, x + 18.0, y + 18.0, 15.0, 15.0, 0.0, none, 1.0, 0.0, w, 1.6)
+            this.g.shapeAt(1, x + 18.0, y + 18.0, 15.0, 15.0, 0.0, well, 1.0, 0.0, w, 1.6)
             this.g.shapeAt(1, x + 18.0, y + 18.0, 6.0, 6.0, 0.0, w, 1.0, 0.0, w, 0.0)
         }
     }
@@ -607,11 +609,11 @@ class Canvas {
         float high = s.cap ? skin.ROW() : this.rowOf(b, s)
         float top = y + (s.cap ? 3.0 : 0.0)
         float mid = top + high / 2.0 - 1.0
-        float ty = mid - 7.0
+        float ty = mid - this.size / 2.0
         bool onArg = false
         for bit in line.bits {
             if (bit.param < 0) {
-                this.g.text(bit.text, cx, ty - 0.5, this.size, this.ui.t.blockInk)
+                this.g.bold(bit.text, cx, ty - 0.5, this.size, this.ui.t.blockInk)
                 cx += bit.w + 6.0
                 continue
             }
@@ -649,6 +651,9 @@ class Canvas {
                 if (live) { this.ui.spot("param:" + bit.text, cx, fy, bit.w, 20.0) }
             } else {
                 this.g.mono(bit.text, cx, ty - 0.5, this.size, over ? this.ui.t.blockInk : this.ui.t.blockDim)
+                if (over && bit.look == "note" && bit.param < b.args.len() && b.args[bit.param] != bit.text) {
+                    this.ui.tip = this.g.fit(b.args[bit.param], 13.0, false, this.g.width() - 24.0)
+                }
             }
             if (over) {
                 onArg = true
@@ -751,7 +756,7 @@ class Canvas {
             float cx = left + (n.logic ? 12.0 : 9.0)
             for p in n.parts {
                 if (p.kid == null) {
-                    this.g.text(p.word, cx, mid - 8.0, this.size, this.ui.t.blockInk)
+                    this.g.bold(p.word, cx, mid - this.size / 2.0 - 0.5, this.size, this.ui.t.blockInk)
                 } else {
                     this.tree(p.kid, cx, mid, p.w, b, bit, live)
                 }
@@ -936,7 +941,7 @@ class Canvas {
     function codeWidth(Block b) -> float {
         list<string> lines = b.args[0].split("\n")
         float w = 130.0
-        for i in (0..minInt(lines.len(), 12) - 1) { w = maxFloat(w, this.g.monoWidth(lines[i], 12.0) + 34.0) }
+        for i in (0..minInt(lines.len(), 12) - 1) { w = maxFloat(w, this.g.monoWidth(lines[i], rawCodeSize()) + 34.0) }
         return minFloat(w, 420.0)
     }
     // 마우스가 이 블록의 몸통 위에 있는지 (안에 든 블록은 빼고)
@@ -1001,7 +1006,7 @@ class Canvas {
         bool on = live && b.id == this.selected
         this.skin.draw(f, x, y, this.g.color(this.ui.t.bg), on ? this.g.color(this.ui.t.blockFocus) : edge, on ? 1.0 : 0.7, 1.0)
         this.g.clip(x, y, w - 8.0, h)
-        for i in (0..n - 1) { this.g.mono(i == 11 && lines.len() > 12 ? "..." : lines[i], x + 14.0, y + 7.0 + float(i) * 17.0, 12.0, hot ? this.ui.t.ink : this.ui.t.rawInk) }
+        for i in (0..n - 1) { this.g.mono(i == 11 && lines.len() > 12 ? "..." : lines[i], x + 14.0, y + 7.0 + float(i) * 17.0, rawCodeSize(), hot ? this.ui.t.ink : this.ui.t.rawInk) }
         this.g.unclip()
         if (hot) {
             this.ui.tip = "Mika 코드. 두 번 누르면 코드에서 고친다"

@@ -92,7 +92,7 @@ function build(Expr e, list<int> path, string want, dict<string:list<string>> fu
     } else if (e.kind == "raw") {
         n = Node("rep", "", false)
         n.parts.push(Part(g.monoFit(e.name.replace("\n", " "), size, 300.0), null))
-        n.w = 18.0 + g.textWidth(n.parts[0].word, size, false)
+        n.w = 18.0 + g.textWidth(n.parts[0].word, size, true)
         n.parts[0].w = n.w - 18.0
     } else if (e.kind == "none") {
         n = leafNode("lit", "끝", false, g, size)
@@ -173,7 +173,7 @@ function build(Expr e, list<int> path, string want, dict<string:list<string>> fu
         float tall = 0.0
         for i in (0..n.parts.len() - 1) {
             Part p = n.parts[i]
-            p.w = p.kid == null ? g.textWidth(p.word, size, false) : p.kid.w
+            p.w = p.kid == null ? g.textWidth(p.word, size, true) : p.kid.w
             w += p.w + (i > 0 ? 4.0 : 0.0)
             if (p.kid != null && p.kid.look == "rep") { tall = maxFloat(tall, p.kid.h) }
         }
