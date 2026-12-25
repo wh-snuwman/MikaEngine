@@ -21,9 +21,14 @@ class Pane:
         env = dict(os.environ, MIKA_CLI_HOME=os.path.join(temp, "home"), ANTHROPIC_API_KEY="test-key", ANTHROPIC_BASE_URL="http://127.0.0.1:9")
         subprocess.run([os.path.join(root, r"bin\cli\mikaengine.exe"), "--pane", self.note, kind, folder, str(wide), str(high)], cwd=root, env=env, check=True)
         end = time.time() + 20
-        while not os.path.exists(self.note) and time.time() < end:
-            time.sleep(0.05)
-        self.port, self.word = open(self.note).read().split()
+        said = []
+        # 막 만들어진 파일은 백신이 잠깐 쥐고 있어 읽지 못할 때가 있다. 편집기처럼 읽힐 때까지 다시 해 본다
+        while len(said) != 2 and time.time() < end:
+            try:
+                said = open(self.note).read().split()
+            except OSError:
+                time.sleep(0.05)
+        self.port, self.word = said
         self.rows, self.cursor, self.span, self.got, self.code = {}, None, None, [], None
         self.high, self.rest = high, b""
 

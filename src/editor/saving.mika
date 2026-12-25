@@ -14,13 +14,21 @@ function save(Session app) -> void {
     if (app.folder != "") { put(app, store.filesOf(app.p, app.cat)) }
 }
 // f는 지금 프로젝트의 파일들. 부른 쪽에서 또 쓸 것이면 한 번만 만들어 넘긴다
-function put(Session app, store.Files f) -> void {
+function put(Session app, store.Files f) -> bool {
     app.saveAt = 0.0
     app.unsaved = false
-    if (app.folder == "") { return }
+    if (app.folder == "") { return true }
     var r = store.save(app.folder, f, app.disk)
-    if (r is error) { app.say("저장하지 못했어요: " + r.message) }
+    if (r is error) {
+        app.say("저장하지 못했어요: " + r.message)
+        // 저장된 척하면 다음에 파일을 다시 읽으면서 고친 것이 사라진다. 조금 뒤에 다시 해 본다
+        app.unsaved = true
+        if (app.set.on("autosave")) { app.saveAt = time.now() + 5.0 }
+        app.warmAt = 0.0
+        return false
+    }
     app.warmAt = time.now() + 1.2
+    return true
 }
 function retitle(Session app) -> void {
     // 떼어 둔 창에 뜬 칸에서 이름을 바꿨을 수도 있다

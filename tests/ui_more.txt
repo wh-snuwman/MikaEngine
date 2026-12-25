@@ -76,3 +76,25 @@ tap 블록
 wait 3
 shot 14_blocks
 expect problems 0
+# 무대가 다른 탭 뒤에 있으면 실행 단추가 맨 위 줄에 나온다. 누르면 무대가 앞으로 나오고 단추는 무대 아래로 돌아간다
+move grip:편집 side:장면:tab
+wait 5
+expect seen:장면 no
+tap 실행
+wait 10
+expect playing yes
+expect seen:장면 yes
+tap 정지
+expect playing no
+# 저장하지 못했으면 저장된 척하지 않고, 폴더에 남은 예전 파일을 컴파일하지도 않는다
+wait 60
+expect saved yes
+pick 플레이어
+wall projects/t/scenes/게임/플레이어.mika
+rtap object:몬스터
+tap menu:삭제
+wall projects/t/scenes/게임/_scene.mika
+export
+wait 3
+expect building no
+expect unsaved yes

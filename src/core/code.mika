@@ -479,6 +479,7 @@ class Lexer {
         int this.problemLine = 0
         list<string> this.cells = []    // 지금 줄의 글자들
         int this.cellsOf = -1
+        int this.nest = 0               // 글 안의 식, 그 안의 글이 겹친 깊이
     }
     function letters() -> list<string> {
         if (this.cellsOf != this.row) {
@@ -495,6 +496,12 @@ class Lexer {
     }
     // row, at이 여는 따옴표에 있다. 닫는 따옴표 뒤로 옮긴다
     function skipString(string q) -> bool {
+        this.nest += 1
+        bool good = this.nest <= expr.deepest() && this.skipInside(q)
+        this.nest -= 1
+        return good
+    }
+    function skipInside(string q) -> bool {
         this.at += 1
         while (true) {
             list<string> s = this.letters()
@@ -533,6 +540,7 @@ class Lexer {
         return false
     }
     function run() -> void {
+        int deep = 0
         while (this.row < this.lines.len()) {
             list<string> s = this.letters()
             int n = s.len()
@@ -580,6 +588,12 @@ class Lexer {
                     this.at += two in ["..", "->", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/="] ? 2 : 1
                 }
                 string text = this.row == row ? expr.cut(s, start, this.at) : ""
+                if (kind == "op") {
+                    if (text == "(" || text == "[" || text == "{") { deep += 1 }
+                    if (text == ")" || text == "]" || text == "}") { deep -= 1 }
+                    // 블록을 읽고 그리는 일은 깊이만큼 겹쳐 부른다. 끝없이 겹친 파일이 편집기를 끄지 못하게 막는다
+                    if (deep > expr.deepest()) { this.fail("괄호가 ${expr.deepest()}겹보다 깊게 겹쳤어요") }
+                }
                 this.toks.push(Tok(kind, text, row, start, this.row, this.at))
                 if (this.row != row) {
                     s = this.letters()
@@ -1773,7 +1787,12 @@ class Parser {
             string name = this.toks[h + 1].text
             int c = this.close(h + 2)
             if (name == "init") {
-                while (!this.is_(c, "{")) { c += 1 }
+                // 여는 괄호가 끝내 없으면 파일 끝을 지나서도 찾게 된다
+                while (c >= 0 && c < this.toks.len() && !this.is_(c, "{")) { c += 1 }
+                if (c < 0 || c >= this.toks.len()) {
+                    this.pos = h
+                    this.fail("init 뒤에 { 가 필요해요") else return
+                }
                 this.pos = c + 1
                 this.readInit(o, inits) else return
                 named = o.name != ""

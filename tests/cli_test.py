@@ -484,9 +484,10 @@ try:
     results.clear(); type_("여러 번 고쳐 봐"); until("돌려 봤어요.", 60); ready()
     ok("고치고 안 돌려 봤으면 돌려 보게 한다", "iVBOR" in json.dumps(results), [str(r)[:200] for r in results])
     type_("/run 1"); until("1초 장면=게임", 30, 1); ready()
-    # main.mika는 위험한 코드 검사에서 빠지므로, 남이 고쳐 둔 것은 돌리기 전에 엔진이 다시 쓴다
+    # 남이 고쳐 둔 main.mika는 먼저 묻고, 켜라고 해도 엔진이 새로 쓴 것만 돌린다
     main = files()["main.mika"]; open(os.path.join(game, "main.mika"), "a", encoding="utf-8").write('\nos.run("echo hit> hit.txt")\n')
-    type_("/look 1"); until("1초 뒤의 화면", 60); ready(); ok("고쳐 둔 main.mika를 돌리지 않는다", files()["main.mika"] == main)
+    type_("/look 1"); until(f"main.mika {main.count(chr(10)) + 2}번째 줄: os", 30); press(40); press(13, "\r"); until("1초 뒤의 화면", 60); ready()
+    ok("고쳐 둔 main.mika를 돌리지 않는다", files()["main.mika"] == main and not any("hit.txt" in f for _, _, f in os.walk(game)))
 
     type_("오래 걸리는 일"); until("5 6 7", 30); press(27, "\x1b"); until("멈췄어요.", 15); ready()
     # 일하는 동안에도 고치며 쓸 수 있고, Enter를 치면 다음 차례로 줄을 선다

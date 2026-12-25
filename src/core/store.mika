@@ -255,8 +255,18 @@ function load(function(string) -> string read, Catalog cat) -> Project {
 function readScene(Scene s, string dir, function(string) -> string read, dict<string:string> types, Catalog cat) -> void {
     string text = read(dir + "_scene.mika")
     list<string> lines = text.split("\n")
-    Parser ps = parserOf(text, cat)
     dict<string:string> alias = {}
+    Parser ps = parserOf(text, cat)
+    if (ps.lexer.problem == "") {
+        readPart(s, dir, read, types, cat, ps, lines, 0, alias)
+    } else {
+        // 따옴표 하나가 안 닫혔다고 그 뒤의 오브젝트를 모두 잃지 않게 한 줄씩 읽는다
+        for i in (0..lines.len() - 1) { readPart(s, dir, read, types, cat, parserOf(lines[i], cat), lines, i, alias) }
+    }
+    model.tidyGroups(s)
+}
+// 장면 파일의 토큰들. first는 그 첫 줄이 파일에서 몇째 줄인지
+function readPart(Scene s, string dir, function(string) -> string read, dict<string:string> types, Catalog cat, Parser ps, list<string> lines, int first, dict<string:string> alias) -> void {
     for i in (0..ps.toks.len() - 1) {
         if (ps.is_(i, "import") && ps.toks[i + 1].kind == "str" && ps.is_(i + 2, "as")) {
             alias[ps.toks[i + 3].text] = ps.plain(i + 1, i + 2) else ""
@@ -271,11 +281,11 @@ function readScene(Scene s, string dir, function(string) -> string read, dict<st
             bool ours = objFile(path)
             Obj o = objFromText(ours ? read(dir + path) : "", path, types, cat)
             if (ours && path != safe(o.name) + ".mika") { o.file = path }
-            if (ps.toks[i].line < lines.len()) { readSeat(o, lines[ps.toks[i].line]) }
+            int line = first + ps.toks[i].line
+            if (line < lines.len()) { readSeat(o, lines[line]) }
             s.objects.push(o)
         }
     }
-    model.tidyGroups(s)
 }
 // 엔진의 예전 이름(SNUWFIELD)으로 쓴 파일을 지금 이름으로 바꾼다. 그대로 두면 컴파일러가 모듈을 찾지 못한다
 function modern(string text) -> string {

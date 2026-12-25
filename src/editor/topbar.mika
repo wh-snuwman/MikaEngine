@@ -55,10 +55,15 @@ function topBar(Session app, float w) -> void {
         }
         x += mw + 2.0
     }
-    float controls = maxFloat(x + 6.0, floor(w * 0.5) - 36.0)
-    stageview.playBar(app, controls, 8.0, 72.0)
-    title(app, x + 6.0, controls - x - 14.0)
-    if (w - controls > 320.0 && !app.big) {
+    x += 6.0
+    // 무대가 다른 탭 뒤에 있거나 닫혀 있으면 실행 단추가 여기에 나온다
+    if (!app.big && !app.seen("장면")) {
+        stageview.runButton(app, x, 8.0, 32.0)
+        x += 40.0
+    }
+    bool wide = w - x > 380.0 && !app.big
+    title(app, x, w - x - (wide ? 250.0 : 130.0))
+    if (wide) {
         if (chrome.tool(app, 14, "계층 표시", w - 238.0, 8.0, app.treeOpen())) { hierarchy.toggleTree(app) }
         if (chrome.tool(app, 15, "하단 표시", w - 202.0, 8.0, app.layout.open())) { app.flipDock() }
         if (chrome.tool(app, 16, "속성 표시", w - 166.0, 8.0, app.layout.right)) { app.layout.showRight(!app.layout.right) }

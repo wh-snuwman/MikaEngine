@@ -102,7 +102,7 @@ sealed class Engine
         string game = Path.Combine(probe, "run", "game.exe");
         if (now != probed || !File.Exists(game))
         {
-            // main.mika는 위험한 코드 검사에서 빠지므로 엔진이 새로 쓴 것만 컴파일한다
+            // 남이 고쳐 둔 main.mika가 아니라 엔진이 새로 쓴 것만 컴파일한다
             if (await Check(w, stop) is { Count: > 0 } bad) throw new ToolError("먼저 고칠 문제가 있어요:\n" + string.Join("\n", bad.Take(10)));
             var files = w.Files();
             now = w.Stamp();

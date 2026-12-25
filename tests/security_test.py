@@ -36,6 +36,44 @@ ok("보통 게임은 그냥 지나간다", code == 0 and not said, (code, said))
 p = subprocess.run([editor, "--risks", os.path.join(temp, "없는 곳")], cwd=root, capture_output=True, timeout=20)
 ok("없는 폴더는 안전하다고 하지 않는다", p.returncode == 1 and p.stdout.strip(), p)
 
+# main.mika는 엔진이 쓴 줄만 믿는다. 풀어 놓고 저장하기 전에 build.bat을 켜면 그대로 컴파일된다
+mine = 'import MikaEngine\nimport project\nimport "scenes/게임/_scene.mika" as scene1\n\nMikaEngine.run(Main())\n'
+code, said = risks("보통 main", {"main.mika": mine})
+ok("엔진이 쓴 main.mika는 지나간다", code == 0 and not said, (code, said))
+for name, line in {"실행": 'os.run("cmd")', "바깥 장면": 'import "scenes/../../x/_scene.mika" as scene2', "덧붙인 줄": 'import "scenes/게임/_scene.mika" as scene2; os.run("cmd")'}.items():
+    code, said = risks("나쁜 main " + name, {"main.mika": mine + line + "\n"})
+    ok("고친 main.mika를 찾는다: " + name, code == 1 and "main.mika" in said, (code, said))
+
+# 망가지거나 일부러 꼬아 둔 파일을 열어도 편집기가 꺼지거나 멈추지 않는다
+start = 'import MikaEngine\nfrom project import Vars\n\nclass Star : MikaEngine.GameObject {\n    function init(Vars vars)'
+rest = ' {\n        super.init("별", "star")\n        Vars this.vars = vars\n    }\n    function scripts() -> void {\n        this.onStart(function() -> void {\n'
+deep = 20000
+for name, text in {
+    "겹친 만약": start + rest + "if (true) {\n" * deep + "}\n" * deep + "        })\n    }\n}\n",
+    "겹친 글": start + rest + 'this.say("' + '${"' * deep + 'a' + '"}' * deep + '")\n        })\n    }\n}\n',
+    "중괄호 없는 init": start + "\n}\n",
+}.items():
+    at = os.path.join(temp, "risk", "deep " + name)
+    shutil.copytree(os.path.join(root, "samples", "별 받기"), at)
+    path = os.path.join(at, "scenes", "게임", "별.mika")
+    open(path, "w", encoding="utf-8", newline="").write(text)
+    p = None
+    try: p = subprocess.run([editor, "--sync", at], cwd=root, capture_output=True, encoding="utf-8", errors="replace", timeout=60)
+    except subprocess.TimeoutExpired: pass
+    ok("열다가 꺼지거나 멈추지 않는다: " + name, p and p.returncode == 1 and "번째 줄" in p.stdout, p and (hex(p.returncode & 0xffffffff), p.stdout[:200]))
+    ok("원문을 지킨다: " + name, open(path, encoding="utf-8", newline="").read().replace("\r", "") == text)
+
+# 장면 파일의 따옴표 하나가 안 닫혀도 다른 오브젝트를 잃지 않는다
+at = os.path.join(temp, "risk", "quote")
+shutil.copytree(os.path.join(root, "samples", "별 받기"), at)
+path = os.path.join(at, "scenes", "게임", "_scene.mika")
+text = open(path, encoding="utf-8", newline="").read()
+names = [n for n in os.listdir(os.path.dirname(path)) if n != "_scene.mika"]
+open(path, "w", encoding="utf-8", newline="").write(text.replace("o1.", "o1.`", 1))
+subprocess.run([editor, "--sync", at], cwd=root, capture_output=True, timeout=60)
+now = open(path, encoding="utf-8").read()
+ok("망가진 장면 줄 뒤의 오브젝트를 지킨다", all(f'"{n}"' in now for n in names) and now.count(".add") == len(names) and "`" not in now, now[:600])
+
 # 묶음 풀기
 home = os.path.join(temp, "unpack")
 os.makedirs(os.path.join(home, ".mika"), exist_ok=True)

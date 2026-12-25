@@ -12,17 +12,39 @@ import editor.gamecam
 from editor.scenecam import SceneCamera
 from editor.session import Session
 
-// 상단 가운데 실행 및 확대
-function playBar(Session app, float x, float y, float w) -> void {
+// 무대 아래 줄의 높이
+function footH() -> float { return 44.0 }
+// 켜고 끄는 단추. 켜면 그 자리가 정지로 바뀐다
+function runButton(Session app, float x, float y, float w) -> void {
+    UI u = app.ui
     bool run = app.running()
-    app.g.rect(x, y, 32.0, 32.0, app.t.round, run ? app.t.stopFill : app.t.go)
-    if (chrome.tool(app, run ? 9 : 8, run ? "정지" : "실행", x, y, false)) {
+    string label = run ? "정지" : "실행"
+    bool hot = u.over(x, y, w, 32.0)
+    app.g.rect(x, y, w, 32.0, app.t.round, run ? app.t.stopFill : app.t.go)
+    if (hot) { app.g.rectAlpha(x, y, w, 32.0, app.t.round, app.t.bright, 0.08) }
+    float tw = w < 64.0 ? 0.0 : app.g.textWidth(label, 13.0, true) + 8.0
+    float left = x + (w - 18.0 - tw) / 2.0
+    chrome.icon(app, run ? 9 : 8, left + 9.0, y + 16.0, 18.0, 1.0)
+    if (tw > 0.0) { app.g.textCenter(label, left + 26.0, y, tw - 8.0, 32.0, 13.0, true, app.t.bright) }
+    u.spot(label, x, y, w, 32.0)
+    u.hint(x, y, w, 32.0, "${label} (${app.keyHint("run")})")
+    if (hot && u.pressed) {
         if (run) { player.stop(app) } else { player.play(app, false) }
     }
-    if (chrome.tool(app, app.big ? 11 : 10, app.big ? "작게 보기" : "크게 보기", x + w - 32.0, y, app.big)) {
+}
+// 무대 아래 줄: 왼쪽에 실행, 가운데에 마우스 좌표, 오른쪽에 크게 보기
+function footer(Session app, float x, float y, float w) -> void {
+    app.g.rect(x, y, w, footH(), 0.0, app.t.panel)
+    app.g.rect(x, y, w, 1.0, 0.0, app.t.line)
+    float rw = w < 190.0 ? 32.0 : 104.0
+    runButton(app, x + 8.0, y + 6.0, rw)
+    if (w > rw + 56.0 && chrome.tool(app, app.big ? 11 : 10, app.big ? "작게 보기" : "크게 보기", x + w - 40.0, y + 6.0, app.big)) {
         if (!app.running()) { player.play(app, false) }
         app.big = !app.big
     }
+    string at = app.running() ? "" : pointing(app)
+    float tw = app.g.monoWidth(at, 12.0)
+    if (at != "" && tw < w - rw - 76.0) { app.g.mono(at, x + w - 52.0 - tw, y + 15.0, 12.0, app.t.dim) }
 }
 function refreshPreview(Session app) -> void {
     if (app.stale || app.preview == null) {
@@ -41,8 +63,10 @@ function refreshPreview(Session app) -> void {
     }
 }
 function stage(Session app, float x, float y, float w, float h) -> void {
-    app.g.rect(x, y, w, h, 0.0, app.t.screen)
-    if (app.running()) { playing(app, x, y, w, h) } else { editing(app, x, y, w, h) }
+    float high = maxFloat(h - footH(), 1.0)
+    app.g.rect(x, y, w, high, 0.0, app.t.screen)
+    if (app.running()) { playing(app, x, y, w, high) } else { editing(app, x, y, w, high) }
+    footer(app, x, y + high, w)
 }
 
 // ---- 실행하는 동안 ----
@@ -143,7 +167,7 @@ function editing(Session app, float x, float y, float w, float h) -> void {
     }
     if (app.camOn && space) { cam = gamecam.body(app) } else { o = app.camOn ? null : app.obj() }
     dragging(app, o, cam)
-    notes(app, o)
+    notes(app)
     if (app.camOn) {
         gamecam.preview(app)
         // 작은 화면을 그리느라 바뀐 눈을 되돌린다
@@ -420,8 +444,8 @@ function tools(Session app, float x, float y, float w) -> bool {
     v.barW = at - x
     return hit
 }
-// 아래쪽의 조작 안내와 마우스가 가리키는 자리
-function notes(Session app, Obj o) -> void {
+// 아래쪽의 조작 안내
+function notes(Session app) -> void {
     UI u = app.ui
     SceneCamera v = app.look
     if (!u.over(v.px, v.py, v.pw, v.ph)) { return }
@@ -434,16 +458,17 @@ function notes(Session app, Obj o) -> void {
         app.g.rectAlpha(v.px + 6.0, low, hw + 12.0, 16.0, 0.0, app.t.screen, 0.7)
         app.g.text(help, v.px + 12.0, low + 1.0, 11.0, app.t.dim)
     }
-    if (!app.set.on("coords") || app.camOn) { return }
-    string at = "${int(floor(v.atX(u.mx)))}, ${int(floor(v.atY(u.my)))}"
-    if (space) {
-        // 바닥에서 가리키는 곳. 오브젝트를 고르고 있으면 그 자리
-        list<float> spot = o != null && !o.fixed ? [o.x, o.y, o.z] : stage3d.floorAt(app, v.x, 0.0, v.z)
-        at = spot.len() == 0 ? "" : "x ${int(floor(spot[0]))}  y ${int(floor(spot[1]))}  z ${int(floor(spot[2]))}"
-    }
-    float tw = app.g.monoWidth(at, 11.0)
-    app.g.rectAlpha(v.px + v.pw - tw - 16.0, low, tw + 10.0, 16.0, 0.0, app.t.screen, 0.7)
-    app.g.mono(at, v.px + v.pw - tw - 11.0, low + 2.0, 11.0, app.t.dim)
+}
+// 마우스가 가리키는 자리. 무대 밖이면 ""
+function pointing(Session app) -> string {
+    UI u = app.ui
+    SceneCamera v = app.look
+    if (!app.set.on("coords") || app.camOn || !u.over(v.px, v.py, v.pw, v.ph)) { return "" }
+    if (!app.p.space) { return "x ${int(floor(v.atX(u.mx)))}  y ${int(floor(v.atY(u.my)))}" }
+    // 바닥에서 가리키는 곳. 오브젝트를 고르고 있으면 그 자리
+    Obj o = app.obj()
+    list<float> spot = o != null && !o.fixed ? [o.x, o.y, o.z] : stage3d.floorAt(app, v.x, 0.0, v.z)
+    return spot.len() == 0 ? "" : "x ${int(floor(spot[0]))}  y ${int(floor(spot[1]))}  z ${int(floor(spot[2]))}"
 }
 function after(list<string> names, string name) -> string {
     for i in (0..names.len() - 1) {

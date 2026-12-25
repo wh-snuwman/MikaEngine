@@ -606,7 +606,7 @@ static class Program
                 Screen.Under("편집기를 열었어요. 여기서 바꾼 것은 편집기에 바로 나타나요.");
                 break;
             case "/folder":
-                Process.Start(new ProcessStartInfo(work.Folder) { UseShellExecute = true })?.Dispose();
+                Process.Start(new ProcessStartInfo(Path.TrimEndingDirectorySeparator(work.Folder) + Path.DirectorySeparatorChar) { UseShellExecute = true })?.Dispose();
                 Screen.Under("폴더를 열었어요: " + work.Folder);
                 break;
             case "/rename": Rename(rest); break;

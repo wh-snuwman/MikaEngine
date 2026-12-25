@@ -138,7 +138,12 @@ function cut(list<string> s, int a, int b) -> string {
 }
 
 // s[i]의 여는 따옴표에서 시작해 닫는 따옴표 뒤의 자리. 안 닫히면 -1
-function stringEnd(list<string> s, int i) -> int {
+// 글 안의 식과 식 안의 글은 서로를 부르며 읽는다. 끝없이 겹친 파일이 편집기를 끄지 못하게 깊이를 센다
+function deepest() -> int { return 200 }
+function stringEnd(list<string> s, int i) -> int { return stringEndAt(s, i, 0) }
+function pairEnd(list<string> s, int i) -> int { return pairEndAt(s, i, 0) }
+function stringEndAt(list<string> s, int i, int deep) -> int {
+    if (deep > deepest()) { return -1 }
     string q = s[i]
     int n = s.len()
     i += 1
@@ -149,7 +154,7 @@ function stringEnd(list<string> s, int i) -> int {
         } else if (c == q) {
             return i + 1
         } else if (c == "$" && i + 1 < n && s[i + 1] == "{") {
-            i = pairEnd(s, i + 1)
+            i = pairEndAt(s, i + 1, deep + 1)
             if (i < 0) { return -1 }
         } else {
             i += 1
@@ -158,13 +163,13 @@ function stringEnd(list<string> s, int i) -> int {
     return -1
 }
 // s[i]의 여는 괄호에서 시작해 짝이 되는 괄호 뒤의 자리. 글자와 설명 안의 괄호는 세지 않는다. 짝이 안 맞으면 -1
-function pairEnd(list<string> s, int i) -> int {
+function pairEndAt(list<string> s, int i, int deep) -> int {
     int n = s.len()
     list<string> open = []
     while (i < n) {
         string c = s[i]
         if (c == "\"" || c == "`") {
-            i = stringEnd(s, i)
+            i = stringEndAt(s, i, deep + 1)
             if (i < 0) { return -1 }
             continue
         }
@@ -215,6 +220,14 @@ class Reader {
 function isDigit(string c) -> bool { return c >= "0" && c <= "9" && c.len() == 1 }
 function isNameChar(string c) -> bool {
     return c >= "a" && c <= "z" || c >= "A" && c <= "Z" || isDigit(c) || c == "_" || c > "~"
+}
+// 이름 글자로만 되어 있는가
+function isWord(string s) -> bool {
+    if (s == "" || isDigit(s[0])) { return false }
+    for i in (0..s.len() - 1) {
+        if (!isNameChar(s[i])) { return false }
+    }
+    return true
 }
 // 영문 이름인지 (Mika 코드의 변수 이름으로 쓸 수 있는지)
 function isIdent(string s) -> bool {

@@ -7,11 +7,11 @@ expect look 0,0
 expect viewzoom 100
 slide stage 100 0
 wait 2
-expect look -149,0
+expect look -169,0
 expect picked 플레이어
 swing stage 0 80
 wait 2
-expect look -149,119
+expect look -169,135
 tap 처음
 wait 2
 expect look 0,0
@@ -19,7 +19,7 @@ space on
 pull stage 0 -40
 space off
 wait 2
-expect look 0,-60
+expect look 0,-68
 tap 처음
 wait 2
 # 휠로 확대하고 F로 고른 것을 맞춘다

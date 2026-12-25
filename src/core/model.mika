@@ -825,7 +825,8 @@ function className(string name) -> string {
     id = id[0].upper() + id[1:]
     return id in ["Vars", "MikaEngine", "MikaMath", "MikaTerrain", "SNUWFIELD", "GameObject", "Settings"] ? id + "Object" : id
 }
-function classOf(Obj o) -> string { return o.cls != "" ? o.cls : className(o.name) }
+// 읽지 못한 파일에서 건진 이름에는 아무 글자나 있을 수 있다. 장면 파일에 그대로 적으면 뒤의 오브젝트까지 읽지 못한다
+function classOf(Obj o) -> string { return expr.isWord(o.cls) ? o.cls : className(o.name) }
 function freeVar(Project p, Names names, string base) -> string {
     string id = ident(base)
     if (names.reserved(id)) { id += "Value" }

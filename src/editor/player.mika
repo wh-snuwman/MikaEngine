@@ -66,7 +66,8 @@ function play(Session app, bool here) -> void {
     }
     if (model.needsBuild(app.p)) {
         store.Files f = store.filesOf(app.p, app.cat)
-        saving.put(app, f)
+        // 저장하지 못하면 폴더에 남은 예전 파일이나 남의 main.mika가 컴파일된다
+        if (!saving.put(app, f)) { return }
         string key = filesKey(f)
         if (key == app.readyKey) {
             launch(app)
@@ -123,8 +124,9 @@ function filesKey(store.Files f) -> string {
 }
 // f는 지금 프로젝트의 파일들, key는 그 filesKey
 function startBuild(Session app, store.Files f, string key, string purpose) -> void {
-    saving.put(app, f)
+    bool kept = saving.put(app, f)
     app.warmAt = 0.0
+    if (!kept) { return }
     app.exeTurn = (app.exeTurn + 1) % 4
     app.buildExe = ".mika/play${app.exeTurn}.exe"
     app.buildKey = key
@@ -278,7 +280,7 @@ function export(Session app) -> void {
         return
     }
     store.Files f = store.filesOf(app.p, app.cat)
-    saving.put(app, f)
+    if (!saving.put(app, f)) { return }
     string key = filesKey(f)
     if (key == app.readyKey) {
         pack(app)
