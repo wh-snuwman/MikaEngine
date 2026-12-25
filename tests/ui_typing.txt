@@ -1,0 +1,133 @@
+# 코드를 조금씩 고칠 때: 고친 함수만 다시 읽어도 블록, 줄, 문제 목록이 전체를 읽은 것과 같아야 한다
+wait 10
+tap 분할
+wait 4
+pick 몬스터
+wait 5
+expect links ok
+code 16 this.moveX(3)
+wait 40
+expect links ok
+expect synced yes
+expect sizes ok
+expect problems 0
+expect ops on_start,forever,repeat,move_x,repeat,move_x,on_message,particles,delete
+# 줄이 늘면 아래 블록의 줄도 밀린다
+code 28 this.particles("#e8590c", 24); this.log("아"); this.moveY(4)
+wait 40
+expect links ok
+expect ops on_start,forever,repeat,move_x,repeat,move_x,on_message,particles,log,move_y,delete
+# 오류를 냈다가 고친다
+expect patches 2
+code 29 this.destroy(
+wait 40
+expect problems 1
+code 29 this.hide(
+wait 40
+expect problems 1
+shot 1_broken
+code 29 this.hide()
+wait 40
+expect patches 3
+expect problems 0
+expect broken 0
+expect links ok
+expect sizes ok
+# 함수의 이름처럼 다른 곳에도 뜻이 있는 것은 전체를 다시 읽는다
+code 27 this.onMessage("안녕", function() -> void {
+wait 40
+expect patches 3
+expect links ok
+expect sizes ok
+# 블록에서 고친 것 뒤에 코드를 고쳐도 잃지 않는다
+# 커서를 그 줄로 옮겨서 블록이 화면에 보이게 한다
+key 264
+wait 5
+expect line this.particles("#e8590c", 24); this.log("아"); this.moveY(4)
+tap arg:move_y:0
+expect popup arg
+wait 2
+type 7
+key 257
+wait 10
+expect args 7
+expect links ok
+expect synced yes
+code 16 this.moveX(-9)
+wait 40
+expect links ok
+expect sizes ok
+expect args -9
+key 264
+key 264
+key 264
+key 264
+key 264
+key 264
+key 264
+key 264
+key 264
+key 264
+key 264
+key 264
+key 264
+key 264
+wait 3
+expect line this.moveY(7)
+expect args 7
+press C+Z
+wait 20
+expect links ok
+press C+Z
+wait 20
+expect links ok
+expect sizes ok
+code 20 this.moveX(-8)
+wait 40
+expect links ok
+expect synced yes
+expect problems 0
+shot 2_done
+# 다른 장면에 이름이 같은 오브젝트가 있어도 서로의 코드를 덮어쓰지 않는다
+tap 장면 추가
+wait 5
+bring samples/점프 게임/scenes/게임/몬스터.mika
+wait 5
+expect scene 장면2
+expect picked 몬스터
+code 16 this.moveX(55)
+wait 40
+expect links ok
+tap scene:게임
+wait 5
+pick 몬스터
+wait 10
+expect synced yes
+expect links ok
+expect ops on_start,forever,repeat,move_x,repeat,move_x,on_message,particles,log,move_y,hide
+code 16 this.moveX(66)
+tap scene:장면2
+wait 5
+pick 몬스터
+wait 40
+expect synced yes
+expect ops on_start,forever,repeat,move_x,repeat,move_x,on_message,particles,delete
+code 20 this.moveX(77)
+key 265
+key 265
+key 265
+key 265
+wait 3
+expect line this.moveX(55)
+tap scene:게임
+wait 5
+pick 몬스터
+wait 10
+expect synced yes
+code 20 this.moveX(88)
+key 265
+key 265
+key 265
+key 265
+wait 3
+expect line this.moveX(66)

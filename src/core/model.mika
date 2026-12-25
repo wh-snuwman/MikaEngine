@@ -256,6 +256,8 @@ function objFrom(any v) -> Obj {
         }
     }
     setSpots(o, toText(v["spots"]))
+    // 예전 project.json에는 열쇠가 다른 꼴로 적혀 있다. 원문을 버리지 않게 지금 꼴로 바꾼다
+    if (o.source != "" && !("\t\n\t" in o.sourceKey) && o.sourceKey == (json.stringify(objTo(o, false)) else "")) { o.sourceKey = objKey(o) }
     return o
 }
 
@@ -341,7 +343,8 @@ function blocksTo(list<Block> bs) -> any {
     return v
 }
 
-function objTo(Obj o, bool withSource) -> any {
+function objTo(Obj o, bool withSource) -> any { return objParts(o, withSource, true) }
+function objParts(Obj o, bool withSource, bool withBlocks) -> any {
     dict<string:any> d = {"name": o.name, "shape": o.shape}
     if (o.image != "") { d["image"] = o.image }
     if (o.text != "") { d["text"] = o.text }
@@ -375,7 +378,7 @@ function objTo(Obj o, bool withSource) -> any {
     if (o.header != "") { d["header"] = o.header }
     if (o.initCode != "") { d["initCode"] = o.initCode }
     if (o.footer != "") { d["footer"] = o.footer }
-    d["scripts"] = blocksTo(o.scripts)
+    if (withBlocks) { d["scripts"] = blocksTo(o.scripts) }
     if (withSource && o.source != "") {
         d["source"] = o.source
         d["sourceKey"] = o.sourceKey
@@ -388,7 +391,21 @@ function objTo(Obj o, bool withSource) -> any {
     return out
 }
 // 원문을 뺀 내용. 블록이 바뀌었는지 비교할 때 쓴다
-function objKey(Obj o) -> string { return json.stringify(objTo(o, false)) else "" }
+function objKey(Obj o) -> string {
+    list<string> out = [json.stringify(objParts(o, false, false)) else ""]
+    keyIn(o.scripts, out)
+    return "\t\n\t".join(out)
+}
+// 개수를 함께 적어서 값이 같아도 놓인 자리가 다르면 다른 열쇠가 된다
+function keyIn(list<Block> bs, list<string> out) -> void {
+    for b in bs {
+        out.push("${b.args.len()} ${b.body.len()} ${b.other.len()}")
+        out.push(b.op)
+        for a in b.args { out.push(a) }
+        if (b.body.len() > 0) { keyIn(b.body, out) }
+        if (b.other.len() > 0) { keyIn(b.other, out) }
+    }
+}
 
 function sceneTo(Scene s) -> any {
     list<any> objects = []
@@ -901,8 +918,73 @@ function typeLabel(string t) -> string {
     return names.get(t, t)
 }
 
+// 검사한 오브젝트 하나. 내용과 둘레(around)가 그대로면 앞서 찾은 문제를 다시 쓴다
+class Checked {
+    function init() {
+        list<string> this.texts = []    // 검사가 보는 내용. 자리나 크기는 문제가 되지 않아서 넣지 않는다
+        list<int> this.sizes = []
+        string this.around = ""
+        list<string> this.lines = []
+        list<string> this.loads = []
+        bool this.loadsAll = false
+    }
+    function look(Obj o) -> void {
+        this.texts = [o.name, o.shape, o.image, o.physics, o.color, o.text, o.tag, o.header, o.initCode, o.footer, o.broken]
+        this.sizes = [o.brokenLine, o.fieldNames.len()]
+        for n in o.fieldNames {
+            this.texts.push(n)
+            this.texts.push(o.fields[n])
+        }
+        this.lookIn(o.scripts)
+    }
+    function lookIn(list<Block> bs) -> void {
+        this.sizes.push(bs.len())
+        for b in bs {
+            this.sizes.push(b.args.len())
+            this.texts.push(b.op)
+            for a in b.args { this.texts.push(a) }
+            this.lookIn(b.body)
+            this.lookIn(b.other)
+        }
+    }
+    function same(Checked o) -> bool {
+        if (this.texts.len() != o.texts.len() || this.sizes.len() != o.sizes.len()) { return false }
+        for i in (0..this.sizes.len() - 1) {
+            if (this.sizes[i] != o.sizes[i]) { return false }
+        }
+        for i in (0..this.texts.len() - 1) {
+            if (this.texts[i] != o.texts[i]) { return false }
+        }
+        return true
+    }
+}
+// 읽어 둔 식
+class Parsed {
+    function init(string problem) {
+        string this.problem = problem
+        Expr this.one = null
+        list<Piece> this.pieces = []
+    }
+}
+// 검사 사이에 남겨 두는 것. 편집기는 고칠 때마다 검사하므로 바뀐 오브젝트만 다시 본다
+class Checks {
+    function init() {
+        dict<string:Checked> this.objects = {}
+        dict<string:Parsed> this.exprs = {}
+        dict<string:Parsed> this.texts = {}
+        bool this.space = false
+    }
+}
+
 class Checker {
-    function init(Project p, Catalog cat) {
+    function init(Project p, Catalog cat, Checks kept) {
+        Checks this.kept = kept
+        if (kept.space != p.space || kept.exprs.len() + kept.texts.len() > 30000) {
+            kept.exprs = {}
+            kept.texts = {}
+        }
+        kept.space = p.space
+        dict<string:string> this.globals = {}
         Project this.p = p
         Catalog this.cat = cat
         Names this.names = expr.namesOf(p.space)
@@ -1000,13 +1082,29 @@ class Checker {
             this.bad("오브젝트 '${name}'이(가) 이 장면에 없어요")
         }
     }
-    function typed(string v, string kind) -> string {
+    function read(string v) -> Parsed {
+        if (v in this.kept.exprs) { return this.kept.exprs[v] }
         var e = expr.parse(v, this.names)
-        if (e is error) {
-            this.bad("식 [${v}] ${e.message}")
+        Parsed out = Parsed(e is error ? e.message : "")
+        if (!(e is error)) { out.one = e }
+        this.kept.exprs[v] = out
+        return out
+    }
+    function readText(string v) -> Parsed {
+        if (v in this.kept.texts) { return this.kept.texts[v] }
+        var parts = expr.parseText(v, this.names)
+        Parsed out = Parsed(parts is error ? parts.message : "")
+        if (!(parts is error)) { out.pieces = parts }
+        this.kept.texts[v] = out
+        return out
+    }
+    function typed(string v, string kind) -> string {
+        Parsed e = this.read(v)
+        if (e.one == null) {
+            this.bad("식 [${v}] ${e.problem}")
             return "?"
         }
-        string t = this.checkExpr(e)
+        string t = this.checkExpr(e.one)
         if (kind == "num" && !expr.isNum(t)) { this.bad("[${v}] 자리에는 숫자가 필요해요") }
         if (kind == "list" && !(t in ["list", "strs", "?"])) { this.bad("[${v}] 은(는) 목록이 아니에요") }
         if (kind == "dict" && !(t in ["dict", "dicts", "?"])) { this.bad("[${v}] 은(는) 사전이 아니에요") }
@@ -1090,13 +1188,12 @@ class Checker {
         }
     }
     function checkText(string v) -> void {
-        var parts = expr.parseText(v, this.names)
-        if (parts is error) {
-            this.bad("글 [${v}] ${parts.message}")
+        Parsed parts = this.readText(v)
+        if (parts.problem != "") {
+            this.bad("글 [${v}] ${parts.problem}")
             return
         }
-        list<Piece> list_ = parts
-        for piece in list_ {
+        for piece in parts.pieces {
             if (piece.expr != null) { this.checkExpr(piece.expr) }
         }
     }
@@ -1243,48 +1340,105 @@ class Checker {
     function run() -> list<string> {
         this.where = "변수"
         for n in this.p.varNames { this.checkInit(n, this.p.vars[n]) }
+        this.globals = varTypes(this.p, this.names)
+        string all = "${this.p.space}"
+        for n in this.p.varNames { all += "\t${n}=${this.globals[n]}" }
+        list<list<Checked>> looks = []
         for s in this.p.scenes {
+            all += "\n${s.name}"
+            list<Checked> row = []
             for o in s.objects {
-                if (o.broken != "") { this.loadsAll = true }
-                this.findLoads(o.scripts)
+                Checked now = Checked()
+                now.look(o)
+                string key = "${s.name}\t${o.name}"
+                Checked old = key in this.kept.objects ? this.kept.objects[key] : null
+                if (old != null && old.same(now)) {
+                    now = old
+                } else {
+                    this.loads = []
+                    this.loadsAll = o.broken != ""
+                    this.findLoads(o.scripts)
+                    now.loads = this.loads
+                    now.loadsAll = this.loadsAll
+                    this.kept.objects[key] = now
+                }
+                row.push(now)
+            }
+            looks.push(row)
+        }
+        this.loads = []
+        this.loadsAll = false
+        dict<string:Checked> alive = {}
+        for row in looks {
+            for c in row {
+                if (c.loadsAll) { this.loadsAll = true }
+                for v in c.loads {
+                    if (!(v in this.loads)) { this.loads.push(v) }
+                }
             }
         }
-        for s in this.p.scenes {
+        all += "\n${this.loadsAll}\t${"\t".join(this.loads)}"
+        list<string> found = this.problems
+        for si in (0..this.p.scenes.len() - 1) {
+            Scene s = this.p.scenes[si]
             this.scene = s
             this.tags = []
+            string around = all + "\n${s.name}"
             for o in s.objects {
+                around += "\t${o.name}\t${o.tag}"
                 for t in o.tag.split() { this.tags.push(t) }
             }
             list<string> seen = []
-            for o in s.objects {
-                this.obj = o
-                this.where = "${s.name} > ${o.name}"
-                if (o.broken != "") {
-                    this.bad("${o.brokenLine}번째 줄: ${o.broken}")
-                    continue
+            for i in (0..s.objects.len() - 1) {
+                Obj o = s.objects[i]
+                Checked c = looks[si][i]
+                bool twice = o.name in seen
+                if (o.broken == "") { seen.push(o.name) }
+                // 이름이 같은 것이 둘이면 기억해 둔 것이 어느 쪽인지 알 수 없다
+                if (twice || c.around != around) {
+                    this.problems = []
+                    this.checkObj(o, twice)
+                    c.lines = this.problems
+                    c.around = twice ? "" : around
                 }
-                if (o.name == "") { this.bad("이름이 비어 있어요") }
-                if (o.name in seen) { this.bad("같은 이름이 두 번 있어요") }
-                seen.push(o.name)
-                if (o.shape != "text" && o.shape != "image" && !(o.shape in gfx.shapeNames()) && !(this.p.space && (o.shape == "model" || o.shape in gfx.solidNames()))) {
-                    this.bad("모르는 모양이에요: ${o.shape}")
+                for line in c.lines {
+                    if (found.len() < 60 && !(line in found)) { found.push(line) }
                 }
-                if (o.shape == "image" || o.shape == "model") { this.checkLoaded(o.image) }
-                if (!(o.physics in blocks.physicsNames())) { this.bad("모르는 물리예요: ${o.physics}") }
-                if (!gfx.validColor(o.color)) { this.bad("색은 #rrggbb 형식이에요: ${o.color}") }
-                for n in o.fieldNames { this.checkInit(n, o.fields[n]) }
-                this.scope = Scope(this.names, varTypes(this.p, this.names), fieldTypes(o, this.names))
-                this.scope.loose = objNeedsBuild(o)
-                this.scope.funcs = funcTypes(o.scripts)
-                this.checkText(o.text)
-                this.checkBlocks(o.scripts, true, false)
+                alive["${s.name}\t${o.name}"] = c
             }
         }
-        return this.problems
+        this.kept.objects = alive
+        return found
+    }
+    function checkObj(Obj o, bool twice) -> void {
+        this.obj = o
+        this.where = "${this.scene.name} > ${o.name}"
+        if (o.broken != "") {
+            this.bad("${o.brokenLine}번째 줄: ${o.broken}")
+            return
+        }
+        if (o.name == "") { this.bad("이름이 비어 있어요") }
+        if (twice) { this.bad("같은 이름이 두 번 있어요") }
+        if (o.shape != "text" && o.shape != "image" && !(o.shape in gfx.shapeNames()) && !(this.p.space && (o.shape == "model" || o.shape in gfx.solidNames()))) {
+            this.bad("모르는 모양이에요: ${o.shape}")
+        }
+        if (o.shape == "image" || o.shape == "model") { this.checkLoaded(o.image) }
+        if (!(o.physics in blocks.physicsNames())) { this.bad("모르는 물리예요: ${o.physics}") }
+        if (!gfx.validColor(o.color)) { this.bad("색은 #rrggbb 형식이에요: ${o.color}") }
+        for n in o.fieldNames { this.checkInit(n, o.fields[n]) }
+        this.scope = Scope(this.names, this.globals, fieldTypes(o, this.names))
+        this.scope.loose = objNeedsBuild(o)
+        this.scope.funcs = funcTypes(o.scripts)
+        this.within = ""
+        this.ret = ""
+        this.checkText(o.text)
+        this.checkBlocks(o.scripts, true, false)
     }
 }
 
-function check(Project p, Catalog cat) -> list<string> {
-    Checker c = Checker(p, cat)
+function check(Project p, Catalog cat) -> list<string> { return recheck(p, cat, Checks()) }
+// 앞서 검사한 것(kept)이 있으면 바뀐 오브젝트만 다시 검사한다
+function recheck(Project p, Catalog cat, Checks kept) -> list<string> {
+    Checker c = Checker(p, cat, kept)
     return c.run()
 }

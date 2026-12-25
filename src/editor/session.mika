@@ -1,6 +1,7 @@
 // 편집기의 상태와, 어느 화면에서나 쓰는 작은 동작
 import graphics
 import core.doll
+import core.model
 import core.gfx
 import core.sources
 import core.input
@@ -124,8 +125,12 @@ class Session {
 
         int this.view = 1               // 0 블록, 1 분할, 2 코드
         string this.codeOf = ""         // 코드 편집기에 떠 있는 오브젝트
+        string this.codeIn = ""         // 그 오브젝트의 장면. 다른 장면에 같은 이름이 있을 수 있다
         bool this.codeStale = true
         float this.parseAt = 0.0        // 코드를 블록으로 바꿀 시각
+        string this.linkText = ""       // 블록의 줄을 적어 둔 코드. 함수 하나만 고쳤을 때 그것만 다시 읽는다
+        string this.linkKey = ""        // 그때의 내용
+        int this.patches = 0            // 함수 하나만 읽고 끝낸 횟수 (시험용)
         list<int> this.blockIds = []    // 코드의 줄과 블록을 잇는 표
         list<int> this.blockFrom = []
         list<int> this.blockTo = []
@@ -141,6 +146,7 @@ class Session {
         list<Note> this.console = []
         list<Note> this.problems = []
         bool this.checkStale = true
+        model.Checks this.checks = model.Checks()    // 앞서 검사한 것. 바뀐 오브젝트만 다시 검사한다
         int this.logSeen = 0
         // 컴파일해서 실행
         string this.buildDone = ""      // 진행 중인 컴파일의 완료 파일

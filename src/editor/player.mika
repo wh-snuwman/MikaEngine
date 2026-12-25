@@ -14,7 +14,7 @@ function recheck(Session app) -> void {
     if (!app.checkStale) { return }
     app.checkStale = false
     list<Note> out = []
-    for line in model.check(app.p, app.cat) { out.push(noteOf(app, line)) }
+    for line in model.recheck(app.p, app.cat, app.checks) { out.push(noteOf(app, line)) }
     app.problems = out
 }
 // "장면 > 오브젝트: 까닭"에서 갈 곳을 찾는다

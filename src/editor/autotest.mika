@@ -197,6 +197,21 @@ class Script {
         if (what == "console") { return e.console.len() == 0 ? "" : e.console[-1].text }
         if (what == "file") { return ("/scenes/" + e.scene().name + "/" + e.obj().name + ".mika") in "/" + "/".join(e.disk.keys()) ? "yes" : "no" }
         if (what == "sizes") { return this.sizes(e.canvas) }
+        if (what == "patches") { return string(e.patches) }
+        if (what == "links") {
+            // 블록과 코드의 줄을 이은 표가 전체를 새로 읽은 것과 같은가
+            if (e.obj() == null) { return "ok" }
+            code.Read r = code.readObj(e.code.text(), model.varTypes(e.p, e.names), e.cat)
+            if (r.problem != "") { return r.problem }
+            list<Block> all = []
+            code.flat(r.o.scripts, all)
+            all = all.filter(function(Block b) -> bool { return b.op != "loose" })
+            if (all.len() != e.blockIds.len()) { return "${e.blockIds.len()}개, ${all.len()}개여야 함" }
+            for i in (0..all.len() - 1) {
+                if (all[i].op != e.blockOps[i] || all[i].line != e.blockFrom[i] || all[i].endLine != e.blockTo[i]) { return "${e.blockOps[i]} ${e.blockFrom[i]}-${e.blockTo[i]}, ${all[i].op} ${all[i].line}-${all[i].endLine}여야 함" }
+            }
+            return model.objKey(r.o) == model.objKey(e.obj()) ? "ok" : "내용이 다름"
+        }
         if (what == "synced") { return e.code.text() == code.objCode(e.p, e.obj(), e.cat) ? "yes" : "no" }
         if (what == "marked") { return e.code.markFrom > 0 ? e.code.lines[e.code.markFrom - 1].trim() : "" }
         if (what == "ghost") { return e.code.ghostText }
