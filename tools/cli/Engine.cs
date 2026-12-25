@@ -34,7 +34,7 @@ sealed class Engine
         if (env != null) foreach (var (k, v) in env) info.Environment[k] = v;
         using var p = Process.Start(info)!;
         p.StandardInput.Close();
-        var (a1, a2) = (p.StandardOutput.ReadToEndAsync(CancellationToken.None), p.StandardError.ReadToEndAsync(CancellationToken.None));
+        var (a1, a2) = (Take(p.StandardOutput), Take(p.StandardError));
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
         limit.CancelAfter(TimeSpan.FromSeconds(seconds));
         try { await p.WaitForExitAsync(limit.Token); }
@@ -45,6 +45,17 @@ sealed class Engine
             return (-1, $"{seconds}초 안에 끝나지 않아서 멈췄어요. 끝나지 않는 반복이 있는지 보세요");
         }
         return (p.ExitCode, ((await a1) + (await a2)).Replace("\r", "").Trim());
+    }
+
+    const int mostText = 8_000_000;
+    /// 프로그램이 낸 글. 끝없이 쏟아 내도 메모리를 다 쓰지 않게 앞부분만 간직하고 나머지는 흘려보낸다
+    static async Task<string> Take(StreamReader from)
+    {
+        var all = new StringBuilder();
+        var part = new char[16384];
+        for (int n; (n = await from.ReadAsync(part)) > 0;)
+            if (all.Length < mostText) all.Append(part, 0, n);
+        return all.ToString();
     }
 
     /// 프로젝트 형식과 블록 설명서
@@ -86,21 +97,21 @@ sealed class Engine
     {
         // 명령줄에 그대로 들어가므로 입력에 쓰는 글자만 받는다
         if (input.Any(c => !char.IsLetterOrDigit(c) && !" ,:@.-".Contains(c))) throw new ToolError("입력은 right@0-2,space@1,click:0:-50@1.5 처럼 써 주세요");
-        var files = w.Files();
-        string now = w.Folder + "\n" + string.Join("\n", files.Select(f => f.Key + "\n" + f.Value));
+        string now = w.Stamp();
         // 게임 폴더에 든 DLL이 불려 오지 않게 실행 파일은 게임 사본 바깥의 빈 폴더에 두고 거기서 켠다
         string game = Path.Combine(probe, "run", "game.exe");
         if (now != probed || !File.Exists(game))
         {
             // main.mika는 위험한 코드 검사에서 빠지므로 엔진이 새로 쓴 것만 컴파일한다
             if (await Check(w, stop) is { Count: > 0 } bad) throw new ToolError("먼저 고칠 문제가 있어요:\n" + string.Join("\n", bad.Take(10)));
-            files = w.Files();
-            now = w.Folder + "\n" + string.Join("\n", files.Select(f => f.Key + "\n" + f.Value));
+            var files = w.Files();
+            now = w.Stamp();
             Forget();
             probe = Path.Combine(Path.GetTempPath(), "mika-look-" + Guid.NewGuid().ToString("N")[..8]);
             string to = Path.Combine(probe, "game");
             game = Path.Combine(probe, "run", "game.exe");
             Directory.CreateDirectory(Path.GetDirectoryName(game)!);
+            HiddenDesktop.Open(probe);
             Copy(w.Folder, to);
             File.WriteAllText(Path.Combine(to, "main.mika"), Peek(files.GetValueOrDefault("main.mika", ""), files.GetValueOrDefault("project.mika", "")));
             var (code, said) = await Run(Mika, to, 200, stop, new() { ["MIKA_PATH"] = Path.Combine(Root, "src"), ["CCC_OVERRIDE_OPTIONS"] = "", ["NoDefaultCurrentDirectoryInExePath"] = "1" }, "build", "main.mika", "-o", @"..\run\game.exe");
@@ -111,10 +122,10 @@ sealed class Engine
         foreach (string old in Directory.GetFiles(run, "shot*.*")) File.Delete(old);
         File.Delete(Path.Combine(probe, "game", "save.txt"));       // 늘 처음 하는 사람처럼 시작한다
         string when = string.Join(",", shots.Select(s => s.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)));
-        using var desktop = new HiddenDesktop();
+        using var desktop = new HiddenDesktop(true);
         using var child = desktop.Start(game, $"--folder ../game --probe {seconds} --keys \"{input} \" --shots \"{when} \" --at shot", run);
         using var kill = stop.Register(child.Kill);
-        var read = child.Output.ReadToEndAsync(CancellationToken.None);
+        var read = Take(child.Output);
         int limit = 60 + seconds * 3;
         if (await Task.WhenAny(read, Task.Delay(limit * 1000, stop)) != read)
         {
@@ -131,18 +142,36 @@ sealed class Engine
         {
             string at = Path.Combine(run, $"shot{i}");
             if (!File.Exists(at + ".txt")) continue;
-            var size = File.ReadAllText(at + ".txt").Split(' ');
-            all.Add(Png(File.ReadAllBytes(at + ".raw"), int.Parse(size[0]), int.Parse(size[1])));
+            // 게임이 쓴 파일이라 적힌 크기를 그대로 믿지 않는다
+            var raw = new FileInfo(at + ".raw");
+            if (File.ReadLines(at + ".txt").FirstOrDefault()?.Split(' ') is not [var a, var b] || !int.TryParse(a, out int wide) || !int.TryParse(b, out int high)
+                || wide is < 1 or > 16384 || high is < 1 or > 16384 || !raw.Exists || raw.Length != (long)wide * high * 4 || raw.Length > 600_000_000) throw new ToolError("화면을 읽지 못했어요");
+            all.Add(Png(File.ReadAllBytes(raw.FullName), wide, high));
         }
         return (Short(text), all);
     }, stop);
     /// 돌려 보려고 만든 사본을 치운다
     public void Forget()
     {
-        for (int i = 0; i < 20 && probe != "" && Directory.Exists(probe); i++)
-            try { Directory.Delete(probe, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Thread.Sleep(100); }
+        if (probe != "") Clear(probe);
         (probed, probe) = ("", "");
     }
+    readonly string aside = Path.Combine(Path.GetTempPath(), "mika-plan-" + Guid.NewGuid().ToString("N")[..8]);
+    /// 진짜 게임은 그대로 두고 검사하고 돌려 볼 사본
+    public Workspace Aside(Workspace w)
+    {
+        string to = Path.Combine(aside, w.Name);
+        Clear(aside);
+        Copy(w.Folder, to);
+        return new Workspace(to) { Dirty = w.Dirty };
+    }
+    static void Clear(string folder)
+    {
+        for (int i = 0; i < 20 && Directory.Exists(folder); i++)
+            try { Directory.Delete(folder, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Thread.Sleep(100); }
+    }
+    /// 이 프로그램이 끝날 때 사본을 모두 치운다
+    public void Sweep() { Forget(); Clear(aside); }
     /// 상태에 게임 변수도 찍히도록 사본의 main.mika에 함수를 하나 더한다
     static string Peek(string main, string project)
     {
@@ -163,8 +192,9 @@ sealed class Engine
     static void Copy(string from, string to)
     {
         Directory.CreateDirectory(to);
-        foreach (string f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)));
-        foreach (string d in Directory.GetDirectories(from)) Copy(d, Path.Combine(to, Path.GetFileName(d)));
+        // 바깥으로 이어진 바로 가기는 따라가지 않는다. 제 폴더를 가리키면 끝나지도 않는다
+        foreach (string f in Directory.GetFiles(from)) if (!Workspace.Linked(f)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)));
+        foreach (string d in Directory.GetDirectories(from)) if (!Workspace.Linked(d)) Copy(d, Path.Combine(to, Path.GetFileName(d)));
     }
     /// 아래 줄부터 BGRA로 온 화면을 PNG로. 큰 모니터의 배율로 커진 것은 줄인다
     byte[] Png(byte[] raw, int width, int height)
@@ -236,8 +266,8 @@ sealed class Engine
         string to = Path.Combine(dir, w.Name + ".exe");
         await Compile(w, to, stop);
         string sources = Path.Combine(w.Folder, "sources");
-        if (Directory.Exists(sources))
-            foreach (string f in Directory.GetFiles(sources)) { Directory.CreateDirectory(Path.Combine(dir, "sources")); File.Copy(f, Path.Combine(dir, "sources", Path.GetFileName(f)), true); }
+        if (Directory.Exists(sources) && !Workspace.Linked(sources))
+            foreach (string f in Directory.GetFiles(sources).Where(f => !Workspace.Linked(f))) { Directory.CreateDirectory(Path.Combine(dir, "sources")); File.Copy(f, Path.Combine(dir, "sources", Path.GetFileName(f)), true); }
         // 소리 파일을 트는 프로그램. 소리를 쓰는 게임에만 넣는다
         if (w.Pictures().Any(p => p.Sound) && File.Exists(Path.Combine(Root, @"bin\mikasound.exe"))) File.Copy(Path.Combine(Root, @"bin\mikasound.exe"), Path.Combine(dir, "mikasound.exe"), true);
         return to;

@@ -639,10 +639,42 @@ gone(".mika/evil/mika.bat")
 gone(".mika/eviltest.exe")
 
 function risky(string text) -> string { return "; ".join(guard.risks(text)) }
-t.same("위험한 코드", risky("os.run(\"calc\")\nstring a = \"$" + "{file.read(\"x\")}\"\nos ///x/// .run(a)\nos // y\n .run(a)\nextern function WinExec(string, int) -> int"), "1번째 줄: os; 2번째 줄: file; 3번째 줄: os; 4번째 줄: os; 6번째 줄: extern")
+t.same("위험한 코드", risky("os.run(\"calc\")\nstring a = \"$" + "{file.read(\"x\")}\"\nos ///x/// .run(a)\nos // y\n .run(a)\nextern function WinExec(string, int) -> int"), "1번째 줄: os; 2번째 줄: file; 3번째 줄: os; 4번째 줄: os; 6번째 줄: extern; 6번째 줄: WinExec")
 t.same("밖의 코드", risky("import http\nimport core.store\nfrom \"../x.mika\" import A\nimport \"C:/x.mika\" as x"), "1번째 줄: import; 2번째 줄: import; 3번째 줄: from; 4번째 줄: import")
 t.same("감춘 코드", risky("(os).run(1)\nint a = 1 import http\nimport\nfrom project import Vars import net\n/// c\n/// import http"), "1번째 줄: os; 2번째 줄: import; 3번째 줄: import; 4번째 줄: import; 4번째 줄: net; 6번째 줄: import")
 t.same("보통 코드", risky("import MikaEngine\nfrom project import Vars\nimport \"별.mika\" as o1\nthis.file.x = 1\nint os = 3\nthis.say(\"파일 file, os from me\") // from here\n// import http"), "")
+t.same("엔진 안쪽 함수", risky("WinExec(\"calc\", 0)\nint f = _open(\"x\", 769, 384)\nmikaOsRun(\"calc\")\nmikaFileWrite(\"x\", \"y\")\nsound__launch(\"calc\")\nthis.logPath = \"x\"\nthis.world.folder = \"..\"\nthis.world.shelf().write()\nMikaEngine.writeShot(g, h, \"x\")"),
+    "1번째 줄: WinExec; 2번째 줄: _open; 3번째 줄: mikaOsRun; 4번째 줄: mikaFileWrite; 5번째 줄: sound__launch; 6번째 줄: logPath; 7번째 줄: folder; 8번째 줄: shelf; 9번째 줄: writeShot")
+t.same("json으로 파일 쓰기", risky("import json\njson.save(\"x\", d)\njson\n// 줄\n.load(\"x\")\nimport json as j\nfrom json import save"), "2번째 줄: json; 3번째 줄: json; 6번째 줄: import; 7번째 줄: from")
+t.same("비슷하지만 보통 코드", risky("import json // 글\nany d = json.parse(s)\nstring folder = \"____ 폴더 ____\"\nint shelf = 1\nfloat glow = 1.0\nint mikaSpeed = 3\nthis.shoot()"), "")
+// 엔진의 extern이 게임에 새지 않는다. 계산만 하는 것은 괜찮다
+list<string> parts_ = ["MikaEngine.mika", "MikaMath.mika", "MikaTerrain.mika"]
+for n in file.list("src/core") else [] { parts_.push("core/" + n) }
+for path in parts_ {
+    for line in file.lines("src/" + path) else [] {
+        if (!line.startsWith("extern function ")) { continue }
+        string name = line[16:].split("(")[0].trim()
+        if (!(name in ["sin", "cos", "atan2", "Beep"])) { t.ok("게임이 부르지 못하는 엔진 함수: " + name, name in guard.nativeNames()) }
+    }
+}
+// 살펴보지 못한 것은 괜찮다고 하지 않는다
+for d in ["odd", "odd/empty", "odd/mod", "odd/zero", "odd/deep"] { if (!file.isDir(".mika/" + d)) { file.mkdir(".mika/" + d) else false } }
+t.same("빈 폴더", "; ".join(guard.risksIn(".mika/odd/empty")), "")
+t.same("없는 폴더", "; ".join(guard.risksIn(".mika/odd/none")), "게임 폴더: 열 수 없어서 살펴보지 못했어요")
+file.write(".mika/odd/mod/MikaTerrain.mika", "// x") else false
+t.same("엔진 모듈 바꿔치기", "; ".join(guard.risksIn(".mika/odd/mod")), "MikaTerrain.mika: 엔진 모듈을 바꿔치기해요")
+int odd = _open(".mika/odd/zero/a.mika", 769 + 32768, 384)
+_write(odd, "// ", 3)
+_write(odd, "", 1)      // 글 끝의 NUL까지 한 글자
+_write(odd, "\nos.run(1)\n", 11)
+_close(odd)
+t.same("NUL 뒤에 감춘 코드", "; ".join(guard.risksIn(".mika/odd/zero")), "a.mika: 읽을 수 없어서 살펴보지 못했어요")
+string pit = ".mika/odd/deep"
+for i in (1..10) {
+    pit += "/d"
+    if (!file.isDir(pit)) { file.mkdir(pit) else false }
+}
+t.ok("너무 깊은 폴더", "너무 깊어서" in "; ".join(guard.risksIn(".mika/odd/deep")))
 for name in file.list("samples") else [] { t.same("예제에는 위험한 코드가 없다: " + name, "; ".join(guard.risksIn("samples/" + name)), "") }
 
 // 조합 중인 한글 읽기. 스택에 남은 값을 빈 주소 자리로 넘기면 튕긴다

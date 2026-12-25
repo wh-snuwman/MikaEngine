@@ -46,17 +46,36 @@ if ($Mode -eq "unpack") {
         $skip = $main.FullName.Length - "project.mika".Length
         $prefix = $main.FullName.Substring(0, $skip).Replace("\", "/")
         $base = [IO.Path]::GetFullPath((Join-Path (Get-Location) $a[1])) + "\"
+        $fresh = -not (Test-Path -LiteralPath $base)
+        $done = $false
         # A tiny package must not be able to fill the disk
         if ($zip.Entries.Count -gt 20000 -or ($zip.Entries | Measure-Object Length -Sum).Sum -gt 1GB) { exit 4 }
+        # The sizes written in a package can lie, so count what really comes out
+        $left = 1GB
+        $part = New-Object byte[] 1MB
         foreach ($e in $zip.Entries) {
             $name = $e.FullName.Replace("\", "/")
-            if (-not $name.StartsWith($prefix) -or $name.EndsWith("/")) { continue }
+            if (-not $name.StartsWith($prefix, [StringComparison]::Ordinal) -or $name.EndsWith("/", [StringComparison]::Ordinal)) { continue }
             if ([IO.Path]::GetExtension($name) -notin ".mika", ".png", ".jpg", ".jpeg", ".bmp", ".wav", ".mp3", ".glb", ".gltf", ".bin", ".obj", ".mtl", ".json", ".txt", ".md") { continue }
             $to = [IO.Path]::GetFullPath((Join-Path $base $name.Substring($skip)))
-            if (-not $to.StartsWith($base)) { exit 3 }
-            New-Item -ItemType Directory ([IO.Path]::GetDirectoryName($to)) -Force | Out-Null
-            [IO.Compression.ZipFileExtensions]::ExtractToFile($e, $to, $false)
+            # The default comparison skips invisible characters and would let a sibling folder through
+            if (-not $to.StartsWith($base, [StringComparison]::OrdinalIgnoreCase)) { exit 3 }
+            [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to)) | Out-Null
+            $from = $e.Open()
+            $file = [IO.File]::Open($to, "CreateNew")
+            try {
+                while (($n = $from.Read($part, 0, $part.Length)) -gt 0) {
+                    $left -= $n
+                    if ($left -lt 0) { exit 4 }
+                    $file.Write($part, 0, $n)
+                }
+            } finally { $file.Dispose(); $from.Dispose() }
         }
-    } finally { $zip.Dispose() }
+        $done = $true
+    } finally {
+        $zip.Dispose()
+        # Leave nothing half done. Only a folder that was not there before is removed
+        if ($fresh -and -not $done -and (Test-Path -LiteralPath $base)) { [IO.Directory]::Delete($base, $true) }
+    }
 }
 [IO.File]::WriteAllLines($outPath, [string[]]$lines, (New-Object Text.UTF8Encoding $false))

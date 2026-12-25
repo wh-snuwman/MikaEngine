@@ -38,16 +38,23 @@ sealed class Workspace(string folder)
         var all = new SortedDictionary<string, string>(StringComparer.Ordinal);
         foreach (string name in new[] { "main.mika", "project.mika", Index }) Add(name);
         string scenes = Path.Combine(Folder, "scenes");
-        if (Directory.Exists(scenes))
-            foreach (string dir in Directory.GetDirectories(scenes))
+        if (Directory.Exists(scenes) && !Linked(scenes))
+            foreach (string dir in Directory.GetDirectories(scenes).Where(d => !Linked(d)))
                 foreach (string file in Directory.GetFiles(dir, "*.mika")) Add($"scenes/{Path.GetFileName(dir)}/{Path.GetFileName(file)}");
         return all;
         void Add(string path)
         {
             string at = Path.Combine(Folder, path);
-            if (File.Exists(at)) all[path] = File.ReadAllText(at);
+            if (File.Exists(at) && !Linked(at)) all[path] = File.ReadAllText(at);
         }
     }
+    /// 게임 폴더의 모든 코드. 장면 밖의 파일도 import할 수 있으므로, 켜도 되는지 물은 뒤 코드가 바뀌었는지는 이것으로 본다
+    public string Code() => Folder + "\n" + string.Join("\n", All(Folder).Where(f => f.EndsWith(".mika", StringComparison.OrdinalIgnoreCase)).Select(f => f + "\n" + File.ReadAllText(f)));
+    /// 코드와, 그림과 소리 같은 나머지 파일이 바뀐 때
+    public string Stamp() => Code() + "\n" + string.Join("\n", All(Folder).Where(f => Path.GetFileName(f) != "save.txt").Select(f => new FileInfo(f)).Select(f => $"{f.FullName} {f.Length} {f.LastWriteTimeUtc.Ticks}"));
+    /// 폴더 안의 모든 파일. 바깥으로 이어진 바로 가기는 따라가지 않는다
+    static IEnumerable<string> All(string folder) =>
+        Directory.GetFiles(folder).Where(f => !Linked(f)).Order(StringComparer.Ordinal).Concat(Directory.GetDirectories(folder).Where(d => !Linked(d)).Order(StringComparer.Ordinal).SelectMany(All));
     public string List()
     {
         var s = new StringBuilder();
@@ -58,11 +65,11 @@ sealed class Workspace(string folder)
 
     // ---- 소스 저장소 ----
     static bool Plain(string p) => p.Length > 0 && p.Trim() == p && !p.EndsWith('.') && p.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
-    static bool Linked(string at) => Path.Exists(at) && (File.GetAttributes(at) & FileAttributes.ReparsePoint) != 0;
+    internal static bool Linked(string at) => Path.Exists(at) && (File.GetAttributes(at) & FileAttributes.ReparsePoint) != 0;
     public List<Picture> Pictures()
     {
         string at = Path.Combine(Folder, Index);
-        if (!File.Exists(at)) return [];
+        if (!File.Exists(at) || Linked(Path.Combine(Folder, "sources")) || Linked(at)) return [];
         return [.. File.ReadAllText(at).Replace("\r", "").Split('\n').Select(l => l.Split('\t')).Where(p => p.Length == 3 && int.TryParse(p[0], out int id) && id > 0 && Plain(p[2])).Select(p => new Picture(int.Parse(p[0]), p[1], p[2]))];
     }
     /// 이름이나 번호로 찾은 소스의 파일. 폴더 바깥으로 이어진 것은 열지 않는다
@@ -114,14 +121,18 @@ sealed class Workspace(string folder)
         if (!plain || path != "project.mika" && path != "main.mika" && !(parts.Length == 3 && parts[0] == "scenes" && parts[2].EndsWith(".mika")))
             throw new ToolError($"쓸 수 없는 경로예요: {path}. project.mika 또는 scenes/장면/이름.mika 만 됩니다");
         if (write && path == "main.mika") throw new ToolError("main.mika는 엔진이 만들어요. 고치지 않아도 됩니다");
-        // 폴더 바깥으로 이어진 바로 가기는 따라가지 않는다
+        return Outside(path) ? throw new ToolError("바로 가기로 이어진 파일은 쓸 수 없어요: " + path) : Path.Combine(Folder, path);
+    }
+    /// 폴더 바깥으로 이어진 바로 가기를 거치는 경로인가
+    bool Outside(string path)
+    {
         string at = Folder;
-        foreach (string p in parts)
+        foreach (string p in path.Split('/'))
         {
             at = Path.Combine(at, p);
-            if (Linked(at)) throw new ToolError("바로 가기로 이어진 파일은 쓸 수 없어요: " + path);
+            if (Linked(at)) return true;
         }
-        return at;
+        return false;
     }
     static string Clean(string text) => text.Replace("\r", "").TrimEnd() + "\n";
 
@@ -208,6 +219,7 @@ sealed class Workspace(string folder)
         var kept = new List<string>();
         foreach (var (kind, path) in Diff(from, to))
         {
+            if (Outside(path)) { kept.Add(path); continue; }
             if (now.GetValueOrDefault(path) != from.GetValueOrDefault(path) && path != "main.mika" && !path.EndsWith("/_scene.mika")) { kept.Add(path); continue; }
             string at = Path.Combine(Folder, path);
             if (to.TryGetValue(path, out var text))

@@ -68,9 +68,9 @@ sealed class Tools : IDisposable
             else if (c.Request.HttpMethod != "POST") c.Response.StatusCode = 405;
             else
             {
-                using var read = new StreamReader(c.Request.InputStream, Encoding.UTF8);
-                var ask = JsonNode.Parse(await read.ReadToEndAsync())!;
-                if (ask["id"] == null) c.Response.StatusCode = 202;
+                if (await Body(c.Request.InputStream) is not { } body) c.Response.StatusCode = 413;
+                else if (JsonNode.Parse(body) is not JsonObject ask) c.Response.StatusCode = 400;
+                else if (ask["id"] == null) c.Response.StatusCode = 202;
                 else
                 {
                     var back = new JsonObject { ["jsonrpc"] = "2.0", ["id"] = ask["id"]!.DeepClone() };
@@ -83,6 +83,19 @@ sealed class Tools : IDisposable
             c.Response.Close();
         }
         catch (Exception e) when (e is IOException or HttpListenerException or JsonException or ObjectDisposedException or InvalidOperationException) { c.Response.Abort(); }
+    }
+    const int most = 16_000_000;
+    /// 부탁 하나의 글. 너무 길면 null
+    static async Task<byte[]?> Body(Stream from)
+    {
+        using var all = new MemoryStream();
+        var part = new byte[81920];
+        for (int n; (n = await from.ReadAsync(part)) > 0;)
+        {
+            if (all.Length + n > most) return null;
+            all.Write(part, 0, n);
+        }
+        return all.ToArray();
     }
     async Task<JsonNode?> Reply(string? method, JsonNode? p, string mark) => method switch
     {
@@ -151,13 +164,15 @@ sealed class Tools : IDisposable
         try
         {
             Stop.ThrowIfCancellationRequested();
+            // 검사하고 돌려 볼 때 엔진이 장면 파일을 다시 쓴다. 계획 모드에서는 사본으로 한다
+            var on = ReadOnly && name is "look" or "simulate" or "check" ? engine.Aside(Work) : Work;
             if (name == "look")
             {
                 double at = Math.Clamp(Number(args, "seconds"), 0.5, 60);
                 string keys = Text(args, "input", false);
                 Note("화면 보기", $"{at:0.#}초 뒤" + (keys == "" ? "" : $"  {keys}"));
-                await Safe();
-                byte[] png = await engine.Look(Work, at, keys, Stop);
+                await Safe(on);
+                byte[] png = await engine.Look(on, at, keys, Stop);
                 Untried = 0;
                 return Result([Image(png)], false);
             }
@@ -168,10 +183,10 @@ sealed class Tools : IDisposable
                 double[] shots = [.. Text(args, "shots", false).Split([',', ' '], StringSplitOptions.RemoveEmptyEntries).Take(4)
                     .Select(s => double.TryParse(s, System.Globalization.CultureInfo.InvariantCulture, out double n) ? Math.Clamp(n, 0.1, seconds) : throw new ToolError("shots에는 초를 써 주세요. 예: 0.5,4"))];
                 Note("모의 실행", $"{seconds}초  {input}" + (shots.Length > 0 ? $"  화면 {shots.Length}장" : ""));
-                if (Work.Dirty) await engine.Check(Work, Stop);
-                if (shots.Length == 0 && await engine.Simulate(Work, seconds, input, Stop) is { } state) { Untried = 0; return Result(Words(state), false); }
-                await Safe();
-                var (text, seen) = await engine.Probe(Work, seconds, input, shots, Stop);
+                if (on.Dirty) await engine.Check(on, Stop);
+                if (shots.Length == 0 && await engine.Simulate(on, seconds, input, Stop) is { } state) { Untried = 0; return Result(Words(state), false); }
+                await Safe(on);
+                var (text, seen) = await engine.Probe(on, seconds, input, shots, Stop);
                 Untried = 0;
                 return Result([Words(text), .. seen.Select(Image)], false);
             }
@@ -185,7 +200,7 @@ sealed class Tools : IDisposable
                 try { Art.Save(file, p, w, h); return Result(Image(File.ReadAllBytes(file)), false); }
                 finally { File.Delete(file); }
             }
-            return Result(Words(await Do(name, args)), false);
+            return Result(Words(await Do(name, args, on)), false);
         }
         catch (ToolError e)
         {
@@ -197,9 +212,9 @@ sealed class Tools : IDisposable
         finally { one.Release(); }
     }
     /// 화면을 보거나 컴파일해서 돌리려면 게임을 진짜로 켠다. AI가 쓴 코드가 사람 모르게 컴퓨터를 건드리지 못하게 한다
-    async Task Safe()
+    async Task Safe(Workspace on)
     {
-        if (await engine.Risks(Work, Stop) is not { Count: > 0 } risky) return;
+        if (await engine.Risks(on, Stop) is not { Count: > 0 } risky) return;
         Untried = 0;        // 해 볼 수 없는 게임이라 더 재촉하지 않는다
         throw new ToolError("파일이나 프로그램을 다룰 수 있는 코드가 있어서 AI는 게임을 켤 수 없어요. 엔진 기능으로 바꿀 수 있으면 바꾸고(마우스 고정은 this.moveMouse(0, 0)으로 됩니다), 꼭 필요한 코드면 사용자에게 /look 을 부탁하세요:\n" + string.Join("\n", risky.Take(10)));
     }
@@ -245,10 +260,10 @@ sealed class Tools : IDisposable
         args[name] is JsonValue v && double.TryParse(v.ToString(), System.Globalization.CultureInfo.InvariantCulture, out double n) ? n : throw new ToolError($"{name}에는 숫자가 필요해요");
 
     static bool Yes(JsonObject args, string name) => args[name] is JsonValue v && v.ToString() == "true";
-    async Task<string> Do(string name, JsonObject args)
+    async Task<string> Do(string name, JsonObject args, Workspace on)
     {
         string path = name is "read_file" or "write_file" or "edit_file" or "delete_file" ? Text(args, "path") : "";
-        if (ReadOnly && name is ("write_file" or "edit_file" or "delete_file" or "add_image" or "make_image" or "make_sound" or "make_music" or "add_sound")) throw new ToolError("계획 모드라 파일을 고칠 수 없어요. 무엇을 어떻게 고칠지 말로만 정리하세요");
+        if (ReadOnly && name is not ("list_files" or "read_file" or "check" or "todo")) throw new ToolError("계획 모드라 파일을 고칠 수 없어요. 무엇을 어떻게 고칠지 말로만 정리하세요");
         switch (name)
         {
             case "list_files":
@@ -274,7 +289,7 @@ sealed class Tools : IDisposable
                 return "지웠습니다";
             case "check":
                 Note("검사");
-                var bad = await engine.Check(Work, Stop);
+                var bad = await engine.Check(on, Stop);
                 foreach (string b in bad.Take(5)) Screen.Under(Screen.Red(b));
                 return bad.Count == 0 ? "문제 없음" : "문제가 있습니다:\n" + string.Join("\n", bad.Take(40));
             case "todo":

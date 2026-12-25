@@ -82,7 +82,7 @@ static class Program
         finally
         {
             foreach (var a in all) a.Dispose();
-            engine?.Forget();
+            engine?.Sweep();
             tools?.Dispose();
         }
     }
@@ -696,7 +696,7 @@ static class Program
     static async Task<bool> Trust()
     {
         var risky = await engine.Risks(work, default);
-        string now = work.Folder + "\n" + string.Join("\n", work.Files().Select(f => f.Key + "\n" + f.Value));
+        string now = work.Code();
         if (risky.Count == 0 || now == trusted) return true;
         Screen.Under(Screen.Red("이 게임에는 컴퓨터의 파일이나 프로그램을 다룰 수 있는 코드가 있어요.\n" + string.Join("\n", risky.Take(8))));
         if (Prompt.Pick("그래도 켤까요?", ["켜지 않기", "켜기"]) != 1) { Screen.Under("켜지 않았어요."); return false; }

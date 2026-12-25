@@ -311,7 +311,7 @@ function pump(string box) -> void {
 }
 // AI가 돌려 본다. 정해진 입력으로 빠르게 돌리며 1초마다 상태를 찍고, shots(초, 쉼표로 나눔)의 화면을 파일로 남긴다
 //   at1.raw, at2.raw ... = 아래 줄부터 BGRA,  at1.txt = 너비 높이
-function probe(Game game, string scene, int seconds, string keys, string shots, string at) -> void {
+function runProbe(Game game, string scene, int seconds, string keys, string shots, string at) -> void {
     trial.Input input_ = trial.Input(keys)
     trial.Watch watch = trial.Watch()
     if (input_.bad != "") {
@@ -337,11 +337,11 @@ function probe(Game game, string scene, int seconds, string keys, string shots, 
         game.tick()
         if (i % 60 == 0) { print(watch.state(game, i / 60, game.peek())) }
         for n in (0..when.len() - 1) {
-            if (when[n] == i) { shoot(game, g, "${at}${n + 1}") }
+            if (when[n] == i) { writeShot(game, g, "${at}${n + 1}") }
         }
     }
 }
-function shoot(Game game, gfx.Gfx g, string at) -> void {
+function writeShot(Game game, gfx.Gfx g, string at) -> void {
     // 처음 쓰는 그림과 글꼴이 다 올라오도록 두 번 그린다
     for k in (1..2) {
         float s = minFloat(g.width() / float(game.width), g.height() / float(game.height))
@@ -399,7 +399,7 @@ function run(Game game) -> void {
         i += args[i].startsWith("--") ? 2 : 1
     }
     if (seconds > 0) {
-        probe(game, scene, seconds, keys, shots, at)
+        runProbe(game, scene, seconds, keys, shots, at)
         // 파이버가 남아 있어도 바로 끝낸다
         fflush(0)
         os.exit(0)

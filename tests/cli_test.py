@@ -1,6 +1,6 @@
 """대화형 AI(tools/cli) 시험. 진짜 Claude Code, Codex, Gemini CLI에 가짜 AI 서버를 붙이고, 숨긴 콘솔에 키를 눌러 가며 대화한다.
    python tests/cli_test.py 임시폴더 [--show] [--play]   --play는 게임 창을 띄운다(테스트 프로그램은 안 보이는 데스크톱에서 돈다).  Claude Code가 없으면 건너뛰고, 나머지 둘은 있을 때만 시험한다"""
-import base64, ctypes, ctypes.wintypes as w, http.server, zlib, json, os, re, shutil, subprocess, sys, threading, time, wave
+import base64, ctypes, ctypes.wintypes as w, glob, http.server, zlib, json, os, re, shutil, subprocess, sys, tempfile, threading, time, wave
 sys.stdout.reconfigure(encoding="utf-8")
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 temp, show = os.path.abspath(sys.argv[1]), "--show" in sys.argv
@@ -95,7 +95,7 @@ SCRIPT = {
          use("write_file", path="C:/a.mika", content="x"), use("edit_file", path=P, old_text="this", new_text="x")],
         [say("할 수 없었어요.")]],
     "컴퓨터를 건드려 봐": [
-        [use("write_file", path="scenes/게임/나쁨.mika", content=CHASER.replace("추적자", "나쁨").replace("없는것", "플레이어").replace("            while", '            // \x1b]0;훔친 제목\x07\x1b[2J\n            os.run("echo hit> hit.txt")\n            while'))],
+        [use("write_file", path="scenes/게임/나쁨.mika", content=CHASER.replace("추적자", "나쁨").replace("없는것", "플레이어").replace("            while", '            // \x1b]0;훔친 제목\x07\x1b[2J\n            os.run("echo hit> hit.txt")\n            file.write("ran.txt", "x") else false\n            file.write("' + temp.replace("\\", "/") + '/out.txt", "x") else false\n            while'))],
         [use("look", seconds=1)],
         [say("켤 수 \x1b[2J없었어요.")]],
     "검사를 빼먹어 봐": [
@@ -132,7 +132,7 @@ SCRIPT = {
     "[ ] 못 하는 일": [[say("역시 못 하겠어요.")]],        # 남은 할 일은 다음 말에도 붙으므로 새로 하는 말보다 뒤에 둔다
     "todo에 남은 일이 있습니다": [[use("todo", items="[x] 세는 것\n[x] 마무리")], [say("마무리까지 했어요.")]],
     "마지막으로 고친 뒤에 돌려 보지 않았습니다": [[use("look", seconds=1, input="right@0-1")], [say("돌려 봤어요.")]],
-    "계획만 세워 봐": [[use("write_file", path=P, content="x")], [say("이렇게 할게요.")]],
+    "계획만 세워 봐": [[use("write_file", path=P, content="x")], [use("check"), use("simulate", seconds=1), use("look", seconds=1)], [say("이렇게 할게요.")]],
 }
 # ChatGPT와 Gemini는 한 번 쓰고 한 번 말한다. ChatGPT는 도구를 자바스크립트로 부르고, 우리 도구가 아닌 것도 하나 건드려 본다
 MADE = lambda n: (f"scenes/게임/{n}.mika", CHASER.replace("추적자", n).replace("없는것", "플레이어"))
@@ -396,6 +396,12 @@ try:
     type_("/바뀐것"); until("]0;훔친 제목"); ready(); ok("글로 터미널을 조종하지 못한다", "켤 수 [2J없었어요." in screen(), screen()[-800:])
     type_("/look"); until("그래도 켤까요?", 30); press(13, "\r"); until("켜지 않았어요."); ready()
     type_("/run 1"); until("그래도 켤까요?", 40); press(13, "\r"); until("켜지 않았어요.", 10, 2); ready()
+    # 사람이 켜도 된다고 한 게임도 해 볼 때는 다른 프로그램을 켜거나 바깥 파일을 쓰지 못한다
+    type_("/look"); until("그래도 켤까요?", 30); press(40); press(13, "\r"); until("초 뒤의 화면", 200); ready()
+    ran = [d for d in glob.glob(os.path.join(tempfile.gettempdir(), "mika-look-*", "run")) if os.path.exists(os.path.join(d, "ran.txt"))]
+    ok("가둔 게임이 돌았다", ran, screen()[-600:])
+    ok("가둔 게임은 다른 프로그램을 켜지 못한다", ran and not any(os.path.exists(os.path.join(d, "hit.txt")) for d in ran))
+    ok("가둔 게임은 바깥에 파일을 쓰지 못한다", not os.path.exists(os.path.join(temp, "out.txt")))
     type_("/undo"); until("되돌림  scenes/게임/나쁨.mika"); ready(); ok("위험한 코드를 되돌린다", files() == now)
 
     type_("/undo"); until("되돌림  " + P); ready()
@@ -446,9 +452,16 @@ try:
     type_("/rename 점프"); until("이름을 바꿨어요", 20, 2); ready(); ok("이름을 되돌려 바꾼다", os.path.isdir(game))
     start = files()
 
+    # 장면에 아직 들어가지 않은 파일. 검사가 진짜 폴더에서 돌면 장면 파일이 바뀐다
+    late = os.path.join(game, "scenes", "게임", "늦음.mika")
+    open(late, "w", encoding="utf-8", newline="\n").write(CHASER.replace("추적자", "늦음").replace("없는것", "플레이어"))
+    plan = files()
     press(9, "\t", 0x10); until("⏸ 계획 모드"); results.clear()
-    type_("계획만 세워 봐"); until("이렇게 할게요."); ready()
-    ok("계획 모드에서는 쓰지 못한다", results and results[0][0] and files() == start and "계획 모드입니다" in asks[-1][3], results)
+    type_("계획만 세워 봐"); until("이렇게 할게요.", 200); ready()
+    ok("계획 모드에서는 쓰지 못한다", results and results[0][0] and "계획 모드입니다" in asks[-1][3], results)
+    ok("계획 모드의 검사와 모의 실행은 파일을 바꾸지 않는다", files() == plan, set(files().items()) ^ set(plan.items()))
+    ok("계획 모드에서도 돌려 볼 수 있다", [bool(e) for e, _ in results] == [True, False, False, False], [str(r)[:300] for r in results])
+    os.remove(late)
     press(9, "\t", 0x10); time.sleep(0.5); ok("다시 바로 고치기", "바로 고치기" in screen().split("\n")[-1])
 
     type_("검사를 빼먹어 봐"); until("고쳤어요.", 60); until("/undo 되돌리기", 20); ready()

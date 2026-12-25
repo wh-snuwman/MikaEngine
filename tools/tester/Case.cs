@@ -44,6 +44,7 @@ sealed record Case(string Id, string Name, string? Script, string Sample, string
         if (python != null && File.Exists(Path.Combine(root, @"bin\cli\mikaengine.exe"))) all.Add(new("cli", "대화형 AI", null, "", python, "tests/cli_test.py \"{temp}\" --play", false));
         if (python != null && File.Exists(Path.Combine(root, @"bin\cli\mikaengine.exe"))) all.Add(new("pane", "엔진 안 터미널", null, "", python, "tests/pane_test.py \"{temp}\"", false));
         if (python != null && File.Exists(Path.Combine(root, @"bin\mikasound.exe"))) all.Add(new("player", "소리 재생기", null, "", python, "tests/sound_test.py \"{temp}\"", false));
+        if (python != null) all.Add(new("security", "보안", null, "", python, "tests/security_test.py \"{temp}\"", false));
         return all;
     }
 

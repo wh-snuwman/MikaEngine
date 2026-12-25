@@ -1429,7 +1429,7 @@ class World {
         string this.sceneName = ""
         string this.next = ""
         bool this.again = false
-        sources.Shelf this.cache = null
+        sources.Shelf this.shelfKept = null
         dict<string:bool> this.loaded = {}   // 로드한 소스의 파일 이름
         list<string> this.coming = []
         bool this.anySource = false          // 편집 화면: 로드하지 않아도 보인다
@@ -1498,8 +1498,8 @@ class World {
     // ---- 소스 ----
 
     function shelf() -> sources.Shelf {
-        if (this.cache == null || this.cache.folder != this.folder) { this.cache = sources.Shelf(this.folder) }
-        return this.cache
+        if (this.shelfKept == null || this.shelfKept.folder != this.folder) { this.shelfKept = sources.Shelf(this.folder) }
+        return this.shelfKept
     }
     function loadSource(string ref) -> void {
         sources.Source s = this.shelf().find(ref)
