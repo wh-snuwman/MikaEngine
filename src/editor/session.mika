@@ -120,6 +120,7 @@ class Session {
         float this.lookAt = 0.0
         int this.looked = 0             // 바깥에서 바뀌었는지 어디까지 살폈나
         bool this.differs = false
+        bool this.looking = false       // 다른 스레드가 파일을 읽는 중
         string this.status = ""
         float this.statusEnd = 0.0
 

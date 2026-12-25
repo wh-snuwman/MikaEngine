@@ -297,12 +297,20 @@ function ensure(string path) -> void {
         if (at != "" && !at.endsWith(":") && !file.isDir(at)) { file.mkdir(at) else false }
     }
 }
+// 다른 스레드나 백신이 읽고 있는 파일은 잠깐 지워지지 않는다. 그대로 두면 안 쓰는 파일이 게임 폴더에 남는다
+function drop(string path) -> void {
+    for i in (1..25) {
+        file.remove(path) else false
+        if (!file.exists(path)) { return }
+        time.sleep(0.01)
+    }
+}
 // 바뀐 파일만 쓴다. disk는 지금 파일에 있는 내용(경로 -> 글)
 function save(string folder, Files now, dict<string:string> disk) -> bool {
     // 대소문자만 바뀐 이름은 윈도우에서 같은 파일이다. 먼저 지워야 새로 쓴 것이 지워지지 않는다
     for path in disk.keys() {
         if (!(path in now.text) && now.has(path)) {
-            file.remove(folder + "/" + path) else false
+            drop(folder + "/" + path)
             disk.remove(path)
         }
     }
@@ -315,7 +323,7 @@ function save(string folder, Files now, dict<string:string> disk) -> bool {
     // 편집기에서 지운 오브젝트의 파일만 지운다. 사용자가 따로 만든 파일은 건드리지 않는다
     for path in disk.keys() {
         if (!(path in now.text)) {
-            file.remove(folder + "/" + path) else false
+            drop(folder + "/" + path)
             disk.remove(path)
         }
     }

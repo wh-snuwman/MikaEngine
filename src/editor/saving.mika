@@ -11,8 +11,14 @@ function writeBat(Session app) -> void {
 function save(Session app) -> void {
     app.saveAt = 0.0
     app.unsaved = false
+    if (app.folder != "") { put(app, store.filesOf(app.p, app.cat)) }
+}
+// f는 지금 프로젝트의 파일들. 부른 쪽에서 또 쓸 것이면 한 번만 만들어 넘긴다
+function put(Session app, store.Files f) -> void {
+    app.saveAt = 0.0
+    app.unsaved = false
     if (app.folder == "") { return }
-    var r = store.save(app.folder, store.filesOf(app.p, app.cat), app.disk)
+    var r = store.save(app.folder, f, app.disk)
     if (r is error) { app.say("저장하지 못했어요: " + r.message) }
     app.warmAt = time.now() + 1.2
 }

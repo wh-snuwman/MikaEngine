@@ -107,6 +107,22 @@ function start(string name, string commands) -> string {
     if (!batch("${dir}/${name}.bat", done, "@echo off\r\nchcp 65001 >nul\r\n" + commands + "\r\n(echo %errorlevel%)> \"%~dp0" + name + ".done\" & exit\r\n")) { return "" }
     return launch("cmd /c ${dir}\\${name}.bat") ? done : ""
 }
+// start와 같지만 화면을 붙잡지 않는다. 시작하지 못하면 done에 "none"이 적힌다
+function startAside(string name, string commands) -> string {
+    string done = "${work()}/${name}.done"
+    if (file.exists(done)) { file.remove(done) else false }
+    if (file.exists(done)) { return start(name, commands) }     // 앞의 결과를 새 결과로 읽으면 안 된다
+    parallel startOr(name, commands)
+    return done
+}
+function startOr(string name, string commands) -> void {
+    if (start(name, commands) == "") { file.write("${work()}/${name}.done", "none") else false }
+}
+function readAll(string folder, list<string> paths) -> list<string> {
+    list<string> out = []
+    for path in paths { out.push(file.read(folder + "/" + path) else "") }
+    return out
+}
 // 아직이면 "", 끝났으면 종료 코드
 function finished(string done) -> string {
     if (done == "" || !file.exists(done)) { return "" }

@@ -42,6 +42,8 @@ function open(Session app, string folder) -> bool {
     app.console = []
     setProject(app, p)
     readDisk(app)
+    app.differs = false
+    app.looked = 0
     app.sceneAt = 0
     app.untouched = false
     app.orbit = Orbit()
@@ -179,6 +181,17 @@ function undo(Session app, bool back) -> void {
     if (app.obj() == null) { app.pickFirst() }
     saveLater(app)
 }
+// 방금 쓴 파일은 여는 데만 0.2초까지 걸릴 때가 있어서(백신 검사) 다른 스레드에서 읽는다
+function look(Session app, string folder, list<string> paths, list<string> olds) -> void {
+    list<string> texts = await parallel files.readAll(folder, paths)
+    app.looking = false
+    if (app.folder != folder) { return }
+    app.looked += paths.len()
+    for i in (0..paths.len() - 1) {
+        // 읽는 사이에 편집기가 새로 쓴 파일은 다음에 다시 본다
+        if (texts[i] != "" && texts[i] != olds[i] && paths[i] in app.disk && app.disk[paths[i]] == olds[i]) { app.differs = true }
+    }
+}
 // 다른 프로그램(VS Code, 다른 AI)이 파일을 고치면 바로 반영한다
 function watch(Session app) -> void {
     // 소스 목록은 저장하지 않은 것이 있어도 살핀다. 놓치면 다음에 소스를 넣을 때 바깥에서 넣은 것이 목록에서 빠진다
@@ -190,17 +203,17 @@ function watch(Session app) -> void {
     if (app.folder == "" || time.now() < app.lookAt || !app.set.on("watch") || app.unsaved || app.saveAt > 0.0 || app.touched || app.parseAt > 0.0) {
         return
     }
-    // 파일이 많아도 화면이 멈칫하지 않게 조금씩 나눠 읽는다. 하나라도 다르면 모두 다시 읽는다
-    list<string> paths = app.disk.keys()
-    int upto = minInt(app.looked + 6, paths.len())
-    while (app.looked < upto && !app.differs) {
-        string path = paths[app.looked]
-        string text = file.read(app.folder + "/" + path) else app.disk[path]
-        if (text != app.disk[path] && text != "") { app.differs = true }
-        app.looked += 1
-    }
+    if (app.looking) { return }
+    // 조금씩 나눠 읽는다. 하나라도 다르면 모두 다시 읽는다
     if (!app.differs) {
-        if (app.looked >= paths.len()) {
+        list<string> paths = app.disk.keys()
+        if (app.looked < paths.len()) {
+            paths = paths[app.looked:minInt(app.looked + 12, paths.len())]
+            list<string> olds = []
+            for path in paths { olds.push(app.disk[path]) }
+            app.looking = true
+            async look(app, app.folder, paths, olds)
+        } else {
             app.looked = 0
             app.lookAt = time.now() + 1.0
         }

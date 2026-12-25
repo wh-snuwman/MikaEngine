@@ -65,14 +65,15 @@ function play(Session app, bool here) -> void {
         }
     }
     if (model.needsBuild(app.p)) {
-        saving.save(app)
-        string key = filesKey(app)
+        store.Files f = store.filesOf(app.p, app.cat)
+        saving.put(app, f)
+        string key = filesKey(f)
         if (key == app.readyKey) {
             launch(app)
         } else if (app.buildDone != "" && app.buildKey == key) {
             app.buildFor = "play"
         } else {
-            startBuild(app, "play")
+            startBuild(app, f, key, "play")
         }
         return
     }
@@ -104,27 +105,32 @@ function stop(Session app) -> void {
         if (child != 0) { PostMessageA(child, 16, 0, 0) }
     }
 }
-function filesKey(Session app) -> string {
-    store.Files f = store.filesOf(app.p, app.cat)
-    string s = ""
+function filesKey(store.Files f) -> string {
+    list<string> out = []
     for path in f.paths {
-        s += path + "\n"
+        out.push(path)
+        if (!path.endsWith("_scene.mika")) {
+            out.push(f.text[path])
+            continue
+        }
         // 편집기에서만 쓰는 상태(블록 자리, 숨김)가 바뀌었다고 다시 컴파일하지 않는다
         for line in f.text[path].split("\n") {
-            int at = path.endsWith("_scene.mika") ? line.indexOf("})  // ") : -1
-            s += (at < 0 ? line : line[0:at + 2]) + "\n"
+            int at = line.indexOf("})  // ")
+            out.push(at < 0 ? line : line[0:at + 2])
         }
     }
-    return s
+    return "\n".join(out)
 }
-function startBuild(Session app, string purpose) -> void {
-    saving.save(app)
+// f는 지금 프로젝트의 파일들, key는 그 filesKey
+function startBuild(Session app, store.Files f, string key, string purpose) -> void {
+    saving.put(app, f)
+    app.warmAt = 0.0
     app.exeTurn = (app.exeTurn + 1) % 4
     app.buildExe = ".mika/play${app.exeTurn}.exe"
-    app.buildKey = filesKey(app)
+    app.buildKey = key
     app.buildFor = purpose
     app.buildStart = time.now()
-    app.buildDone = files.start("build${app.exeTurn}", files.buildCommands(app.folder, app.buildExe, ".mika/build.log"))
+    app.buildDone = files.startAside("build${app.exeTurn}", files.buildCommands(app.folder, app.buildExe, ".mika/build.log"))
     if (app.buildDone == "") {
         app.buildFor = ""
         app.print_("problem", "컴파일러를 시작하지 못했어요")
@@ -137,8 +143,9 @@ function pollBuild(Session app) -> void {
         if (app.set.on("warm") && app.warmAt > 0.0 && time.now() > app.warmAt && app.saveAt == 0.0 && !app.touched) {
             app.warmAt = 0.0
             if (model.needsBuild(app.p) && app.problems.len() == 0) {
-                string key = filesKey(app)
-                if (key != app.readyKey && key != app.failedKey) { startBuild(app, "warm") }
+                store.Files f = store.filesOf(app.p, app.cat)
+                string key = filesKey(f)
+                if (key != app.readyKey && key != app.failedKey) { startBuild(app, f, key, "warm") }
             }
         }
         return
@@ -147,6 +154,10 @@ function pollBuild(Session app) -> void {
     string purpose = app.buildFor
     app.buildDone = ""
     app.buildFor = ""
+    if (code_ == "none") {
+        app.print_("problem", "컴파일러를 시작하지 못했어요")
+        return
+    }
     if (code_ == "0") {
         app.readyKey = app.buildKey
         app.readyExe = app.buildExe
@@ -266,13 +277,15 @@ function export(Session app) -> void {
         app.say("문제를 먼저 고쳐 주세요")
         return
     }
-    saving.save(app)
-    if (filesKey(app) == app.readyKey) {
+    store.Files f = store.filesOf(app.p, app.cat)
+    saving.put(app, f)
+    string key = filesKey(f)
+    if (key == app.readyKey) {
         pack(app)
-    } else if (app.buildDone != "" && app.buildKey == filesKey(app)) {
+    } else if (app.buildDone != "" && app.buildKey == key) {
         app.buildFor = "export"
     } else {
-        startBuild(app, "export")
+        startBuild(app, f, key, "export")
     }
 }
 // 만든 exe를 콘솔 창이 안 뜨는 프로그램으로 바꾸고 그림과 함께 export 폴더에 넣는다

@@ -33,6 +33,9 @@ class CodeEdit {
         Gfx this.g = ui.g
         list<string> this.lines = [""]
         list<list<Seg>> this.segs = []
+        list<string> this.drawn = []    // segs를 만든 줄들과 그때의 색과 크기
+        string this.look = ""
+        list<bool> this.inside = []     // 앞줄에서 시작한 글이나 설명이 이 줄로 이어진다
         int this.row = 0
         int this.col = 0
         int this.fromRow = 0            // 선택의 다른 쪽 끝
@@ -111,12 +114,52 @@ class CodeEdit {
         return next == "(" ? c.call : c.ink
     }
     function recolor() -> void {
+        var c = this.ui.t
+        string look = "${this.g.cell(this.size)} ${this.size} ${c.ink} ${c.word} ${c.note} ${c.str} ${c.kind}"
+        if (look != this.look || !this.recolorPart()) { this.recolorAll(this.lines) }
+        this.look = look
+        this.drawn = this.lines[0:]
+    }
+    // 바뀐 줄 둘레만 다시 칠한다. 바뀐 것이 그 아래 줄의 뜻까지 바꾸면 false
+    function recolorPart() -> bool {
+        list<string> was = this.drawn
+        int n = this.lines.len()
+        int old = was.len()
+        int a = 0
+        while (a < n && a < old && this.lines[a] == was[a]) { a += 1 }
+        if (a == n && n == old) { return true }
+        int same = 0                    // 끝에서부터 그대로인 줄 수
+        while (same < n - a && same < old - a && this.lines[n - 1 - same] == was[old - 1 - same]) { same += 1 }
+        while (a > 0 && (a >= old || this.inside[a])) { a -= 1 }
+        // 그대로인 줄을 하나 더 읽어서, 거기까지 이어지는 것이 없어야 그 아래도 그대로다
+        while (same > 0 && (this.inside[old - same] || same > 1 && this.inside[old - same + 1])) { same -= 1 }
+        int end = same > 0 ? n - same + 1 : n
+        if (end - a > n / 2) { return false }
+        list<list<Seg>> segs = this.segs
+        list<bool> inside = this.inside
+        this.recolorAll(this.lines[a:end])
+        if (same > 0 && this.inside[end - a - 1]) { return false }
+        list<list<Seg>> middle = this.segs
+        list<bool> between = this.inside
+        this.segs = segs[0:a]
+        this.inside = inside[0:a]
+        for s in middle { this.segs.push(s) }
+        for b in between { this.inside.push(b) }
+        for r in (old - same + 1..old - 1) {
+            this.segs.push(segs[r])
+            this.inside.push(inside[r])
+        }
+        return true
+    }
+    function recolorAll(list<string> lines) -> void {
         this.segs = []
-        for l in this.lines {
+        this.inside = []
+        for l in lines {
             list<Seg> none = []
             this.segs.push(none)
+            this.inside.push(false)
         }
-        code.Lexer lx = code.Lexer(this.lines)
+        code.Lexer lx = code.Lexer(lines)
         lx.run()
         // 앞 낱말의 끝에서 이어 재서, 긴 줄도 한 번만 훑는다
         int now = -1
@@ -128,10 +171,11 @@ class CodeEdit {
             if (t.kind == "nl" || t.kind == "end") { continue }
             string color = this.colorOf(t, i + 1 < lx.toks.len() ? lx.toks[i + 1].text : "")
             for r in (t.line..t.endLine) {
+                if (r > t.line) { this.inside[r] = true }
                 int a = r == t.line ? t.col : 0
                 string text = t.text
                 if (t.line != t.endLine) {
-                    string s = this.lines[r]
+                    string s = lines[r]
                     text = s[a:r == t.endLine ? t.endCol : s.len()]
                 }
                 if (r != now) {
