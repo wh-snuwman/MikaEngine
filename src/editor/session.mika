@@ -201,7 +201,7 @@ class Session {
         float this.midX = 236.0
         float this.midW = 438.0
         int this.midAt = 0              // 편집이 있는 창
-        string this.grip = ""           // 끌고 있는 경계: split
+        string this.grip = ""           // 끌고 있는 경계: split blocks
         list<string> this.held = []     // 자동 시험이 누르고 있는 키
         bool this.quit = false
 

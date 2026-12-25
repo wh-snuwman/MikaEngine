@@ -1,6 +1,7 @@
 import editor.chrome
 // 블록과 코드를 쓰는 곳
 import editor.ai
+import core.gfx
 from core.blocks import Spec
 from core.model import Obj
 from editor.ui import UI
@@ -20,6 +21,33 @@ function load(Session app) -> void {
 function away(Session app) -> void {
     load(app)
     settle(app, app.zoneOf("블록"))
+}
+// 블록 목록의 오른쪽 경계. 끌면 폭이 바뀌고, 두 번 누르면 잘리는 블록이 없는 폭이 된다
+function drawer(Session app, float x, float top, float w, float h, float pw, float pk) -> float {
+    UI u = app.ui
+    pw = shownWidth(app, w, pw)
+    if (u.pressed && u.over(x + pw - 3.0, top, 6.0, h)) {
+        app.grip = "blocks"
+        app.layout.pullBy = u.mx - pw
+        u.pressed = false
+        if (u.double) {
+            app.grip = ""
+            app.layout.size["blocks"] = app.canvas.paletteWidth() * pk
+            app.layout.dirty = true
+        }
+    }
+    float want = maxFloat(minFloat(u.mx - app.layout.pullBy, w - 180.0), 150.0)
+    if (app.grip == "blocks" && want != pw) {
+        app.layout.size["blocks"] = want
+        app.layout.dirty = true
+    }
+    return shownWidth(app, w, pw)
+}
+// 손으로 정한 폭이 있으면 그것. 창이 좁아져도 블록을 놓을 자리는 남긴다
+function shownWidth(Session app, float w, float auto) -> float {
+    float kept = app.layout.size["blocks"]
+    if (kept <= 0.0) { return auto }
+    return floor(maxFloat(minFloat(kept, w - 180.0), minFloat(150.0, w * 0.5)))
 }
 // 블록과 코드
 function work(Session app, float x, float y, float w, float h) -> void {
@@ -73,6 +101,7 @@ function work(Session app, float x, float y, float w, float h) -> void {
         pw = minFloat(floor(252.0 * pk), floor(w * 0.5))
         pk = minFloat(pk, maxFloat(pw / 252.0, 0.6))
     }
+    if (app.view < 2) { pw = drawer(app, x, top, w, ch, pw, pk) }
     float bx = x + pw
     float bw = w - pw
     float bh = ch
@@ -82,6 +111,13 @@ function work(Session app, float x, float y, float w, float h) -> void {
         u.enter(pk)
         app.canvas.palette(x / pk, top / pk, pw / pk, ch / pk)
         u.leave()
+        bool lit = app.grip == "blocks" || !u.down && app.popup == "" && u.over(x + pw - 3.0, top, 6.0, ch)
+        if (lit) { app.g.rect(x + pw - 1.0, top, 1.0, ch, 0.0, app.t.main) }
+        // 바로 옆의 스크롤 막대가 누름을 가져가지 않게 한다
+        list<gfx.Rect> guards = u.guards.get(u.at, [])
+        if (app.popup == "") { guards.push(gfx.Rect(x + pw - 3.0, top, 6.0, ch)) }
+        u.guards[u.at] = guards
+        u.spot("edge:blocks", x + pw - 2.0, top + ch / 2.0 - 2.0, 4.0, 4.0)
         // 목록에서 집은 자리를 블록 필드의 좌표로 바꾼다
         if (empty && (app.canvas.held != null || app.canvas.pull != null)) {
             app.canvas.pressX *= pk / fk

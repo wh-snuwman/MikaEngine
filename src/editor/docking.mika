@@ -404,6 +404,7 @@ function lines(Session app, Board b) -> void {
         u.spot("edge:" + e.id, r.x + r.w / 2.0 - 2.0, r.y + r.h / 2.0 - 2.0, 4.0, 4.0)
         if (app.popup == "") { guards.push(r) }
     }
+    for r in u.guards.get(b.id, []) { guards.push(r) }
     u.guards[b.id] = guards
 }
 // 끄는 창과 놓일 자리

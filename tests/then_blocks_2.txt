@@ -1,0 +1,12 @@
+# 껐다 켜도 블록 목록의 폭이 그대로다
+wait 10
+resize 1500 900
+wait 10
+tap 블록
+wait 4
+pick 몬스터
+wait 5
+expect cutblocks no
+pull edge:blocks 0 0
+wait 2
+expect cutblocks no

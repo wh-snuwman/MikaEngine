@@ -1634,6 +1634,19 @@ class Canvas {
         }
         return reporter.read(text, "expr", this.names)
     }
+    // 목록의 블록이 하나도 잘리지 않는 폭
+    function paletteWidth() -> float {
+        float most = 130.0
+        for it in this.items(this.find.trim().lower()) {
+            if (it.kind == "value") {
+                reporter.Node n = this.nodeOf(it.expr, "expr", "any")
+                if (n != null) { most = maxFloat(most, n.w) }
+            } else if (it.kind != "make") {
+                most = maxFloat(most, this.widthOf(it.block))
+            }
+        }
+        return ceil(most) + 70.0
+    }
     function palette(float x, float y, float w, float h) -> void {
         this.forget(true)
         var t = this.ui.t

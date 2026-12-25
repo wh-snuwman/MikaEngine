@@ -298,7 +298,7 @@ class Layout {
         bool this.dirty = false         // 저장할 것이 있다
         bool this.right = true          // 속성을 보이나
         bool this.tree = true           // 계층을 보이나 (설정의 tree. docking이 옮겨 적는다)
-        // 처음 배치에서 손으로 바꾼 크기. 0이면 창 크기에 맞춘다. split은 블록과 코드 사이의 비율이다
+        // 처음 배치에서 손으로 바꾼 크기. 0이면 창 크기에 맞춘다. blocks는 블록 목록의 폭, split은 블록과 코드 사이의 비율이다
         dict<string:float> this.size = {}
         this.clearSizes()
 
@@ -322,7 +322,7 @@ class Layout {
         float this.mark = -1.0          // 탭 줄에서 끼어들 자리
         this.load()
     }
-    function clearSizes() -> void { this.size = {"side": 0.0, "files": 0.0, "stage": 0.0, "right": 0.0, "low": 0.0, "tall": 0.0, "split": 0.5} }
+    function clearSizes() -> void { this.size = {"side": 0.0, "files": 0.0, "stage": 0.0, "right": 0.0, "low": 0.0, "tall": 0.0, "blocks": 0.0, "split": 0.5} }
     function reset() -> void {
         this.boards = [Board(0, fresh())]
         this.homes = {}

@@ -1,0 +1,41 @@
+# 블록 목록의 폭: 끌어서 바꾸고, 두 번 눌러 맞추고, 저장한다
+wait 10
+resize 1500 900
+wait 10
+tap 블록
+wait 4
+pick 몬스터
+wait 5
+expect blockwidth 0
+shot blocks_before
+pull edge:blocks 100 0
+wait 3
+expect blockwidth 352
+until keptwidth 352
+# 너무 좁거나 넓게는 되지 않는다
+pull edge:blocks -900 0
+wait 3
+expect blockwidth 150
+wait 30
+pull edge:blocks 30 0
+wait 3
+expect blockwidth 180
+# 두 번 누르면 잘리는 블록이 없다
+wait 30
+tap edge:blocks
+soon
+tap edge:blocks
+wait 4
+expect cutblocks no
+shot blocks_fit
+# 목록의 블록을 놓을 수 있다
+expect problems 0
+# 배율을 바꾸거나 창이 좁아져도 화면 안에 있다
+resize 1000 700
+wait 15
+expect fits yes
+tap 분할
+wait 5
+expect fits yes
+shot blocks_small
+expect problems 0

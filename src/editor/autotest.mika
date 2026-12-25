@@ -120,6 +120,9 @@ class Script {
         if (what == "tree") { return e.treeOpen() ? "open" : "closed" }
         // 창 배치: 구조, 저장된 구조, 앞에 나와 있나, remember 뒤로 바뀐 폭과 높이, 겹치거나 너무 작은 창이 없나
         if (what == "layout") { return layout.shapes(e.layout.boards) }
+        if (what == "blockwidth") { return string(int(e.layout.size["blocks"])) }
+        if (what == "keptwidth") { return string(int(layout.Layout("layout.json").size["blocks"])) }
+        if (what == "cutblocks") { return e.canvas.paletteWidth() * e.zoneOf("블록 목록") > e.layout.size["blocks"] + 1.0 ? "yes" : "no" }
         if (what == "keptlayout") { return layout.shapes(layout.Layout("layout.json").boards) }
         if (what == "carrying") { return e.layout.carry ? e.layout.grab : "" }
         if (what == "target") { return e.layout.plan.len() > 0 ? "yes" : "no" }
@@ -595,6 +598,9 @@ store.Files want = store.filesOf(e.p, e.cat)
             // wall 파일: 같은 이름의 폴더로 바꿔서 저장하지 못하게 한다
             file.remove(line[5:]) else false
             file.mkdir(line[5:]) else false
+        } else if (op == "soon") {
+            // 다음 누름을 두 번 누름으로 친다. 느린 컴퓨터에서도 시험이 같게
+            e.ui.lastPress = time.now() + 1000.0
         } else if (op == "wait") {
             this.wait = int(w[1]) else 1
         } else if (op == "until") {
