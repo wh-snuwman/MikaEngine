@@ -53,7 +53,7 @@ function body(Session app, string name, float x, float y, float w, float h) -> v
         Note n = lines[i]
         float ly = y + 2.0 + float(i) * 21.0 - at
         bool hot = n.object != "" && u.over(x, ly, w, 21.0)
-        if (hot) { app.g.rect(x + 8.0, ly, w - 20.0, 21.0, 3.0, app.t.soft) }
+        if (hot) { app.g.rect(x + 8.0, ly, w - 20.0, 21.0, app.t.round, app.t.soft) }
         app.g.rect(x + 18.0, ly + 5.0, 3.0, 11.0, 1.0, n.kind == "problem" ? app.t.stop : app.t.faint)
         app.g.mono(app.g.monoFit(n.text.replace("\n", "  "), 13.0, w - 50.0), x + 30.0, ly + 2.0, 13.0, n.kind == "problem" ? app.t.problem : app.t.ink)
         if (i == 0) { u.spot("note", x + 30.0, ly, 60.0, 20.0) }

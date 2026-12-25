@@ -1,0 +1,71 @@
+// 장면이 시작할 때의 게임 카메라. 편집기의 카메라 영역과 속성 창, 저장, 실행이 모두 아래 표 하나를 함께 쓴다.
+// 카메라에 기능을 더할 때는 traits에 한 줄을 더하고 world.mika의 stand에서 그 값을 쓴다. 저장과 속성 창은 저절로 따라온다.
+
+class Trait {
+    function init(string id, string label, string help, float start, float low, float high) {
+        string this.id = id
+        string this.label = label
+        string this.help = help
+        float this.start = start        // 보통 값. 이 값이면 저장하지 않는다
+        float this.low = low
+        float this.high = high
+    }
+}
+function traits(bool deep) -> list<Trait> {
+    float far = 1000000.0
+    if (!deep) {
+        return [Trait("x", "x", "카메라 가운데의 자리. 오른쪽이 +", 0.0, 0.0 - far, far),
+            Trait("y", "y", "카메라 가운데의 자리. 위쪽이 +", 0.0, 0.0 - far, far),
+            Trait("zoom", "확대", "100이 보통. 크면 좁은 곳을 크게 본다", 100.0, 5.0, 2000.0)]
+    }
+    return [Trait("x", "x", "카메라가 볼 곳. 오른쪽이 +", 0.0, 0.0 - far, far),
+        Trait("y", "y", "카메라가 볼 곳. 위쪽이 +", 0.0, 0.0 - far, far),
+        Trait("z", "z", "카메라가 볼 곳. 보는 사람 쪽이 +", 0.0, 0.0 - far, far),
+        Trait("yaw", "좌우", "0은 앞(-z)을 본다. +면 왼쪽으로 돈다", 0.0, -36000.0, 36000.0),
+        Trait("pitch", "위아래", "+면 내려다본다", 20.0, -89.0, 89.0),
+        Trait("distance", "거리", "볼 곳에서 물러난 거리. 0이면 1칸이 화면의 1칸으로 보이는 거리", 0.0, 0.0, 40000.0),
+        Trait("lens", "시야각", "클수록 넓게 보인다. 보통 50", 50.0, 5.0, 150.0)]
+}
+function traitOf(string id) -> Trait {
+    for deep in [true, false] {
+        for t in traits(deep) {
+            if (t.id == id) { return t }
+        }
+    }
+    return null
+}
+
+class Camera {
+    function init() {
+        dict<string:float> this.kept = {}   // 보통 값과 다른 것만
+    }
+    function get(string id) -> float {
+        if (id in this.kept) { return this.kept[id] }
+        Trait t = traitOf(id)
+        return t == null ? 0.0 : t.start
+    }
+    function set(string id, float value) -> void {
+        Trait t = traitOf(id)
+        if (t == null) { return }
+        float v = maxFloat(minFloat(value, t.high), t.low)
+        if (v == t.start) {
+            if (id in this.kept) { this.kept.remove(id) }
+        } else { this.kept[id] = v }
+    }
+    // 값이 바뀐 이름. 언제나 표의 차례대로
+    function changed() -> list<string> {
+        list<string> out = []
+        for t in traits(true) {
+            if (t.id in this.kept) { out.push(t.id) }
+        }
+        for t in traits(false) {
+            if (t.id in this.kept && !(t.id in out)) { out.push(t.id) }
+        }
+        return out
+    }
+    function copy() -> Camera {
+        Camera c = Camera()
+        for id in this.kept { c.kept[id] = this.kept[id] }
+        return c
+    }
+}

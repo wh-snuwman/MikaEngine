@@ -1,7 +1,7 @@
 // 프로젝트 폴더 읽고 쓰기. 모든 것이 Mika 코드다.
 //   main.mika                 시작 (자동)
 //   project.mika              게임 이름, 화면 크기, 변수. 3D 프로젝트는 Settings 대신 Settings3D
-//   scenes/장면/_scene.mika    배경과 오브젝트 순서
+//   scenes/장면/_scene.mika    배경, 시작할 때의 카메라, 오브젝트 순서
 //   scenes/장면/이름.mika      오브젝트 하나 = 파일 하나
 import core.model
 import core.expr
@@ -54,6 +54,22 @@ class Files {
     }
 }
 
+// project.mika에 적힌 게임의 이름. 프로젝트를 다 읽지 않고 그 줄만 본다. 없으면 ""
+function titleOf(string text) -> string {
+    int at = text.indexOf("return MikaEngine.Settings")
+    if (at < 0) { return "" }
+    text = text[at:]
+    int open = text.indexOf("(\"")
+    if (open < 0 || open > 32) { return "" }
+    string out = ""
+    int i = open + 2
+    while (i < text.len() && text[i] != "\"" && text[i] != "\n") {
+        if (text[i] == "\\") { i += 1 }
+        if (i < text.len()) { out += text[i] }
+        i += 1
+    }
+    return out
+}
 function projectCode(Project p) -> string {
     Names names = expr.namesOf(p.space)
     dict<string:string> none = {}
@@ -140,6 +156,8 @@ function filesOf(Project p, Catalog cat) -> Files {
         at += 1
         string imports = ""
         string adds = ""
+        string cam = ""
+        for id in s.camera.changed() { cam += "    game.camera.set(${expr.literal(id)}, ${model.numValue(s.camera.get(id))})\n" }
         int n = 0
         list<string> paths = []
         for o in s.objects {
@@ -153,7 +171,7 @@ function filesOf(Project p, Catalog cat) -> Files {
             imports += "import ${expr.literal(path[dir.len():])} as o${n}\n"
             adds += "    game.${o.active ? "add" : "addInactive"}(function() -> MikaEngine.GameObject { return o${n}.${model.classOf(o)}(vars) })${seatNote(o)}\n"
         }
-        out.put(dir + "_scene.mika", "import MikaEngine\nfrom project import Vars\n${imports}\n// 먼저 쓴 것이 뒤에 그려진다\nfunction build(MikaEngine.Game game, Vars vars) -> void {\n    game.background = ${expr.literal(s.background)}\n${adds}}\n")
+        out.put(dir + "_scene.mika", "import MikaEngine\nfrom project import Vars\n${imports}\n// 먼저 쓴 것이 뒤에 그려진다\nfunction build(MikaEngine.Game game, Vars vars) -> void {\n    game.background = ${expr.literal(s.background)}\n${cam}${adds}}\n")
     }
     out.put("main.mika", mainCode(p))
     return out
@@ -242,6 +260,10 @@ function readScene(Scene s, string dir, function(string) -> string read, dict<st
     for i in (0..ps.toks.len() - 1) {
         if (ps.is_(i, "import") && ps.toks[i + 1].kind == "str" && ps.is_(i + 2, "as")) {
             alias[ps.toks[i + 3].text] = ps.plain(i + 1, i + 2) else ""
+        }
+        if (ps.is_(i, "camera") && ps.is_(i + 1, ".") && ps.is_(i + 2, "set") && ps.is_(i + 3, "(")) {
+            list<int> at = ps.commas(i + 4, ps.close(i + 3))
+            if (at.len() == 3) { s.camera.set(ps.plain(at[0], at[1] - 1) else "", float(ps.source(at[1], at[2] - 1)) else 0.0) }
         }
         if (ps.is_(i, "background") && ps.is_(i + 1, "=")) { s.background = ps.plain(i + 2, i + 3) else s.background }
         if (ps.is_(i, "return") && ps.toks[i + 1].text in alias && ps.is_(i + 2, ".")) {

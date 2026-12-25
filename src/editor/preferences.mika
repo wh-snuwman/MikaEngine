@@ -20,7 +20,7 @@ function settingsPopup(Session app) -> void {
         bool on = tabs[i] == app.setTab
         bool hot = u.over(x + 8.0, ty, 134.0, 30.0)
         u.spot("tab:" + tabs[i], x + 8.0, ty, 134.0, 30.0)
-        if (on || hot) { app.g.rect(x + 8.0, ty, 134.0, 30.0, 8.0, on ? app.t.pick : app.t.soft) }
+        if (on || hot) { app.g.rect(x + 8.0, ty, 134.0, 30.0, app.t.round, on ? app.t.pick : app.t.soft) }
         app.g.text(tabs[i], x + 20.0, ty + 7.0, 13.0, on ? app.t.bright : app.t.ink)
         if (hot && u.pressed) {
             u.stopEdit()
@@ -91,7 +91,7 @@ function settingRow(Session app, settings.Option o, float x, float y, float w) -
             next = o.values[got]
         } else if (o.kind == "step") {
             float bx = right - 160.0
-            app.g.rect(bx, y + 7.0, 160.0, 28.0, 4.0, app.t.bg)
+            app.g.rect(bx, y + 7.0, 160.0, 28.0, app.t.round, app.t.bg)
             app.g.textCenter(o.names[at], bx + 30.0, y + 7.0, 100.0, 28.0, 13.0, false, app.t.ink)
             if (u.button(bx + 2.0, y + 9.0, 26.0, 24.0, "<", at > 0 ? "ghost" : "off")) { next = o.values[at - 1] }
             if (u.button(bx + 132.0, y + 9.0, 26.0, 24.0, ">", at < o.values.len() - 1 ? "ghost" : "off")) { next = o.values[at + 1] }

@@ -340,6 +340,15 @@ string seats = ""
 for o in back.scenes[0].objects { seats += "${o.name}:${o.group}:${o.active}${o.hidden}${o.locked} " }
 t.same("그룹 저장", seats.trim(), "b::truefalsefalse a:적:truefalsefalse c:적:falsetruetrue")
 
+// 장면의 카메라는 바꾼 값만 적히고, 표에 없는 이름과 지나친 값은 들어가지 않는다
+g = model.parseProject(`{"scenes":[{"name":"s","camera":{"x":120.5,"zoom":100,"bad":3},"objects":[{"name":"a"}]},{"name":"t","objects":[{"name":"b"}]}]}`) else null
+g.scenes[0].camera.set("y", -40.0)
+saved = store.filesOf(g, cat)
+again = store.load(function(string path) -> string { return saved.text.get(path, "") }, cat)
+back = again as Project else null
+t.same("카메라 저장", "${",".join(back.scenes[0].camera.changed())} ${back.scenes[0].camera.get("x")} ${back.scenes[0].camera.get("y")} ${back.scenes[1].camera.changed().len()}", "x,y 120.5 -40 0")
+t.same("카메라를 두 번 저장해도 같다", store.filesOf(back, cat).text["scenes/s/_scene.mika"], saved.text["scenes/s/_scene.mika"])
+
 // 검사기가 잘못을 찾는다
 // 떼어 둔 블록과 블록 자리: 코드와 저장 파일을 거쳐도 그대로이고, 실행되지 않는다
 Project lp = model.parseProject(`{"variables":{"n":"0"},"scenes":[{"name":"s","objects":[{"name":"o","spots":"16,16 300,40 20,400","scripts":[{"op":"on_start","body":[{"op":"set_var","args":["n","1"]}]},{"op":"loose","body":[{"op":"for_range","args":["i","1","3"],"body":[{"op":"set_var","args":["n","i"]}]},{"op":"hide"}]},{"op":"loose","body":[{"op":"set_var","args":["n","9"]}]}]}]}]}`) else null

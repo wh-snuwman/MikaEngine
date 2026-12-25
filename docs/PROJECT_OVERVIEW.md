@@ -27,11 +27,14 @@
 - 바깥 AI용 설명서와 검사: `ai.mika`
 - AI가 게임을 해 보기: 블록만 쓴 게임은 `outside.mika`의 `--run`, 컴파일하는 게임은 `MikaEngine.mika`의 `--probe`. 입력과 상태 찍기는 둘 다 `core/trial.mika`를 쓴다. `tools/cli/Engine.cs`의 `Probe`가 사본을 컴파일해 숨은 데스크톱에서 돌린다
 - 블록 필드와 끌기: `src/editor/canvas.mika`, 블록 겉모양: `src/editor/skin.mika`
-- 색: `src/editor/theme.mika`. 화면 파일에는 색을 직접 적지 않는다. 블록 종류마다의 색만 `src/core/blocks.mika`의 `colors`에 있다
+- 색과 모서리의 둥글기: `src/editor/theme.mika`. 화면 파일에는 색을 직접 적지 않는다. 블록 종류마다의 색만 `src/core/blocks.mika`의 `colors`에 있다
 - 단추, 글 칸, 스크롤: `src/editor/ui.mika`. 단축키: `keymap.mika`, `settings.mika`
 - 블록 명세: `src/core/blocks.mika`. 변환: `code.mika`, `expr.mika`. 저장: `store.mika`
 - 즉시 실행: `src/core/runtime.mika`. 물리와 배우: `src/core/world.mika`
-- 3D: 프로젝트를 만들 때 정하고 `project.mika`의 `Settings3D`가 표시한다(`Project.space`). `World.space`가 2D에서는 아무 일도 안 하는 `Space`, 3D에서는 `src/core/space.mika`의 `Space3D`(물리, 카메라, 그리기)다. 상자 충돌과 투영 계산은 `solid.mika`, 무대 편집은 `src/editor/stage3d.mika`. 블록은 `Spec.only`(2 또는 3)로 목록에 나올 프로젝트를 정한다
+- 3D: 프로젝트를 만들 때 정하고 `project.mika`의 `Settings3D`가 표시한다(`Project.space`). `World.space`가 2D에서는 아무 일도 안 하는 `Space`, 3D에서는 `src/core/space.mika`의 `Space3D`(물리, 카메라, 그리기)다. 상자 충돌과 투영 계산은 `solid.mika`, 고르기와 손잡이는 `src/editor/stage3d.mika`. 블록은 `Spec.only`(2 또는 3)로 목록에 나올 프로젝트를 정한다
+- 장면의 카메라: 값의 표와 저장은 `src/core/camera.mika`. 항목을 더할 때는 `traits`에 한 줄 적고 `World.stand`와 `Space3D.stand`에서 쓴다. 속성 창과 `_scene.mika` 저장은 표를 보고 저절로 따라온다
+- 편집 화면이 보는 자리는 게임 카메라와 별개다. 상태는 `src/editor/scenecam.mika`, 끌기와 휠과 날기는 `navigate.mika`, 게임 카메라의 영역과 손잡이와 미리 보기는 `gamecam.mika`
+- 3D 모델의 작은 그림: `src/editor/thumbs.mika`가 화면 밖에서 한 번 그려 둔다
 - 3D에서도 `fixed` 오브젝트는 2D처럼 화면에 그리고 `stageview.mika`가 편집한다
 
 ## 연결

@@ -25,8 +25,8 @@ from editor.ui import UI
 from editor.session import Session
 
 function fileMenu(Session app) -> void {
-    int got = widgets.menu(app, ["새 프로젝트", "프로젝트 열기...", "예제에서 시작...", "-", "저장\t" + app.keyHint("save"), "사본 만들기", "이름 바꾸기...", "-",
-        "불러오기...", "내보내기...", app.buildFor == "export" ? "!exe 빌드\t만드는 중" : "exe 빌드\t" + app.keyHint("build"), "폴더 열기", "-", "끝내기"], "", 230.0)
+    int got = widgets.menu(app, ["새 프로젝트", "프로젝트 열기...", "예제에서 시작...", "-", "저장\t" + app.keyHint("save"), "사본 만들기", "프로젝트 이름 바꾸기", "-",
+        "불러오기...", "내보내기...", app.buildFor == "export" ? "!exe 빌드\t만드는 중" : "exe 빌드\t" + app.keyHint("build"), "폴더 열기", "-", "설정...\tCtrl+,", "-", "끝내기"], "", 230.0)
     if (got < 0) { return }
     float x = app.popX
     float y = app.popY
@@ -38,11 +38,7 @@ function fileMenu(Session app) -> void {
     if (got == 2) { app.openPopup("samples", x, y) }
     if (got == 4) { transfer.saveNow(app) }
     if (got == 5) { transfer.saveCopy(app) }
-    if (got == 6) {
-        app.fresh = app.p.name
-        app.openPopup("rename", x, y)
-        app.ui.startEdit("fresh", app.fresh)
-    }
+    if (got == 6) { app.ui.startEdit("title", app.p.name) }
     if (got == 8) { assets.choose_(app, "import", "불러올 프로젝트", "Mika Engine 프로젝트|*.mikaproj;*.snuw;project.mika|모든 파일|*.*", "") }
     if (got == 9) {
         transfer.saveNow(app)
@@ -50,7 +46,11 @@ function fileMenu(Session app) -> void {
     }
     if (got == 10) { player.export(app) }
     if (got == 11) { transfer.showFolder(app) }
-    if (got == 13) { app.quit = true }
+    if (got == 13) {
+        app.keyWait = ""
+        app.openPopup("settings", x, y)
+    }
+    if (got == 15) { app.quit = true }
 }
 // 새 프로젝트: 2D인지 3D인지 정한다. 나중에 바꿀 수 없다
 function newProject(Session app) -> void {
@@ -67,7 +67,7 @@ function newProject(Session app) -> void {
     for i in (0..1) {
         float cx = x + float(i) * (w + 12.0)
         bool hot = u.over(cx, y, w, h)
-        app.g.frame(cx, y, w, h, 6.0, hot ? app.t.soft : app.t.edit, hot ? app.t.main : app.t.line, hot ? 2.0 : 1.0)
+        app.g.frame(cx, y, w, h, app.t.round, hot ? app.t.soft : app.t.edit, hot ? app.t.main : app.t.line, hot ? 2.0 : 1.0)
         float mx = cx + w / 2.0
         float my = y + 68.0
         if (i == 0) {
@@ -113,9 +113,11 @@ function cube(Session app, float x, float y, float n) -> void {
     }
 }
 function editMenu(Session app) -> void {
-    bool some = app.canvas.selected != 0 || app.obj() != null
+    // 카메라를 고른 동안에는 앞서 골랐던 오브젝트를 건드리지 않는다
+    bool picked = app.obj() != null && !app.camOn
+    bool some = app.canvas.selected != 0 || picked
     int got = widgets.menu(app, [(app.undos.len() > 0 || app.touched ? "" : "!") + "되돌리기\t" + app.keyHint("undo"), (app.redos.len() > 0 ? "" : "!") + "다시 하기\t" + app.keyHint("redo"), "-",
-        (some ? "" : "!") + "복제\t" + app.keyHint("duplicate"), (some ? "" : "!") + "삭제\tDelete", "-", (app.obj() == null ? "!" : "") + "그룹으로 묶기\t" + app.keyHint("group"), (app.obj() == null ? "!" : "") + "블록 정리"], "", 220.0)
+        (some ? "" : "!") + "복제\t" + app.keyHint("duplicate"), (some ? "" : "!") + "삭제\tDelete", "-", (picked ? "" : "!") + "그룹으로 묶기\t" + app.keyHint("group"), (app.obj() == null ? "!" : "") + "블록 정리"], "", 220.0)
     if (got < 0) { return }
     app.popup = ""
     if (got == 0) { project.undo(app, true) }
@@ -190,7 +192,7 @@ function colorPopup(Session app, string current) -> string {
     for i in (0..colors.len() - 1) {
         float x = app.popX + 12.0 + float(i % 6) * 34.0
         float y = app.popY + 12.0 + float(i / 6) * 34.0
-        app.g.frame(x, y, 29.0, 29.0, 3.0, colors[i], colors[i] == current ? app.t.bright : app.t.line, colors[i] == current ? 2.0 : 1.0)
+        app.g.frame(x, y, 29.0, 29.0, app.t.round, colors[i], colors[i] == current ? app.t.bright : app.t.line, colors[i] == current ? 2.0 : 1.0)
         app.ui.spot("pick:" + colors[i], x, y, 29.0, 29.0)
         if (app.ui.clicked(x, y, 29.0, 29.0)) { got = colors[i] }
     }
@@ -429,6 +431,17 @@ function popups(Session app) -> void {
             if (got == 5) { objects.dissolve(app, app.groupName) }
             if (got == 6) { objects.deleteObject(app) }
         }
+    } else if (kind == "under") {
+        // 무대의 한곳에 겹친 것들. 앞에 보이는 것부터
+        list<string> labels = ["!이 자리에 겹친 오브젝트", "-"]
+        for n in app.look.under { labels.push(n) }
+        int got = widgets.menu(app, labels, app.picked, 230.0)
+        if (got >= 2 && got - 2 < app.look.under.len()) {
+            app.picked = app.look.under[got - 2]
+            app.also = []
+            app.camOn = false
+            app.closePopup()
+        }
     } else if (kind == "shape" && o != null) {
         shapePopup(app, o)
     } else if (kind == "objects") {
@@ -473,13 +486,18 @@ function popups(Session app) -> void {
         }
     } else if (kind == "open") {
         list<string> names = files.folders("projects")
-        int got = widgets.menu(app, names, app.folder.replace("projects/", ""), 260.0)
+        if (app.popNew || app.gameNames.len() != names.len()) { app.gameNames = project.listed(names) }
+        string here = ""
+        for i in (0..names.len() - 1) {
+            if (app.folder == "projects/" + names[i]) { here = app.gameNames[i] }
+        }
+        int got = widgets.menu(app, app.gameNames, here, 300.0)
         if (got >= 0) {
             app.closePopup()
             project.commit(app)
             project.open(app, "projects/" + names[got])
         }
-    } else if (kind in ["newmsg", "newvar", "newfield", "rescene", "rename", "regroup"]) {
+    } else if (kind in ["newmsg", "newvar", "newfield", "rescene", "regroup"]) {
         widgets.panel(app, app.popX, app.popY, 270.0, 50.0)
         app.fresh = app.ui.field("fresh", app.popX + 10.0, app.popY + 10.0, 180.0, 30.0, app.fresh, kind == "newvar" || kind == "newfield" ? "score" : "이름")
         if (app.ui.submitted || app.ui.button(app.popX + 198.0, app.popY + 10.0, 62.0, 30.0, "확인", "main")) {
@@ -488,9 +506,6 @@ function popups(Session app) -> void {
                 objects.renameScene(app, name)
             } else if (kind == "regroup") {
                 objects.renameGroup(app, app.groupName, name)
-            } else if (kind == "rename") {
-                if (name != "") { app.p.name = name.replace("\"", "") }
-                saving.retitle(app)
             } else if (kind == "newmsg") {
                 if (name != "") { app.editBlock.args[app.editParam] = name }
             } else {

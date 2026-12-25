@@ -279,7 +279,7 @@ class Canvas {
     function aimed(int owner, int part) -> bool { return this.drag.len() > 0 && this.target != null && this.target.owner == owner && this.target.part == part }
     function stackHeight(list<Block> bs, int owner, int part) -> float {
         float h = 0.0
-        for b in bs { h += this.heightOf(b) + 1.0 }
+        for b in bs { h += this.heightOf(b) }
         if (this.aimed(owner, part)) { h += this.room }
         return maxFloat(h, 20.0)
     }
@@ -573,7 +573,9 @@ class Canvas {
             this.skin.draw(f, x, y, this.g.color(this.ui.t.shadow), this.g.color(this.ui.t.shadow), 0.0, 0.34)
             return
         }
-        this.skin.draw(f, x, y, this.skin.shade(color, hot ? -0.45 : -0.62), on ? this.g.color(this.ui.t.main) : this.skin.shade(color, -0.08), on ? 2.0 : 1.0, 1.0)
+        gfx.Color fill = this.skin.shade(color, on ? -0.39 : (hot ? -0.42 : -0.49))
+        gfx.Color edge = on ? this.g.color(this.ui.t.blockFocus) : this.skin.shade(color, -0.34)
+        this.skin.draw(f, x, y, fill, edge, on ? 1.0 : 0.7, 1.0)
     }
     // 머리 블록의 표시: 무엇이 시작시키는지
     function badge(string op, float x, float y) -> void {
@@ -635,7 +637,7 @@ class Canvas {
                 this.g.shapeAt(12, cx + bit.w / 2.0, fy + 10.0, bit.w, 20.0, 0.0, c, 1.0, 0.0, c, 0.0)
                 this.g.mono(bit.text, cx + (bit.w - this.g.monoWidth(bit.text, this.size)) / 2.0, ty - 0.5, this.size, this.ui.t.slotInk)
             } else if (bit.look == "color") {
-                this.g.frame(cx, fy, bit.w, 20.0, 10.0, bit.param < b.args.len() ? b.args[bit.param] : this.ui.t.slotNone, this.ui.t.blockInk, over ? 3.0 : 2.0)
+                this.g.frame(cx, fy, bit.w, 20.0, 10.0, bit.param < b.args.len() ? b.args[bit.param] : this.ui.t.slotNone, over ? this.ui.t.blockInk : this.ui.t.blockFocus, over ? 1.2 : 0.8)
             } else if (bit.look == "pick" || bit.look == "fname") {
                 this.g.rectAlpha(cx, fy, bit.w, 20.0, 4.0, this.ui.t.shadow, over ? 0.42 : 0.26)
                 this.g.mono(bit.text, cx + 8.0, ty - 0.5, this.size, this.ui.t.blockInk)
@@ -717,12 +719,13 @@ class Canvas {
         this.ask(b, bit.param, bit.mode, path, this.kindOf(n), nx, mid + n.h / 2.0 + 4.0)
     }
     function chip(string text, bool logic, float x, float mid, float w, bool over) -> void {
-        gfx.Color c = this.g.color(over ? this.ui.t.dataGlow : this.ui.t.data)
+        string fill = over ? this.ui.t.dataHot : this.ui.t.data
+        gfx.Color c = this.g.color(fill)
         gfx.Color edge = this.g.color(this.ui.t.dataRim)
         if (logic) {
             this.g.shapeAt(12, x + w / 2.0, mid, w, 20.0, 0.0, c, 1.0, 1.0, edge, 0.0)
         } else {
-            this.g.frame(x, mid - 10.0, w, 20.0, 10.0, over ? this.ui.t.dataHot : this.ui.t.data, this.ui.t.dataRim, 1.0)
+            this.g.frame(x, mid - 10.0, w, 20.0, 10.0, fill, this.ui.t.dataRim, 0.7)
         }
         this.g.mono(text, x + (w - this.g.monoWidth(text, this.size)) / 2.0, mid - 7.5, this.size, this.ui.t.blockInk)
     }
@@ -737,14 +740,13 @@ class Canvas {
         }
         if (n.look == "rep") {
             string body = this.cat.colors[n.mine ? "함수" : (n.logic ? "판단" : "연산")]
-            string rim = n.mine ? this.ui.t.mineRim : (n.logic ? this.ui.t.logicRim : this.ui.t.mathRim)
-            gfx.Color fill = this.g.color(body)
-            gfx.Color edge = this.g.color(rim)
+            gfx.Color fill = this.skin.shade(body, -0.43)
+            gfx.Color edge = this.skin.shade(body, -0.32)
             if (n.logic) {
-                this.g.shapeAt(12, left + n.w / 2.0, mid, n.w + 2.0, n.h + 2.0, 0.0, edge, 1.0, 0.0, edge, 0.0)
+                this.g.shapeAt(12, left + n.w / 2.0, mid, n.w + 1.4, n.h + 1.4, 0.0, edge, 1.0, 0.0, edge, 0.0)
                 this.g.shapeAt(12, left + n.w / 2.0, mid, n.w, n.h, 0.0, fill, 1.0, 0.0, fill, 0.0)
             } else {
-                this.g.frame(left, top, n.w, n.h, minFloat(n.h / 2.0, 12.0), body, rim, 1.0)
+                this.g.shapeAt(0, left + n.w / 2.0, mid, n.w, n.h, 0.0, fill, 1.0, minFloat(n.h / 2.0, 12.0) * this.g.scale, edge, 0.7)
             }
             float cx = left + (n.logic ? 12.0 : 9.0)
             for p in n.parts {
@@ -915,7 +917,7 @@ class Canvas {
         bool was = this.ghost
         this.ghost = true
         float cy = y
-        for b in this.drag { cy += this.block(b, x, cy, false) + 1.0 }
+        for b in this.drag { cy += this.block(b, x, cy, false) }
         this.ghost = was
         this.shift += cy - y
         return cy - y
@@ -927,7 +929,7 @@ class Canvas {
                 this.slots.push(Slot(x, cy - this.shift, owner, part, bs, i))
                 if (this.aimed(owner, part) && this.target.index == i) { cy += this.hole(x, cy) }
             }
-            if (i < bs.len()) { cy += this.block(bs[i], x, cy, live) + 1.0 }
+            if (i < bs.len()) { cy += this.block(bs[i], x, cy, live) }
         }
         return maxFloat(cy - y, 20.0)
     }
@@ -969,7 +971,7 @@ class Canvas {
                     }
                 }
             }
-            y += h + 1.0
+            y += h
         }
         return false
     }
@@ -995,9 +997,9 @@ class Canvas {
             this.blockSpot(b.op, x, y, 14.0)
             this.widest = maxFloat(this.widest, x + w - this.origin)
         }
-        string edge = this.cat.colors["함수"]
+        gfx.Color edge = this.skin.shade(this.cat.colors["함수"], -0.48)
         bool on = live && b.id == this.selected
-        this.skin.draw(f, x, y, this.g.color(this.ui.t.bg), this.g.color(on ? this.ui.t.bright : edge), on ? 2.0 : 1.5, 1.0)
+        this.skin.draw(f, x, y, this.g.color(this.ui.t.bg), on ? this.g.color(this.ui.t.blockFocus) : edge, on ? 1.0 : 0.7, 1.0)
         this.g.clip(x, y, w - 8.0, h)
         for i in (0..n - 1) { this.g.mono(i == 11 && lines.len() > 12 ? "..." : lines[i], x + 14.0, y + 7.0 + float(i) * 17.0, 12.0, hot ? this.ui.t.ink : this.ui.t.rawInk) }
         this.g.unclip()
@@ -1520,7 +1522,7 @@ class Canvas {
             }
             list<string> shown = []
             for s in this.cat.all {
-                if (s.cat != name || s.op == "def" || s.op == "call" || blocks.retired(s.op) || !this.cat.offers(s)) { continue }
+                if (s.cat != name || s.op == "def" || s.op == "call" || blocks.unlisted(s.op) || !this.cat.offers(s)) { continue }
                 if (word != "" && !(word in this.shortLabel(s).lower() || word in s.method.lower() || word in s.op || word in s.cat)) { continue }
                 // 비슷한 블록은 하나만 내놓는다
                 if (s.op in shown) { continue }
@@ -1684,7 +1686,7 @@ class Canvas {
                 bool hot = free && this.ui.over(x + strip, by, w - strip - 8.0, bh)
                 if (it.kind == "make") {
                     this.ui.spot("newfunc", bx, by, 130.0, bh)
-                    this.g.frame(bx, by, 130.0, bh, 8.0, hot ? t.soft : t.edit, t.line, 1.0)
+                    this.g.frame(bx, by, 130.0, bh, t.round, hot ? t.soft : t.edit, t.line, 1.0)
                     this.g.textCenter("+ 함수 만들기", bx, by, 130.0, bh, 13.0, false, open ? t.ink : t.faint)
                     if (hot && this.ui.pressed && open) {
                         this.askFunc = true
@@ -1747,13 +1749,13 @@ class Canvas {
                 }
             }
             if (at >= 0.0) { return at }
-            y += this.heightOf(b) + 1.0
+            y += this.heightOf(b)
         }
         return -1.0
     }
     function tall(list<Block> bs) -> float {
-        float h = -1.0
-        for b in bs { h += this.heightOf(b) + 1.0 }
+        float h = 0.0
+        for b in bs { h += this.heightOf(b) }
         return h
     }
     // 묶음마다 놓일 자리를 정한다. 자리를 정한 적이 없으면 위에서부터 차례로 쌓는다
@@ -1899,14 +1901,14 @@ class Canvas {
             float uy = this.viewY + u.y
             // 떼어 둔 묶음의 머리 위에도 붙일 수 있다
             if (u.head.op == "loose" && u.blocks.len() == 1) { this.slots.push(Slot(ux, uy - u.shift, u.head.id, 3, u.head.body, 0)) }
-            for b in u.blocks { uy += this.block(b, ux, uy, live) + 1.0 }
+            for b in u.blocks { uy += this.block(b, ux, uy, live) }
         }
         this.hover = true
         this.firm = false
         if (dragging && this.target != null && this.target.part == 3) {
             this.ghost = true
             float gy = this.target.y - this.reach()
-            for b in this.drag { gy += this.block(b, this.target.x - (this.hats() ? skin.HATINSET() : 0.0), gy, false) + 1.0 }
+            for b in this.drag { gy += this.block(b, this.target.x - (this.hats() ? skin.HATINSET() : 0.0), gy, false) }
             this.ghost = false
         }
         if (list_.len() == 0 && live && this.drag.len() == 0) {
@@ -1915,7 +1917,7 @@ class Canvas {
         }
         if (!live) {
             this.g.rectAlpha(x, y, w, h, 0.0, t.edit, 0.6)
-            this.g.frame(x + 12.0, y + 12.0, w - 24.0, 50.0, 4.0, this.ui.t.wrong, t.stop, 1.0)
+            this.g.frame(x + 12.0, y + 12.0, w - 24.0, 50.0, t.round, this.ui.t.wrong, t.stop, 1.0)
             this.g.text(this.g.fit("${this.obj.brokenLine}번째 줄: ${this.obj.broken}", 13.0, false, w - 48.0), x + 24.0, y + 18.0, 13.0, t.ink)
             this.g.text(this.g.fit("코드를 고치면 블록이 다시 이어집니다.", 13.0, false, w - 48.0), x + 24.0, y + 37.0, 13.0, t.dim)
         }
@@ -1944,8 +1946,8 @@ class Canvas {
     // 떼어 둔 묶음 위에 붙일 때, 끌고 있는 것이 차지하는 높이
     function reach() -> float {
         float h = 0.0
-        for b in this.drag { h += this.heightOf(b) + 1.0 }
-        if (this.hats()) { h -= 1.0 + (this.drag[-1].body.len() == 0 ? 20.0 : 0.0) }
+        for b in this.drag { h += this.heightOf(b) }
+        if (this.hats() && this.drag[-1].body.len() == 0) { h -= 20.0 }
         return h
     }
     // 누른 블록과 그 아래에 붙은 블록을 함께 떼어 낸다. Ctrl을 누르고 있으면 하나만
@@ -1983,7 +1985,7 @@ class Canvas {
                     for i in (1..u.blocks.len()) { this.obj.scripts.pop(u.index) }
                     return
                 }
-                above += this.heightOf(one) + 1.0
+                above += this.heightOf(one)
             }
         }
         Place at = this.locate(b.id)
@@ -2105,7 +2107,7 @@ class Canvas {
         // 높이는 벌려 둔 자리를 빼고 재야 한다
         this.target = null
         float room = 0.0
-        for b in this.drag { room += this.heightOf(b) + 1.0 }
+        for b in this.drag { room += this.heightOf(b) }
         this.room = room
         if (trash && !this.heldNew) {
             this.g.rectAlpha(px, y, pw, h, 0.0, this.ui.t.trash, 0.86)
@@ -2113,10 +2115,10 @@ class Canvas {
         }
         this.ghost = true
         float cy = by + 5.0
-        for b in this.drag { cy += this.block(b, bx + 4.0, cy, false) + 1.0 }
+        for b in this.drag { cy += this.block(b, bx + 4.0, cy, false) }
         this.ghost = false
         cy = by
-        for b in this.drag { cy += this.block(b, bx, cy, false) + 1.0 }
+        for b in this.drag { cy += this.block(b, bx, cy, false) }
         if (this.ui.down) {
             this.target = best
             return

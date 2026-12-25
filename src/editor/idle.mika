@@ -22,7 +22,7 @@ class Pace {
     function listen() -> void { this.news = GetQueueStatus(1279) != 0 }
     // 묻고 나서 가져가기까지의 짧은 사이에 온 것
     function touched(Session app) -> bool {
-        if (graphics.textInput() != "" || graphics.scrollY() != 0.0 || graphics.mouseDown(0) || graphics.mouseDown(1) || graphics.droppedFileCount() > 0) { return true }
+        if (graphics.textInput() != "" || graphics.scrollY() != 0.0 || graphics.mouseDown(0) || graphics.mouseDown(1) || graphics.mouseDown(2) || graphics.droppedFileCount() > 0) { return true }
         if (graphics.mouseX() != this.x || graphics.mouseY() != this.y) { return true }
         for k in app.ui.codes {
             if (graphics.keyJustPressed(k)) { return true }

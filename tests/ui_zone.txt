@@ -63,7 +63,7 @@ press C+EQUAL
 wait 2
 press C+EQUAL
 wait 2
-expect zone:무대 125
+expect viewzoom 125
 expect zoom 100
 wait 5
 shot zones

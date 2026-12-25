@@ -23,6 +23,7 @@ import editor.floats
 import editor.player
 import editor.transfer
 import editor.termview
+import editor.navigate
 import editor.actions
 import editor.keymap
 import editor.canvas
@@ -176,7 +177,15 @@ class Script {
         if (what == "size3") { return "${model.numValue(e.obj().w)},${model.numValue(e.obj().h)},${model.numValue(e.obj().d)}" }
         if (what == "turn3") { return "${model.numValue(e.obj().rx)},${model.numValue(e.obj().ry)},${model.numValue(e.obj().angle)}" }
         if (what == "shape") { return e.obj().shape }
-        if (what == "orbit") { return "${int(floor(e.orbit.yaw + 0.5))},${int(floor(e.orbit.pitch + 0.5))}" }
+        if (what == "orbit") { return "${int(floor(e.look.yaw + 0.5))},${int(floor(e.look.pitch + 0.5))}" }
+        if (what == "look") { return e.p.space ? "${int(floor(e.look.x + 0.5))},${int(floor(e.look.y + 0.5))},${int(floor(e.look.z + 0.5))}" : "${int(floor(e.look.flatX + 0.5))},${int(floor(e.look.flatY + 0.5))}" }
+        if (what == "viewzoom") { return string(navigate.percent(e)) }
+        if (what == "camera") {
+            list<string> out = []
+            for id in e.scene().camera.changed() { out.push("${id}:${model.numValue(e.scene().camera.get(id))}") }
+            return ",".join(out)
+        }
+        if (what == "camon") { return e.camOn ? "yes" : "no" }
         if (what == "playing") { return e.running() ? "yes" : "no" }
         if (what == "child") { return e.childWindow() != 0 ? "yes" : "no" }
         if (what == "childshown") { return e.childShown() ? "yes" : "no" }
@@ -401,8 +410,8 @@ store.Files want = store.filesOf(e.p, e.cat)
             this.wait = 0
             return
         }
-        // pull 이름 x y: 가운데를 잡고 그만큼 끈다. swing은 오른쪽 단추로
-        if (op == "pull" || op == "swing") {
+        // pull 이름 x y: 가운데를 잡고 그만큼 끈다. swing은 오른쪽, slide는 가운데 단추로
+        if (op == "pull" || op == "swing" || op == "slide") {
             gfx.Rect r = this.spot(e, w[1])
             this.fromAt = this.toAt
             if (r == null) {
@@ -412,12 +421,34 @@ store.Files want = store.filesOf(e.p, e.cat)
             }
             float x = r.x + r.w / 2.0
             float y = r.y + r.h / 2.0
-            this.lines[this.at] = "${op == "pull" ? "drag" : "rdrag"} ${x} ${y} ${x + (float(w[2]) else 0.0)} ${y + (float(w[3]) else 0.0)}"
+            this.lines[this.at] = "${op == "pull" ? "drag" : (op == "swing" ? "rdrag" : "mdrag")} ${x} ${y} ${x + (float(w[2]) else 0.0)} ${y + (float(w[3]) else 0.0)}"
             this.wait = 0
             return
         }
+        // fly 이름 키 횟수: 오른쪽 단추를 누른 채 그 키로 날아간다
+        if (op == "fly") {
+            this.phase += 1
+            if (this.phase == 1) {
+                gfx.Rect r = this.spot(e, w[1])
+                if (r == null) { this.check("자리", "없음: " + w[1], "있음") } else {
+                    u.fakeX = r.x
+                    u.fakeY = r.y
+                }
+                return
+            }
+            u.fakeRight = this.phase < 3 + (int(w[3]) else 10)
+            u.fakeHolds = []
+            if (u.fakeRight) {
+                u.fakeHolds.push(keymap.codeOf(w[2]))
+                return
+            }
+            this.phase = 0
+            this.at += 1
+            return
+        }
         bool swing = op == "rdrag"
-        if (swing) { op = "drag" }
+        bool wheel = op == "mdrag"
+        if (swing || wheel) { op = "drag" }
         if (op == "click" || op == "right" || op == "drag") {
             float x = float(w[1]) else 0.0
             float y = float(w[2]) else 0.0
@@ -429,7 +460,8 @@ store.Files want = store.filesOf(e.p, e.cat)
                 return
             }
             if (this.phase == 2) {
-                u.fakeDown = op != "right" && !swing
+                u.fakeDown = op != "right" && !swing && !wheel
+                u.fakeMiddle = wheel
                 u.fakeRight = op == "right" || swing
                 return
             }
@@ -452,6 +484,7 @@ store.Files want = store.filesOf(e.p, e.cat)
             }
             u.fakeDown = this.carry
             u.fakeRight = false
+            u.fakeMiddle = false
             u.fakeCtrl = false
             this.phase = 0
             this.wait = 3
@@ -539,8 +572,10 @@ store.Files want = store.filesOf(e.p, e.cat)
             }
         } else if (op == "hold") {
             e.held.push(w[1])
+            u.fakeHolds.push(keymap.codeOf(w[1].upper()))
         } else if (op == "release") {
             e.held = []
+            u.fakeHolds = []
         } else if (op == "remember") {
             for t in layout.names() {
                 layout.Node n = e.layout.leafAt(t)

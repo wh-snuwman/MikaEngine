@@ -1,0 +1,287 @@
+// 편집 화면에서 돌아다니기. 2D와 3D가 같은 손놀림을 쓴다.
+//   가운데 단추나 Space를 누르고 끌기, 빈 곳 끌기: 옮기기      휠: 다가가기
+//   오른쪽 단추 끌기: 2D는 옮기기, 3D는 둘러보기(누른 채 W A S D Q E로 날고 Shift는 빠르게, 휠은 빠르기)
+//   Alt 누르고 끌기: 3D에서 보는 곳을 가운데에 두고 돌기      오른쪽 단추를 눌렀다 떼기: 겹친 것 목록
+import core.solid
+import core.world
+from core.camera import Camera
+from core.model import Obj
+from core.solid import Eye
+from editor.ui import UI
+from editor.scenecam import SceneCamera
+from editor.session import Session
+
+function eyeOf(Session app) -> Eye { return app.preview.space.eye }
+// 게임 카메라가 볼 곳에서 물러난 거리
+function reachOf(Session app, Camera c) -> float {
+    float d = c.get("distance")
+    return d > 0.0 ? d : lensFor(app, c.get("lens"))
+}
+// 이 시야각에서 1칸이 게임 화면의 1칸으로 보이는 거리
+function lensFor(Session app, float degrees) -> float {
+    return float(app.p.height) / 2.0 * world.cosDeg(degrees / 2.0) / world.sinDeg(degrees / 2.0)
+}
+// 게임이 시작할 때의 카메라가 보는 대로
+function home(Session app) -> void {
+    SceneCamera v = app.look
+    Camera c = app.scene().camera
+    if (!app.p.space) {
+        v.flatX = c.get("x")
+        v.flatY = c.get("y")
+        v.zoom = c.get("zoom") / 100.0
+        return
+    }
+    v.x = c.get("x")
+    v.y = c.get("y")
+    v.z = c.get("z")
+    v.yaw = c.get("yaw")
+    v.pitch = c.get("pitch")
+    v.away = reachOf(app, c)
+}
+// 고른 오브젝트를 가운데에
+function focus(Session app) -> void {
+    Obj o = app.obj()
+    if (app.camOn || o == null || o.broken != "") {
+        home(app)
+        return
+    }
+    SceneCamera v = app.look
+    if (o.fixed) {
+        if (app.p.space) { return }
+        Camera c = app.scene().camera
+        float k = 100.0 / c.get("zoom")
+        v.flatX = c.get("x") + o.x * k
+        v.flatY = c.get("y") + o.y * k
+        return
+    }
+    if (app.p.space) {
+        v.x = o.x
+        v.y = o.y
+        v.z = o.z
+        v.away = maxFloat(maxFloat(maxFloat(o.w, o.h), o.d) * 3.0, 200.0)
+        return
+    }
+    v.flatX = o.x
+    v.flatY = o.y
+    // 너무 크거나 작게 보일 때만 배율도 바꾼다
+    float share = maxFloat(o.w * v.fit * v.zoom / v.pw, o.h * v.fit * v.zoom / v.ph)
+    if (share > 0.8 || share < 0.04) { v.zoom = maxFloat(minFloat(v.zoom * 0.35 / maxFloat(share, 0.0001), 8.0), 0.05) }
+}
+function busy(Session app) -> bool { return app.look.mode != "" }
+
+// 이번 프레임의 자리를 정한다. 미리 보기를 그리기 전에 부른다
+function place(Session app, float x, float y, float w, float h) -> void {
+    SceneCamera v = app.look
+    float gw = float(app.p.width)
+    float gh = float(app.p.height)
+    v.px = x
+    v.py = y
+    v.pw = w
+    v.ph = h
+    // 2D는 카메라 영역의 테두리가 보이게 조금 남긴다
+    float rim = app.p.space ? 0.0 : 28.0
+    v.fit = maxFloat(minFloat((w - rim) / gw, (h - rim) / gh), 0.01)
+    if (v.fresh) {
+        v.fresh = false
+        home(app)
+    }
+    v.k = app.p.space ? v.fit : v.fit * v.zoom
+    if (app.p.space) {
+        v.ox = v.midX()
+        v.oy = v.midY()
+        v.deskX = v.ox
+        v.deskY = v.oy
+        v.deskK = v.k
+    } else {
+        v.settle()
+        desk(app)
+    }
+}
+// 2D에서 화면에 고정한 것은 게임 카메라의 영역에 놓인다
+function desk(Session app) -> void {
+    SceneCamera v = app.look
+    Camera c = app.scene().camera
+    v.deskX = v.toX(c.get("x"))
+    v.deskY = v.toY(c.get("y"))
+    v.deskK = v.k * 100.0 / c.get("zoom")
+}
+// 3D의 눈을 편집 화면의 자리에 둔다. 게임 화면만큼의 가운데는 게임과 똑같은 시야각으로 보인다
+function aim(Session app) -> void {
+    SceneCamera v = app.look
+    Eye e = eyeOf(app)
+    e.high = v.ph / v.k
+    e.fov = minFloat(2.0 * solid.atanOf(e.high / 2.0, lensFor(app, 50.0)) * 57.2957795131, 110.0)
+    e.roll = 0.0
+    e.yaw = v.yaw
+    e.pitch = v.pitch
+    e.aim()
+    e.back(v.x, v.y, v.z, v.away)
+}
+
+function begin(Session app, string mode, string by) -> void {
+    SceneCamera v = app.look
+    UI u = app.ui
+    v.mode = mode
+    v.by = by
+    v.lastX = u.mx
+    v.lastY = u.my
+    v.far = 0.0
+    v.lastTime = time.now()
+    v.flown = 0.0
+    u.stopEdit()
+    if (by == "left") { u.pressed = false }
+}
+function held(UI u, string by) -> bool { return by == "left" ? u.down : (by == "right" ? u.rightWas : u.middleWas) }
+// 마우스와 키로 보는 자리를 옮긴다. 오른쪽 단추를 움직이지 않고 떼었으면 true
+function steer(Session app) -> bool {
+    UI u = app.ui
+    SceneCamera v = app.look
+    bool deep = app.p.space
+    bool tapped = false
+    if (v.mode != "" && !held(u, v.by)) {
+        tapped = v.by == "right" && v.far < 4.0
+        // 빈 곳을 눌렀다 떼면 카메라 고르기를 끝낸다
+        if (v.by == "left" && v.far < 4.0 && !v.hand) { app.camOn = false }
+        v.mode = ""
+    }
+    bool over = u.over(v.px, v.py, v.pw, v.ph) && app.popup == ""
+    bool bar = u.over(v.px, v.py, v.barW, 40.0)
+    if (over && !bar && v.mode == "" && app.dragKind == "") {
+        if (u.middlePressed) {
+            begin(app, "pan", "middle")
+        } else if (u.rightPressed) {
+            begin(app, deep && !u.shift ? "look" : "pan", "right")
+        } else if (u.pressed && (u.space || v.hand)) {
+            begin(app, "pan", "left")
+        } else if (u.pressed && deep && u.alt) {
+            begin(app, "orbit", "left")
+        }
+    }
+    float dx = u.mx - v.lastX
+    float dy = u.my - v.lastY
+    v.lastX = u.mx
+    v.lastY = u.my
+    float now = time.now()
+    float dt = maxFloat(minFloat(now - v.lastTime, 0.1), 0.0)
+    v.lastTime = now
+    if (v.mode != "") { v.far += fabs(dx) + fabs(dy) }
+    if (deep) {
+        aim(app)
+        if (v.mode == "pan") { slide(app, dx, dy) }
+        if (v.mode == "orbit") { turn(app, dx, dy, false) }
+        if (v.mode == "look") {
+            turn(app, dx, dy, true)
+            fly(app, dt)
+        }
+        if (over && u.wheel != 0.0) {
+            if (v.mode == "look") {
+                v.speed = maxFloat(minFloat(v.speed * pow(1.25, u.wheel), 20.0), 0.1)
+                app.say("이동 빠르기 ${int(v.speed * 100.0 + 0.5)}%")
+            } else { near(app, u.wheel) }
+        }
+        aim(app)
+    } else {
+        if (v.mode == "pan") {
+            v.flatX -= dx / v.k
+            v.flatY += dy / v.k
+        }
+        if (over && u.wheel != 0.0) { v.zoomTo(v.zoom * pow(1.14, u.wheel), u.mx, u.my) }
+        v.settle()
+        desk(app)
+    }
+    return tapped
+}
+function slide(Session app, float dx, float dy) -> void {
+    SceneCamera v = app.look
+    Eye e = eyeOf(app)
+    float k = maxFloat(v.away, 60.0) / e.lens / v.k
+    v.x -= (e.right[0] * dx - e.up[0] * dy) * k
+    v.y -= (e.right[1] * dx - e.up[1] * dy) * k
+    v.z -= (e.right[2] * dx - e.up[2] * dy) * k
+}
+// stay면 눈이 제자리에서 돌고, 아니면 보는 곳을 가운데에 두고 눈이 돈다
+function turn(Session app, float dx, float dy, bool stay) -> void {
+    SceneCamera v = app.look
+    Eye e = eyeOf(app)
+    float x = e.x
+    float y = e.y
+    float z = e.z
+    float rate = stay ? 0.25 : 0.4
+    v.yaw -= dx * rate
+    v.pitch = maxFloat(minFloat(v.pitch + dy * rate, 89.0), -89.0)
+    if (!stay || dx == 0.0 && dy == 0.0) { return }
+    e.yaw = v.yaw
+    e.pitch = v.pitch
+    e.aim()
+    v.x = x + e.ahead[0] * v.away
+    v.y = y + e.ahead[1] * v.away
+    v.z = z + e.ahead[2] * v.away
+}
+function fly(Session app, float dt) -> void {
+    UI u = app.ui
+    SceneCamera v = app.look
+    Eye e = eyeOf(app)
+    // W S 앞뒤, D A 옆, E Q 위아래
+    float go = (u.holds(87) ? 1.0 : 0.0) - (u.holds(83) ? 1.0 : 0.0)
+    float side = (u.holds(68) ? 1.0 : 0.0) - (u.holds(65) ? 1.0 : 0.0)
+    float up = (u.holds(69) ? 1.0 : 0.0) - (u.holds(81) ? 1.0 : 0.0)
+    if (go == 0.0 && side == 0.0 && up == 0.0) {
+        v.flown = 0.0
+        return
+    }
+    v.flown += dt
+    v.far += 10.0
+    // 오래 날수록 빨라진다
+    float n = 420.0 * v.speed * (u.shift ? 3.0 : 1.0) * (1.0 + minFloat(v.flown * 0.7, 4.0)) * dt
+    v.x += (e.ahead[0] * go + e.right[0] * side) * n
+    v.y += (e.ahead[1] * go + e.right[1] * side + up) * n
+    v.z += (e.ahead[2] * go + e.right[2] * side) * n
+}
+// 3D에서 다가가기. 보는 곳에 닿으면 멈추지 않고 그대로 뚫고 간다
+function near(Session app, float by) -> void {
+    SceneCamera v = app.look
+    Eye e = eyeOf(app)
+    float to = v.away * pow(0.88, by)
+    if (to < 60.0) {
+        float n = 60.0 - to
+        v.x += e.ahead[0] * n
+        v.y += e.ahead[1] * n
+        v.z += e.ahead[2] * n
+        to = 60.0
+    }
+    v.away = minFloat(to, 30000.0)
+}
+// 화면 가운데가 가리키는 바닥의 x와 z. 바닥이 보이지 않으면 보고 있는 곳
+function ground(Session app) -> list<float> {
+    SceneCamera v = app.look
+    if (app.preview == null) { return [v.x, v.z] }
+    Eye e = eyeOf(app)
+    float t = e.ahead[1] < -0.05 ? (0.0 - e.y) / e.ahead[1] : -1.0
+    if (t <= 0.0 || t > v.away * 4.0) { return [v.x, v.z] }
+    return [e.x + e.ahead[0] * t, e.z + e.ahead[2] * t]
+}
+// Ctrl++와 Ctrl+-. by가 0이면 처음대로
+function step(Session app, int by) -> void {
+    SceneCamera v = app.look
+    if (by == 0) {
+        home(app)
+        return
+    }
+    if (app.p.space) {
+        near(app, by > 0 ? 1.5 : -1.5)
+        return
+    }
+    list<int> steps = [5, 10, 25, 50, 75, 100, 110, 125, 150, 200, 300, 400, 600, 800, 1600, 3200]
+    int now = percent(app)
+    int next = by > 0 ? steps[-1] : steps[0]
+    for i in (0..steps.len() - 1) {
+        int up = steps[steps.len() - 1 - i]
+        if (by > 0 && up > now) { next = up }
+        if (by < 0 && steps[i] < now) { next = steps[i] }
+    }
+    v.zoomTo(float(next) / 100.0, app.ui.mx, app.ui.my)
+}
+function percent(Session app) -> int {
+    if (!app.p.space) { return int(app.look.zoom * 100.0 + 0.5) }
+    return int(lensFor(app, 50.0) / maxFloat(app.look.away, 1.0) * 100.0 + 0.5)
+}

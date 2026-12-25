@@ -9,8 +9,6 @@ tap top:편집
 expect popup edit
 shot m2_edit
 key 256
-tap top:DOCS
-expect status 문서는 준비 중이에요
 # 편집 메뉴로 되돌리기
 rtap object:몬스터
 tap menu:삭제
@@ -26,7 +24,8 @@ tap top:편집
 tap menu:되돌리기
 expect objects 17
 # 화면 설정은 곧바로 바뀌고 파일에 남는다
-tap top:설정
+tap top:파일
+tap menu:설정...
 expect popup settings
 shot m3_general
 tap tab:화면
@@ -55,6 +54,32 @@ shot m7_stage
 tap tab:실행
 tap set:sound
 expect set:sound off
+# 위에 보이는 이름을 누르면 바로 바뀐다. Esc는 그만두기, 다른 곳을 누르면 바뀐다
+key 256
+wait 3
+tap title
+ctrl 65
+type 바로 바꾼 이름
+key 257
+wait 3
+expect name 바로 바꾼 이름
+tap title
+type 버릴 것
+key 256
+wait 3
+expect name 바로 바꾼 이름
+press C+Z
+wait 3
+tap title
+ctrl 65
+type 눌러서 끝
+tap stage
+wait 3
+expect name 눌러서 끝
+tap top:파일
+wait 3
+tap menu:설정...
+wait 3
 # 프로젝트 이름과 화면 크기
 tap tab:프로젝트
 shot m9_project
@@ -99,7 +124,8 @@ ctrl 82
 expect unsaved no
 expect saved yes
 # 모두 기본값으로
-tap top:설정
+tap top:파일
+tap menu:설정...
 tap 모두 기본값으로
 expect bg #0d0f14
 expect kept:key.save C+83

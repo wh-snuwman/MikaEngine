@@ -1,0 +1,330 @@
+// 게임 카메라의 영역: 장면이 시작할 때 게임이 보는 곳을 무대에 그리고, 고르고, 끌어서 고친다.
+// 값의 표는 core/camera.mika에 있다. 거기에 한 줄을 더하면 속성 창의 칸은 저절로 생긴다.
+import core.camera
+import core.solid
+import core.world
+from core.camera import Camera, Trait
+from core.gfx import Rect
+from core.model import Obj
+from core.solid import Eye
+from core.runtime import Runner
+from editor.ui import UI
+import editor.chrome
+import editor.navigate
+from editor.scenecam import SceneCamera
+from editor.session import Session
+import core.model
+
+function choose(Session app) -> void {
+    app.camOn = true
+    app.also = []
+    app.canvas.selected = 0
+}
+function put(Session app, string id, float value) -> void {
+    Camera c = app.scene().camera
+    float was = c.get(id)
+    c.set(id, value)
+    if (c.get(id) != was) { app.changed() }
+}
+function tidy(float v) -> float { return floor(v * 100.0 + 0.5) / 100.0 }
+
+// ---- 게임 화면 그리기 ----
+
+// 미리 보기를 게임이 시작할 때의 카메라로 그린다. 그린 뒤에는 편집 화면의 자리를 다시 잡아야 한다
+function screen(Session app, float x, float y, float w, float h) -> void {
+    Runner p = app.preview
+    p.width = app.p.width
+    p.height = app.p.height
+    p.desk = []
+    p.space.editing = false
+    p.camera = app.scene().camera
+    p.stand()
+    app.g.bump = 0.0
+    p.draw(app.g, x, y, w, h)
+    app.g.bump = 2.0
+    p.space.editing = true
+}
+// 카메라를 고르고 있을 때 오른쪽 아래에 게임 화면을 작게 보인다
+// 미리 보기의 자리. 놓을 만큼 넓지 않으면 폭이 0이다
+function previewAt(Session app) -> Rect {
+    SceneCamera v = app.look
+    float w = floor(minFloat(minFloat(v.pw * 0.32, 300.0), v.ph * 0.4 * float(app.p.width) / float(app.p.height)))
+    if (w < 90.0) { return Rect(0.0, 0.0, 0.0, 0.0) }
+    float h = floor(w * float(app.p.height) / float(app.p.width))
+    return Rect(v.px + v.pw - w - 12.0, v.py + v.ph - h - 12.0, w, h)
+}
+function overPreview(Session app) -> bool {
+    Rect r = previewAt(app)
+    return r.w > 0.0 && app.ui.over(r.x, r.y - 22.0, r.w, r.h + 22.0)
+}
+function preview(Session app) -> void {
+    Rect r = previewAt(app)
+    if (r.w <= 0.0) { return }
+    float x = r.x
+    float y = r.y
+    float w = r.w
+    float h = r.h
+    app.g.rect(x - 1.0, y - 23.0, w + 2.0, h + 24.0, 0.0, app.t.line)
+    app.g.rect(x, y - 22.0, w, 22.0, 0.0, app.t.panel)
+    app.g.text("게임 화면", x + 8.0, y - 19.0, 12.0, app.t.dim)
+    app.g.layer = 1
+    screen(app, x, y, w, h)
+    app.g.layer = 0
+    app.ui.spot("campreview", x, y, w, h)
+}
+
+// ---- 2D: 네모 영역 ----
+
+function area(Session app) -> list<float> {
+    SceneCamera v = app.look
+    Camera c = app.scene().camera
+    float k = v.k * 100.0 / c.get("zoom")
+    float w = float(app.p.width) * k
+    float h = float(app.p.height) * k
+    return [v.toX(c.get("x")) - w / 2.0, v.toY(c.get("y")) - h / 2.0, w, h]
+}
+// 카메라가 보지 않는 곳을 어둡게. 오브젝트보다 먼저 그린다
+function shade(Session app, string back) -> void {
+    SceneCamera v = app.look
+    list<float> r = area(app)
+    app.g.rect(v.px, v.py, v.pw, v.ph, 0.0, back)
+    // 픽셀에 맞춰야 조각 사이에 줄이 보이지 않는다
+    float s = app.g.scale
+    float left = floor(maxFloat(minFloat(r[0], v.px + v.pw), v.px) * s + 0.5) / s
+    float right = floor(maxFloat(minFloat(r[0] + r[2], v.px + v.pw), v.px) * s + 0.5) / s
+    float top = floor(maxFloat(minFloat(r[1], v.py + v.ph), v.py) * s + 0.5) / s
+    float low = floor(maxFloat(minFloat(r[1] + r[3], v.py + v.ph), v.py) * s + 0.5) / s
+    float dark = 0.62
+    app.g.rectAlpha(v.px, v.py, left - v.px, v.ph, 0.0, app.t.screen, dark)
+    app.g.rectAlpha(right, v.py, v.px + v.pw - right, v.ph, 0.0, app.t.screen, dark)
+    app.g.rectAlpha(left, v.py, right - left, top - v.py, 0.0, app.t.screen, dark)
+    app.g.rectAlpha(left, low, right - left, v.py + v.ph - low, 0.0, app.t.screen, dark)
+}
+function label(Session app, float x, float y) -> bool {
+    UI u = app.ui
+    float w = 54.0
+    bool hot = u.over(x, y, w, 20.0)
+    app.g.rect(x, y, w, 20.0, 0.0, app.camOn ? app.t.main : app.t.panel)
+    app.g.textCenter("카메라", x, y, w, 20.0, 11.0, false, app.camOn ? app.t.bg : (hot ? app.t.ink : app.t.dim))
+    u.spot("camera", x, y, w, 20.0)
+    u.hint(x, y, w, 20.0, "게임이 시작할 때 보이는 곳. 눌러서 고르고 끌어서 옮긴다")
+    return hot && u.pressed
+}
+// 영역의 테두리와 손잡이. 누름을 썼으면 true
+function flat(Session app) -> bool {
+    UI u = app.ui
+    SceneCamera v = app.look
+    Camera c = app.scene().camera
+    list<float> r = area(app)
+    app.g.outline(r[0] - 1.0, r[1] - 1.0, r[2] + 2.0, r[3] + 2.0, app.camOn ? app.t.main : app.t.faint, app.camOn ? 2.0 : 1.0)
+    // 영역을 크게 보고 있어도 이름표는 창 안에 남는다
+    float lx = maxFloat(minFloat(r[0], v.px + v.pw - 60.0), v.px)
+    bool room = r[1] - 21.0 >= v.py + 40.0
+    float ly = room ? minFloat(r[1] - 21.0, v.py + v.ph - 24.0) : maxFloat(r[1], v.py + 40.0)
+    bool hit = label(app, lx, ly)
+    if (hit) { begin(app, "move") }
+    if (!app.camOn || hit) { return hit }
+    for i in (0..3) {
+        float cx = r[0] + (i % 2 == 0 ? 0.0 : r[2])
+        float cy = r[1] + (i / 2 == 0 ? 0.0 : r[3])
+        app.g.frame(cx - 4.0, cy - 4.0, 8.0, 8.0, 0.0, app.t.bright, app.t.main, 1.5)
+        if (i == 3) { u.spot("camsize", cx - 1.0, cy - 1.0, 2.0, 2.0) }
+        if (u.pressed && u.over(cx - 8.0, cy - 8.0, 16.0, 16.0)) {
+            begin(app, "size")
+            return true
+        }
+    }
+    if (u.pressed && u.over(r[0] - 5.0, r[1] - 5.0, r[2] + 10.0, r[3] + 10.0) && !u.over(r[0] + 5.0, r[1] + 5.0, r[2] - 10.0, r[3] - 10.0)) {
+        begin(app, "move")
+        return true
+    }
+    return false
+}
+function begin(Session app, string what) -> void {
+    Camera c = app.scene().camera
+    choose(app)
+    app.ui.stopEdit()
+    app.dragKind = "camera:" + what
+    app.dragX = app.look.atX(app.ui.mx) - c.get("x")
+    app.dragY = app.look.atY(app.ui.my) - c.get("y")
+}
+// 2D에서 끌고 있는 동안
+function drag(Session app) -> void {
+    UI u = app.ui
+    Camera c = app.scene().camera
+    float x = app.look.atX(u.mx)
+    float y = app.look.atY(u.my)
+    if (app.dragKind == "camera:move") {
+        float step = maxFloat(app.set.num("snap"), 1.0)
+        put(app, "x", floor((x - app.dragX) / step + 0.5) * step)
+        put(app, "y", floor((y - app.dragY) / step + 0.5) * step)
+    } else {
+        // 가운데는 그대로 두고 모서리가 마우스를 따라온다
+        float wide = maxFloat(fabs(x - c.get("x")) / float(app.p.width), fabs(y - c.get("y")) / float(app.p.height)) * 2.0
+        put(app, "zoom", floor(100.0 / maxFloat(wide, 0.01) + 0.5))
+    }
+}
+
+// ---- 3D: 공간에 놓인 카메라 ----
+
+function eye(Session app) -> Eye {
+    Camera c = app.scene().camera
+    Eye e = Eye()
+    e.high = float(app.p.height)
+    e.fov = c.get("lens")
+    e.yaw = c.get("yaw")
+    e.pitch = c.get("pitch")
+    e.aim()
+    e.back(c.get("x"), c.get("y"), c.get("z"), navigate.reachOf(app, c))
+    return e
+}
+// 옮기기와 돌리기 손잡이가 오브젝트처럼 다룰 수 있게 한다. 자리는 카메라의 눈이다
+function body(Session app) -> Obj {
+    Eye e = eye(app)
+    Obj o = Obj("카메라", "box")
+    o.x = e.x
+    o.y = e.y
+    o.z = e.z
+    o.rx = 0.0 - e.pitch
+    o.ry = e.yaw
+    o.w = 40.0
+    o.h = 40.0
+    o.d = 40.0
+    return o
+}
+// 손잡이로 옮기거나 돌린 것을 카메라에 되돌려 적는다
+function take(Session app, Obj o) -> void {
+    Camera c = app.scene().camera
+    Eye e = Eye()
+    e.yaw = o.ry
+    e.pitch = maxFloat(minFloat(0.0 - o.rx, 89.0), -89.0)
+    e.aim()
+    float far = navigate.reachOf(app, c)
+    put(app, "yaw", tidy(e.yaw))
+    put(app, "pitch", tidy(e.pitch))
+    put(app, "x", tidy(o.x + e.ahead[0] * far))
+    put(app, "y", tidy(o.y + e.ahead[1] * far))
+    put(app, "z", tidy(o.z + e.ahead[2] * far))
+}
+function deep(Session app) -> bool {
+    UI u = app.ui
+    SceneCamera v = app.look
+    Eye see = navigate.eyeOf(app)
+    Eye e = eye(app)
+    string hex = app.camOn ? app.t.main : app.t.dim
+    // 눈에서 앞의 네모로 뻗는 선. 고르지 않았으면 그림만 보인다
+    if (app.camOn) {
+        float far = minFloat(navigate.reachOf(app, app.scene().camera), 600.0)
+        float hh = far * float(app.p.height) / 2.0 / e.lens
+        float hw = hh * float(app.p.width) / float(app.p.height)
+        list<float> xs = []
+        list<float> ys = []
+        list<bool> seen = []
+        for i in (0..4) {
+            // 0은 눈, 나머지는 네모의 모서리를 한 바퀴
+            float a = i == 0 ? 0.0 : (i == 1 || i == 4 ? 0.0 - hw : hw)
+            float b = i == 0 ? 0.0 : (i < 3 ? hh : 0.0 - hh)
+            float n = i == 0 ? 0.0 : far
+            seen.push(see.project(e.x + e.right[0] * a + e.up[0] * b + e.ahead[0] * n, e.y + e.right[1] * a + e.up[1] * b + e.ahead[1] * n, e.z + e.right[2] * a + e.up[2] * b + e.ahead[2] * n))
+            xs.push(v.midX() + see.sx * v.k)
+            ys.push(v.midY() - see.sy * v.k)
+        }
+        for i in (1..4) {
+            int next = i % 4 + 1
+            if (seen[0] && seen[i]) { app.g.line(xs[0], ys[0], xs[i], ys[i], 1.0, hex, 0.55) }
+            if (seen[i] && seen[next]) { app.g.line(xs[i], ys[i], xs[next], ys[next], 1.5, hex, 1.0) }
+        }
+    }
+    if (!see.project(e.x, e.y, e.z)) { return false }
+    float cx = v.midX() + see.sx * v.k
+    float cy = v.midY() - see.sy * v.k
+    bool hot = u.over(cx - 14.0, cy - 11.0, 28.0, 22.0) && app.dragKind == ""
+    var ink = app.g.color(app.camOn ? app.t.bg : app.t.ink)
+    app.g.frame(cx - 14.0, cy - 11.0, 28.0, 22.0, 0.0, app.camOn ? app.t.main : app.t.panel, hot ? app.t.main : hex, 1.0)
+    app.g.shapeAt(0, cx - 3.0, cy, 11.0, 9.0, 0.0, ink, 1.0, 0.0, ink, 0.0)
+    app.g.shapeAt(2, cx + 6.5, cy, 8.0, 6.0, -90.0, ink, 1.0, 0.0, ink, 0.0)
+    u.spot("camera", cx - 14.0, cy - 11.0, 28.0, 22.0)
+    if (hot) { u.tip = "게임이 시작할 때의 카메라" }
+    if (!app.camOn && hot && u.pressed) {
+        choose(app)
+        u.stopEdit()
+        return true
+    }
+    return false
+}
+
+// ---- 하는 일과 속성 ----
+
+// 지금 편집 화면에서 보는 대로 게임 카메라를 놓는다
+function match(Session app) -> void {
+    SceneCamera v = app.look
+    if (app.p.space) {
+        put(app, "x", tidy(v.x))
+        put(app, "y", tidy(v.y))
+        put(app, "z", tidy(v.z))
+        float yaw = v.yaw - 360.0 * floor((v.yaw + 180.0) / 360.0)
+        put(app, "yaw", tidy(yaw))
+        put(app, "pitch", tidy(v.pitch))
+        put(app, "lens", 50.0)
+        put(app, "distance", floor(v.away + 0.5))
+        return
+    }
+    put(app, "x", floor(v.flatX + 0.5))
+    put(app, "y", floor(v.flatY + 0.5))
+    put(app, "zoom", floor(v.zoom * 100.0 + 0.5))
+}
+function reset(Session app) -> void {
+    app.scene().camera = Camera()
+    app.changed()
+}
+// 카메라를 고른 채 누른 단축키. 오브젝트에 하는 일이 카메라 뒤의 오브젝트에 일어나지 않게 모두 여기서 받는다
+function act(Session app, string what) -> bool {
+    dict<string:float> dx = {"nudgeLeft": -1.0, "nudgeRight": 1.0, "jumpLeft": -10.0, "jumpRight": 10.0}
+    dict<string:float> dy = {"nudgeUp": 1.0, "nudgeDown": -1.0, "jumpUp": 10.0, "jumpDown": -10.0}
+    Camera c = app.scene().camera
+    float step = app.set.num("nudge")
+    if (what in dx) { put(app, "x", c.get("x") + dx[what] * step) }
+    if (what in dy) {
+        if (app.p.space) { put(app, "z", c.get("z") - dy[what] * step) } else { put(app, "y", c.get("y") + dy[what] * step) }
+    }
+    if (what == "focusView") { navigate.home(app) }
+    if (what == "deselect") { app.camOn = false }
+    return true
+}
+// 속성 창
+function panel(Session app, float x, float y, float w, float h) -> void {
+    UI u = app.ui
+    Camera c = app.scene().camera
+    list<Trait> all = camera.traits(app.p.space)
+    float content = 214.0 + float(all.len()) * 30.0
+    float at = u.scroll("inspector", x, y, w, h, content)
+    app.g.clip(x, y, w, h)
+    float cx = x + 14.0
+    float iw = w - 28.0
+    float cy = y + 12.0 - at
+    app.g.bold("카메라", cx, cy + 4.0, 14.0, app.t.ink)
+    app.g.text("장면이 시작할 때 게임이 보는 곳", cx, cy + 24.0, 12.0, app.t.faint)
+    cy += 52.0
+    app.g.rect(cx, cy, iw, 1.0, 0.0, app.t.line)
+    cy += 12.0
+    for t in all {
+        app.g.text(t.label, cx, cy + 5.0, 12.0, app.t.dim)
+        string now = "${model.numValue(c.get(t.id))}"
+        string got = u.field("cam:${t.id}", cx + 56.0, cy, iw - 56.0, 26.0, now, "")
+        u.hint(cx, cy, iw, 26.0, t.help)
+        if (got != now) { put(app, t.id, float(got) else c.get(t.id)) }
+        cy += 30.0
+    }
+    cy += 10.0
+    if (u.button(cx, cy, iw, 28.0, "지금 보는 곳으로 맞추기", "plain")) { match(app) }
+    u.hint(cx, cy, iw, 28.0, "편집 화면에서 보고 있는 그대로 게임이 시작하게 한다")
+    cy += 34.0
+    float half = (iw - 6.0) / 2.0
+    if (u.button(cx, cy, half, 28.0, "카메라로 보기", "plain")) { navigate.home(app) }
+    u.hint(cx, cy, half, 28.0, "편집 화면을 게임 카메라의 자리로 옮긴다")
+    if (u.button(cx + half + 6.0, cy, half, 28.0, "처음 값으로", c.changed().len() == 0 ? "off" : "plain")) { reset(app) }
+    cy += 40.0
+    app.g.text(app.g.fit("블록이나 코드로 카메라를 옮기면 그때부터는 그쪽을 따른다", 12.0, false, iw), cx, cy, 12.0, app.t.faint)
+    app.g.unclip()
+    u.scrollBar("inspector", x + w - 7.0, y, h, at, content)
+}

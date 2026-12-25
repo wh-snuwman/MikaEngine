@@ -8,6 +8,8 @@ import editor.objects
 import editor.widgets
 import editor.objectbox
 import editor.stageview
+import editor.gamecam
+import editor.navigate
 from editor.session import Session
 
 // 줄 오른쪽의 작은 그림: 활성, 눈, 자물쇠. 눌렀으면 true
@@ -66,7 +68,9 @@ function objectList(Session app, list<outline.Row> rows, float x, float y, float
     Scene s = app.scene()
     list<string> chosen = app.chosen()
     dict<string:bool> marked = {}
-    for n in chosen { marked[n] = true }
+    if (!app.camOn) {
+        for n in chosen { marked[n] = true }
+    }
     list<bool> together = seats(app, chosen)
     // 끌고 가장자리에 가면 그쪽으로 흘러간다
     if (app.rowDrag && u.over(x, y, w, h)) {
@@ -126,6 +130,7 @@ function objectList(Session app, list<outline.Row> rows, float x, float y, float
             } else {
                 if (!(name in chosen)) { objects.choose(app, name) }
                 app.picked = name
+                app.camOn = false
                 app.openPopup("object", u.mx, u.my)
             }
         }
@@ -181,7 +186,7 @@ function objectList(Session app, list<outline.Row> rows, float x, float y, float
             string label = whole ? app.rowHeld[6:] : (chosen.len() > 1 ? "오브젝트 ${chosen.len()}개" : app.rowHeld)
             float tw = app.g.textWidth(label, 13.0, false) + 20.0
             app.g.shadow(u.mx + 12.0, u.my + 6.0, tw, 26.0, 0.4)
-            app.g.frame(u.mx + 12.0, u.my + 6.0, tw, 26.0, 4.0, app.t.pick, app.t.main, 1.0)
+            app.g.frame(u.mx + 12.0, u.my + 6.0, tw, 26.0, app.t.round, app.t.pick, app.t.main, 1.0)
             app.g.text(label, u.mx + 22.0, u.my + 11.0, 13.0, app.t.bright)
         }
         return
@@ -232,6 +237,22 @@ function sceneRow(Session app, int i, float x, float cy, float w) -> void {
     }
     if (on && widgets.plus(app, "오브젝트 추가", x + w - 32.0, cy + 2.0)) { objectbox.openObjects(app) }
 }
+// 장면의 첫 줄은 언제나 게임 카메라다
+function cameraRow(Session app, float x, float y, float w) -> void {
+    UI u = app.ui
+    bool hot = u.over(x, y, w - 1.0, 28.0)
+    if (app.camOn || hot) { app.g.rect(x, y, w - 1.0, 28.0, 0.0, app.camOn ? app.t.pick : app.t.soft) }
+    Color c = app.g.color(app.camOn ? app.t.bright : app.t.dim)
+    app.g.shapeAt(0, x + 20.0, y + 14.0, 10.0, 8.5, 0.0, c, 1.0, 0.0, c, 0.0)
+    app.g.shapeAt(2, x + 29.0, y + 14.0, 8.0, 6.0, -90.0, c, 1.0, 0.0, c, 0.0)
+    app.g.text("카메라", x + 40.0, y + 6.0, 13.0, app.camOn ? app.t.bright : app.t.ink)
+    u.spot("row:카메라", x + 40.0, y, 40.0, 28.0)
+    u.hint(x, y, w - 1.0, 28.0, "게임이 시작할 때 보는 곳. 두 번 누르면 그곳으로 간다")
+    if (!hot || !u.pressed) { return }
+    u.stopEdit()
+    gamecam.choose(app)
+    if (u.double) { navigate.home(app) }
+}
 // 왼쪽: 계층(장면과 그 안의 오브젝트), 게임 변수
 function explorer(Session app, float x, float y, float w, float h) -> void {
     UI u = app.ui
@@ -258,11 +279,13 @@ function explorer(Session app, float x, float y, float w, float h) -> void {
     }
     int below = last - app.sceneAt
     float vars = minFloat(34.0 + float(app.p.varNames.len()) * 30.0, h * 0.34)
+    cameraRow(app, x + 14.0, cy, w - 14.0)
+    cy += 28.0
     float room = maxFloat(y + h - vars - 8.0 - cy - float(below) * 28.0, 56.0)
     list<outline.Row> rows = outline.rows(s, app.folded)
     float all = float(rows.len()) * 28.0 + 24.0
     float vh = below > 0 ? minFloat(room, all) : room
-    app.g.rect(x + 13.0, cy, 1.0, minFloat(vh, all - 24.0), 0.0, app.t.line)
+    app.g.rect(x + 13.0, cy - 28.0, 1.0, minFloat(vh, all - 24.0) + 28.0, 0.0, app.t.line)
     objectList(app, rows, x + 14.0, cy, w - 14.0, vh)
     cy += vh
     for i in (1..below) {

@@ -3,6 +3,7 @@ import core.model
 from core.model import Scene, Obj
 import editor.outline
 import editor.sync
+import editor.navigate
 from editor.session import Session
 
 function addObject(Session app, string name, string shape) -> Obj {
@@ -13,19 +14,26 @@ function addObject(Session app, string name, string shape) -> Obj {
         o.color = "#ffffff"
         o.h = 32.0
     }
-    if (app.p.space) { settle(app, o) }
+    settle(app, o)
     s.objects.push(o)
     app.picked = o.name
     app.also = []
+    app.camOn = false
     app.changed()
     return o
 }
-// 3D에서 새 오브젝트는 보고 있는 곳의 바닥에 놓는다
+// 새 오브젝트는 보고 있는 곳에 놓는다. 3D에서는 그곳의 바닥이다
 function settle(Session app, Obj o) -> void {
     if (o.fixed) { return }
-    o.x = floor(app.orbit.x + 0.5)
+    if (!app.p.space) {
+        o.x = floor(app.look.flatX + 0.5)
+        o.y = floor(app.look.flatY + 0.5)
+        return
+    }
+    list<float> at = navigate.ground(app)
+    o.x = floor(at[0] + 0.5)
     o.y = o.h / 2.0
-    o.z = floor(app.orbit.z + 0.5)
+    o.z = floor(at[1] + 0.5)
 }
 function duplicateObject(Session app) -> void {
     Scene s = app.scene()
@@ -108,6 +116,7 @@ function shift(Session app, float dx, float dy, float dz) -> void {
 }
 // 목록이나 무대에서 오브젝트를 눌렀을 때. Ctrl 하나씩 더하기, Shift 사이 모두
 function choose(Session app, string name) -> void {
+    app.camOn = false
     list<string> now = app.chosen()
     if (app.ui.ctrl) {
         if (!(name in now)) {

@@ -1,7 +1,7 @@
 // 영역마다의 배율
 import core.gfx
 import editor.settings
-import editor.stage3d
+import editor.navigate
 from editor.session import Session
 
 // 마우스가 있는 영역. 없으면 ""
@@ -26,6 +26,11 @@ function zoomArea(Session app, int by) -> void {
         app.say("화면 전체 ${app.set.text("zoom")}%")
         return
     }
+    if (name == "무대") {
+        navigate.step(app, by)
+        app.say("무대 ${navigate.percent(app)}%")
+        return
+    }
     list<int> steps = [60, 70, 80, 90, 100, 110, 125, 150, 175, 200]
     float was = app.zoneOf(name)
     int now = int(was * 100.0 + 0.5)
@@ -44,25 +49,14 @@ function zoomArea(Session app, int by) -> void {
     app.set.set("zone." + name, "${next}")
     float k = float(next) / 100.0
     // 마우스 아래에 있던 것이 그 자리에 남는다
-    if (name == "무대" && app.p.space) {
-        app.set.set("zone." + name, "100")
-        if (by == 0) { stage3d.home(app) } else { stage3d.zoom(app, by > 0 ? 1.5 : -1.5) }
-        app.say("무대 ${stage3d.percent(app)}%")
-        return
-    }
-    if (name != "블록" && name != "무대") {
+    if (name != "블록") {
         app.say("${name} ${next}%")
         return
     }
     gfx.Rect r = app.areas[name]
     float dx = app.ui.mx - r.x
     float dy = app.ui.my - r.y
-    if (name == "블록") {
-        app.canvas.side += dx / was - dx / k
-        app.ui.scrolls["scripts"] = app.ui.scrolls.get("scripts", 0.0) + dy / was - dy / k
-    } else if (name == "무대") {
-        app.panX = dx - r.w / 2.0 - (dx - r.w / 2.0 - app.panX) * k / was
-        app.panY = dy - r.h / 2.0 - (dy - r.h / 2.0 - app.panY) * k / was
-    }
+    app.canvas.side += dx / was - dx / k
+    app.ui.scrolls["scripts"] = app.ui.scrolls.get("scripts", 0.0) + dy / was - dy / k
     app.say("${name} ${next}%")
 }

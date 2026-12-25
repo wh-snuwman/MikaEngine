@@ -1,0 +1,89 @@
+// 편집 화면을 보는 자리. 게임의 카메라(core/camera.mika)와는 따로 움직이고, 게임에는 아무 영향이 없다.
+// 여기에는 값과 셈만 있다. 마우스와 키는 navigate.mika가 맡는다.
+
+class SceneCamera {
+    function init() {
+        bool this.fresh = true          // 아직 처음 자리를 잡지 않았다
+        // 2D: 가운데에 보이는 곳과 배율. 1이면 게임 화면이 창에 꼭 맞는다
+        float this.flatX = 0.0
+        float this.flatY = 0.0
+        float this.zoom = 1.0
+        // 3D: 돌 때의 중심, 보는 각도, 중심에서 물러난 거리
+        float this.x = 0.0
+        float this.y = 0.0
+        float this.z = 0.0
+        float this.yaw = 0.0
+        float this.pitch = 20.0
+        float this.away = 600.0
+        float this.speed = 1.0          // 날아다니는 빠르기
+
+        // 지금 하는 일: pan 옮기기, look 제자리에서 둘러보며 날기, orbit 중심을 두고 돌기
+        string this.mode = ""
+        string this.by = ""             // 누르고 있는 단추: left right middle
+        bool this.hand = false          // 화면 이동 도구를 골랐다
+        bool this.hud = true            // 3D에서 화면에 고정한 것을 보인다
+        float this.lastX = 0.0
+        float this.lastY = 0.0
+        float this.far = 0.0            // 누른 뒤에 움직인 거리
+        float this.lastTime = 0.0
+        float this.flown = 0.0          // 쉬지 않고 날아간 시간
+
+        // 이번 프레임의 자리. (ox, oy)는 세상의 (0, 0)이 보이는 곳, k는 1칸의 크기
+        float this.px = 0.0             // 창
+        float this.py = 0.0
+        float this.pw = 1.0
+        float this.ph = 1.0
+        float this.fit = 1.0
+        float this.ox = 0.0
+        float this.oy = 0.0
+        float this.k = 1.0
+        float this.deskX = 0.0          // 화면에 고정한 것의 (0, 0)과 배율
+        float this.deskY = 0.0
+        float this.deskK = 1.0
+        float this.barW = 0.0           // 도구 단추가 차지한 너비
+
+        // 같은 자리를 다시 누르면 뒤에 겹친 것을 차례로 고른다
+        float this.tapX = -1000.0
+        float this.tapY = -1000.0
+        list<string> this.under = []
+        string this.next = ""           // 끌지 않고 떼면 고를 것
+        bool this.moved = false
+    }
+    function toX(float x) -> float { return this.ox + x * this.k }
+    function toY(float y) -> float { return this.oy - y * this.k }
+    function atX(float mx) -> float { return (mx - this.ox) / this.k }
+    function atY(float my) -> float { return (this.oy - my) / this.k }
+    function midX() -> float { return this.px + this.pw / 2.0 }
+    function midY() -> float { return this.py + this.ph / 2.0 }
+
+    // 2D에서 (mx, my) 아래에 있는 곳을 그 자리에 두고 키운다
+    function zoomTo(float to, float mx, float my) -> void {
+        float x = this.atX(mx)
+        float y = this.atY(my)
+        this.zoom = maxFloat(minFloat(to, 32.0), 0.02)
+        this.k = this.fit * this.zoom
+        this.flatX = x - (mx - this.midX()) / this.k
+        this.flatY = y + (my - this.midY()) / this.k
+        this.settle()
+    }
+    // 보는 곳이 바뀌었다
+    function settle() -> void {
+        this.ox = this.midX() - this.flatX * this.k
+        this.oy = this.midY() + this.flatY * this.k
+    }
+}
+
+// 끌고 있는 손잡이. 끌기 시작할 때의 값을 간직한다
+class Grasp {
+    function init() {
+        int this.tool = 0               // 0 이동, 1 회전, 2 크기
+        list<float> this.from_ = []
+        list<float> this.grip = []
+        float this.start = 0.0
+        float this.pressX = 0.0
+        float this.pressY = 0.0
+        float this.wayX = 0.0
+        float this.wayY = 0.0
+        float this.perDeg = 1.0
+    }
+}

@@ -13,6 +13,8 @@ import "위성.mika" as o10
 
 function build(MikaEngine.Game game, Vars vars) -> void {
     game.background = "#202020"
+    game.camera.set("y", 30)
+    game.camera.set("zoom", 120)
     game.add(function() -> MikaEngine.GameObject { return o1.Seeker(vars) })
     game.add(function() -> MikaEngine.GameObject { return o2.Brain(vars) })
     game.add(function() -> MikaEngine.GameObject { return o3.Jumper(vars) })

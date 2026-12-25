@@ -5,6 +5,7 @@ import core.sources
 from core.gfx import Color
 from core.model import Obj
 from editor.ui import UI, Face
+import editor.thumbs
 from editor.session import Session
 
 function plainShapes() -> list<string> { return ["rect", "circle", "triangle", "text"] }
@@ -31,7 +32,8 @@ function thumb(Session app, Obj o, float x, float y, float size) -> void {
     if (app.p.space && !o.fixed && o.shape != "image") {
         // 공간의 오브젝트는 앞에서 본 모양과 색만
         if (o.shape == "model") {
-            app.g.textCenter("3D", x, y, size, size, 11.0, true, app.t.dim)
+            sources.Source s = app.srcs.find(o.image)
+            if (s == null) { app.g.textCenter("3D", x, y, size, size, 11.0, true, app.t.dim) } else { sourceThumb(app, s, x + size / 2.0, y + size / 2.0, size) }
             return
         }
         float k = size / maxFloat(maxFloat(o.w, o.h), 1.0)
@@ -54,7 +56,7 @@ function plus(Session app, string tip, float x, float y) -> bool {
     bool hit = app.ui.over(x, y, 24.0, 24.0)
     app.ui.spot(tip, x, y, 24.0, 24.0)
     if (hit) {
-        app.g.rect(x, y, 24.0, 24.0, 3.0, app.t.soft)
+        app.g.rect(x, y, 24.0, 24.0, app.t.round, app.t.soft)
         app.ui.tip = tip
     }
     Color c = app.g.color(hit ? app.t.ink : app.t.dim)
@@ -69,7 +71,7 @@ function sideButton(Session app, float x, float y, bool open) -> bool {
     string tip = open ? "계층 닫기" : "계층 열기"
     u.spot(tip, x, y, 24.0, 24.0)
     if (hot) {
-        app.g.rect(x, y, 24.0, 24.0, 3.0, app.t.soft)
+        app.g.rect(x, y, 24.0, 24.0, app.t.round, app.t.soft)
         u.tip = "${tip} (${app.keyHint("side")})"
     }
     Color c = app.g.color(hot ? app.t.ink : app.t.dim)
@@ -110,7 +112,7 @@ function panel(Session app, float x, float y, float w, float h) -> void {
     app.popX = maxFloat(minFloat(x, app.g.width() - w - 8.0), 8.0)
     app.popY = maxFloat(minFloat(y, app.g.height() - h - 8.0), 8.0)
     app.g.shadow(app.popX, app.popY, w, h, 0.6)
-    app.g.frame(app.popX, app.popY, w, h, 12.0, app.t.panel, app.t.rim, 1.0)
+    app.g.frame(app.popX, app.popY, w, h, app.t.roundBox, app.t.panel, app.t.rim, 1.0)
     if (app.ui.pressed && !app.popNew && !app.ui.over(app.popX, app.popY, w, h)) {
         app.closePopup()
     }
@@ -140,7 +142,7 @@ function menu(Session app, list<string> labels, string current, float w) -> int 
         list<string> parts = (off ? labels[i][1:] : labels[i]).split("\t")
         bool hot = !off && app.ui.over(app.popX + 5.0, y, w - 10.0, 27.0)
         app.ui.spot("menu:" + parts[0], app.popX + 5.0, y, w - 10.0, 27.0)
-        if (hot || labels[i] == current) { app.g.rect(app.popX + 5.0, y, w - 10.0, 27.0, 7.0, hot ? app.t.soft : app.t.pick) }
+        if (hot || labels[i] == current) { app.g.rect(app.popX + 5.0, y, w - 10.0, 27.0, app.t.round, hot ? app.t.soft : app.t.pick) }
         float side = parts.len() > 1 ? app.g.textWidth(parts[1], 12.0, false) : 0.0
         app.g.text(app.g.fit(parts[0], 13.0, false, w - 30.0 - side), app.popX + 15.0, y + 5.0, 13.0, off ? app.t.faint : app.t.ink)
         if (parts.len() > 1) { app.g.text(parts[1], app.popX + w - 16.0 - side, y + 6.0, 12.0, app.t.faint) }
@@ -152,6 +154,14 @@ function menu(Session app, list<string> labels, string current, float w) -> int 
     return got
 }
 function sourceThumb(Session app, sources.Source s, float cx, float cy, float most) -> void {
+    if (sources.isSound(s.file)) {
+        app.g.textCenter("♪", cx - most / 2.0, cy - most / 2.0, most, most, maxFloat(most * 0.5, 14.0), true, app.t.main)
+        return
+    }
+    if (sources.isModel(s.file)) {
+        thumbs.draw(app, app.srcs.path(s), cx, cy, most)
+        return
+    }
     int handle = app.g.image(app.srcs.path(s))
     if (handle < 0) { return }
     float iw = float(graphics.imageWidth(handle))

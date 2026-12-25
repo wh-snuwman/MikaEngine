@@ -16,6 +16,9 @@ class Theme {
         string this.edit = "#13151b"        // 블록과 코드를 쓰는 곳
         string this.soft = "#262832"        // 칸, 마우스가 올라간 줄
         string this.line = "#343641"
+        // 모서리의 둥글기
+        float this.round = 2.0              // 단추, 칸, 줄
+        float this.roundBox = 3.0           // 메뉴와 창
         string this.ink = "#ececf4"
         string this.dim = "#b6b8c8"
         string this.faint = "#9599ad"
@@ -47,20 +50,17 @@ class Theme {
         string this.axisY = "#69db7c"
         string this.axisZ = "#4dabf7"
         // 블록. 종류마다의 색은 core/blocks.mika의 colors에 있다
-        string this.blockInk = "#ffffff"    // 블록 위의 글과 표시
+        string this.blockInk = "#f1f0f5"    // 블록 위의 글과 표시
         string this.blockDim = "#c3ccd8"    // 덜 중요한 글
-        string this.slot = "#111217"        // 값 칸
-        string this.slotHot = "#392f50"
+        string this.blockFocus = "#a391b1"  // 선택한 블록의 테두리
+        string this.slot = "#252730"        // 값 칸
+        string this.slotHot = "#363341"
         string this.slotInk = "#ececf4"
         string this.slotNone = "#888888"    // 색이 비어 있는 색 칸
-        string this.data = "#c149b0"        // 변수 칸
-        string this.dataHot = "#d566c4"
-        string this.dataGlow = "#e983d8"
-        string this.dataRim = "#8f2f83"
-        string this.mineRim = "#3a475a"     // 값 블록의 테두리: 함수, 판단, 연산
-        string this.logicRim = "#303b91"
-        string this.mathRim = "#8a4610"
-        string this.comment = "#38424f"
+        string this.data = "#73576e"        // 변수 칸
+        string this.dataHot = "#84657f"
+        string this.dataRim = "#8b7187"
+        string this.comment = "#78838f"
         string this.rawInk = "#b4bfcd"      // 코드 블록의 글
         string this.wrong = "#35232a"       // 읽을 수 없는 코드 안내
         string this.drop = "#ffd43b"        // 값 블록을 놓을 자리

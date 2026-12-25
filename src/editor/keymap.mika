@@ -3,7 +3,7 @@
 // 설정에서 바꿀 수 있는 키는 settings.mika에 있고 그쪽이 먼저다.
 
 function anyKeys() -> string {
-    return `F1=docs C+N=newProject C+O=openProject C+S+O=import C+I=import C+E=export C+S+S=saveCopy C+S+E=showFolder C+COMMA=settings
+    return `C+N=newProject C+O=openProject C+S+O=import C+I=import C+E=export C+S+S=saveCopy C+S+E=showFolder C+COMMA=settings
 C+Q=quit C+W=closeTop C+R=run C+F5=run C+S+F5=restart F7=build F11=bigView A+ENTER=bigView F6=cycleView
 F8=nextProblem S+F8=prevProblem F9=toggleDock C+J=toggleDock C+GRAVE=consoleDock C+S+Y=consoleDock C+S+M=problemsDock
 C+S+GRAVE=termDock C+S+A=aiDock C+A+I=aiDock C+S+C=clearConsole C+1=viewBlocks C+2=viewSplit C+3=viewCode
@@ -39,7 +39,7 @@ C+UP=taller C+DOWN=shorter C+RIGHT=wider C+LEFT=narrower C+S+UP=muchTaller C+S+D
 C+C=copy C+X=cut C+V=paste C+S+V=pasteInPlace C+INSERT=copy S+INSERT=paste S+DELETE=cut
 C+A=selectAll C+S+D=deselect C+S+I=invertSelection F2=rename ENTER=rename TAB=nextObject S+TAB=prevObject HOME=firstObject END=lastObject
 RBRACKET=forward LBRACKET=backward PAGEUP=forward PAGEDOWN=backward C+RBRACKET=toFront C+LBRACKET=toBack
-H=toggleHidden L=toggleLock Q=toggleActive V=toggleVisible F=toggleFixed C=colorPicker P=cyclePhysics
+H=toggleHidden L=toggleLock Q=toggleActive V=toggleVisible F=focusView S+F=toggleFixed C=colorPicker P=cyclePhysics
 R=rotateRight S+R=rotateLeft A+R=resetRotation 0=resetRotation
 EQUAL=bigger MINUS=smaller KPADD=bigger KPSUB=smaller S+EQUAL=muchBigger S+MINUS=muchSmaller
 1=alpha10 2=alpha20 3=alpha30 4=alpha40 5=alpha50 6=alpha60 7=alpha70 8=alpha80 9=alpha90 GRAVE=alpha100

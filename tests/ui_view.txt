@@ -1,0 +1,158 @@
+# 편집 화면 옮기기와 확대, 게임 카메라, 겹친 것 고르기, 소스 저장소의 보기
+wait 10
+resize 1500 900
+wait 10
+# 2D: 가운데 단추, 빈 곳, Space로 옮긴다. 고른 것은 그대로다
+expect look 0,0
+expect viewzoom 100
+slide stage 100 0
+wait 2
+expect look -149,0
+expect picked 플레이어
+swing stage 0 80
+wait 2
+expect look -149,119
+tap 처음
+wait 2
+expect look 0,0
+space on
+pull stage 0 -40
+space off
+wait 2
+expect look 0,-60
+tap 처음
+wait 2
+# 휠로 확대하고 F로 고른 것을 맞춘다
+aim stage
+press C+EQUAL
+wait 2
+expect viewzoom 110
+tap object:별
+wait 3
+press F
+wait 2
+expect look -100,-65
+expect camon no
+# 카메라를 골라 옮기고 확대한다
+tap 처음
+wait 2
+expect camera
+tap row:카메라
+wait 2
+expect camon yes
+press RIGHT
+press S+UP
+wait 2
+expect camera x:1,y:10
+tap field:cam:zoom
+type 200
+key 257
+wait 3
+expect camera x:1,y:10,zoom:200
+until saved yes
+press C+Z
+wait 3
+expect camera x:1,y:10
+press C+Y
+wait 3
+expect camera x:1,y:10,zoom:200
+# 카메라를 고른 동안의 지우기는 오브젝트를 지우지 않는다
+aim stage
+press DELETE
+wait 2
+expect objects 17
+shot vw_camera
+tap object:별
+wait 3
+expect camon no
+# 3D
+tap top:파일
+tap menu:새 프로젝트
+wait 2
+tap new:3D
+wait 6
+expect kind 3d
+expect viewzoom 100
+# 오른쪽 단추로 둘러보면서 난다. 가운데 단추로는 옆으로
+swing stage 90 0
+wait 2
+expect orbit -22,20
+tap 처음
+wait 2
+expect orbit 0,20
+fly stage W 30
+wait 2
+tap 처음
+wait 2
+expect look 0,0,0
+slide stage 60 0
+wait 2
+shot vw_slid
+tap 처음
+# 큰 것 앞의 작은 것
+tap 오브젝트 추가
+tap 새로 만들기
+wait 2
+tap solid:상자
+wait 4
+expect picked 상자
+tap 카메라
+wait 2
+expect camon yes
+tap 처음
+swing stage 200 0
+wheel 600 300 -8
+wait 3
+pull axis0 60 0
+wait 3
+shot vw_camera3
+tap 카메라
+wait 2
+expect camon no
+# 오른쪽 단추를 누르기만 하면 겹친 것의 목록이 나온다
+tap 처음
+wait 2
+swing stage 0 160
+wait 2
+press F
+wait 2
+rtap stage
+wait 2
+expect popup under
+tap menu:바닥
+wait 2
+expect picked 바닥
+rtap stage
+wait 2
+tap menu:상자
+wait 2
+expect picked 상자
+# 끌지 않고 같은 자리를 다시 누르면 뒤에 있는 것으로 넘어간다
+tap stage
+wait 30
+expect picked 바닥
+tap stage
+wait 30
+expect picked 상자
+# 소스 저장소
+bring tests/files/house.glb
+wait 6
+expect sources 1
+tap 소스 관리
+wait 10
+tap 격자 보기
+wait 4
+expect kept:sourceGrid on
+shot vw_grid
+tap source:house
+wait 2
+tap use:house
+wait 6
+expect popup
+expect picked house2
+tap 소스 관리
+wait 3
+tap 리스트 보기
+wait 3
+expect kept:sourceGrid off
+shot vw_list

@@ -93,7 +93,7 @@ expect size3 160,160,160
 pull axis0 100 0
 wait 3
 shot models
-tap top:소스
+tap 소스 관리
 wait 3
 shot sources
 key 256

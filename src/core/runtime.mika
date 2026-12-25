@@ -264,6 +264,7 @@ class Runner : World {
             return
         }
         this.background = this.scene.background
+        this.camera = this.scene.camera.copy()
         for o in this.scene.objects {
             if (!o.active && !this.everything) { continue }
             Actor a = this.make(o.name)

@@ -178,6 +178,7 @@ function importObject(Session app, string path) -> void {
     app.scene().objects.push(o)
     app.picked = name
     app.also = []
+    app.camOn = false
     app.changed()
     app.say("오브젝트를 가져왔어요: " + name)
 }

@@ -7,7 +7,7 @@ function icon(Session app, int cell, float x, float y, float size, float alpha) 
 }
 function tool(Session app, int cell, string name, float x, float y, bool active) -> bool {
     bool hot = app.ui.over(x, y, 32.0, 32.0)
-    if (active || hot) { app.g.rect(x, y, 32.0, 32.0, 4.0, active ? app.t.pick : app.t.soft) }
+    if (active || hot) { app.g.rect(x, y, 32.0, 32.0, app.t.round, active ? app.t.pick : app.t.soft) }
     icon(app, cell, x + 16.0, y + 16.0, 18.0, hot || active ? 1.0 : 0.77)
     app.ui.spot(name, x, y, 32.0, 32.0)
     app.ui.hint(x, y, 32.0, 32.0, name)
@@ -37,7 +37,7 @@ function filesPanel(Session app, float x, float y, float w, float h) -> void {
         if (row + 25.0 > top) {
             bool hot = app.ui.over(x, top, w - 8.0, height) && app.ui.over(x, row, w - 8.0, 25.0)
             bool selected = app.picked == obj.name
-            if (hot || selected) { app.g.rect(x + 5.0, row, w - 12.0, 25.0, 3.0, selected ? app.t.pick : app.t.soft) }
+            if (hot || selected) { app.g.rect(x + 5.0, row, w - 12.0, 25.0, app.t.round, selected ? app.t.pick : app.t.soft) }
             icon(app, 6, x + 24.0, row + 12.5, 15.0, 0.85)
             string title = ai.fileOf(obj)
             app.g.mono(app.g.monoFit(title, 12.0, w - 48.0), x + 39.0, row + 5.0, 12.0, selected ? app.t.ink : app.t.dim)
@@ -46,6 +46,7 @@ function filesPanel(Session app, float x, float y, float w, float h) -> void {
                 if (app.ui.pressed) {
                     app.picked = obj.name
                     app.also = []
+                    app.camOn = false
                     app.view = 2
                     app.reveal("편집")
                 }

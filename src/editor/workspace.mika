@@ -1,6 +1,5 @@
 import editor.chrome
 // 블록과 코드를 쓰는 곳
-import core.store
 import editor.ai
 from core.blocks import Spec
 from core.model import Obj
@@ -57,7 +56,6 @@ function work(Session app, float x, float y, float w, float h) -> void {
             tw += otherW
         }
         app.g.mono(name, x + 14.0, y + 9.0, 13.0, app.t.ink)
-        if (w - tw > 300.0) { app.g.mono(app.g.monoFit("${app.folder}/scenes/${store.sceneDir(app.p, app.scene())}", 12.0, w - tw - 240.0), x + tw + 12.0, y + 10.0, 12.0, app.t.faint) }
     }
     app.view = 2 - u.segments(x + w - 198.0, y + 4.0, 190.0, 26.0, ["코드", "분할", "블록"], 2 - app.view)
     float top = y + 34.0

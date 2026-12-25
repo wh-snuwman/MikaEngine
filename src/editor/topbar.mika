@@ -2,47 +2,53 @@ import editor.chrome
 import editor.stageview
 import editor.hierarchy
 // 맨 위 메뉴 줄
-import editor.files
 from editor.ui import UI
 import editor.player
 import editor.objectbox
-import editor.sourcebox
 from editor.session import Session
 
-// DOCS가 열 주소. 문서를 만들면 여기에 적는다
-function docsUrl(Session app) -> string { return "" }
-function openDocs(Session app) -> void {
-    if (docsUrl(app) == "") {
-        app.say("문서는 준비 중이에요")
-    } else {
-        files.shell("start \"\" \"${docsUrl(app)}\"")
+// 게임의 이름과 장면. 이름을 누르면 그 자리에서 고친다. 엔터를 치거나 다른 곳을 누르면 바뀌고, Esc는 그만둔다
+function title(Session app, float x, float w) -> void {
+    UI u = app.ui
+    if (u.focus == "title") {
+        u.field("title", x, 10.0, maxFloat(minFloat(w, 260.0), 180.0), 28.0, app.p.name, "이름")
+        return
     }
+    if (w < 92.0) { return }
+    string name = app.g.fit(app.p.name, 13.0, false, w - 16.0)
+    float nw = app.g.textWidth(name, 13.0, false) + 16.0
+    bool hot = u.over(x, 10.0, nw, 28.0)
+    if (hot) { app.g.frame(x, 10.0, nw, 28.0, app.t.round, app.t.soft, app.t.faint, 1.0) }
+    app.g.text(name, x + 8.0, 15.0, 13.0, app.t.ink)
+    u.spot("title", x, 10.0, nw, 28.0)
+    u.hint(x, 10.0, nw, 28.0, "프로젝트 이름 바꾸기")
+    if (hot && u.pressed) {
+        u.startEdit("title", app.p.name)
+        return
+    }
+    if (w - nw > 40.0) { app.g.text(app.g.fit("/  " + app.scene().name, 13.0, false, w - nw - 6.0), x + nw + 2.0, 15.0, 13.0, app.t.dim) }
 }
+
 function topBar(Session app, float w) -> void {
     UI u = app.ui
     app.g.rect(0.0, 0.0, w, 48.0, 0.0, app.t.bg)
     app.g.rect(0.0, 47.0, w, 1.0, 0.0, app.t.line)
     app.g.imageAt(app.g.image("src/assets/workspace-logo.png"), 23.0, 24.0, 22.0, 22.0, 0.0, 1.0, false)
     float x = 42.0
-    list<string> names = ["파일", "편집", "오브젝트", "소스", "창", "설정", "DOCS"]
-    list<string> kinds = ["file", "edit", "objects", "sources", "windows", "settings", "docs"]
+    list<string> names = ["파일", "편집", "오브젝트", "창"]
+    list<string> kinds = ["file", "edit", "objects", "windows"]
     for i in (0..names.len() - 1) {
         float mw = app.g.textWidth(names[i], 13.0, false) + (w < 1020.0 ? 10.0 : 16.0)
         bool open = app.popup == kinds[i]
         bool hot = u.over(x, 8.0, mw, 32.0)
-        if (hot || open) { app.g.rect(x, 8.0, mw, 32.0, 4.0, app.t.soft) }
+        if (hot || open) { app.g.rect(x, 8.0, mw, 32.0, app.t.round, app.t.soft) }
         app.g.textCenter(names[i], x, 8.0, mw, 32.0, 13.0, false, hot || open ? app.t.ink : app.t.dim)
         u.spot("top:" + names[i], x, 8.0, mw, 32.0)
         if (hot && u.pressed) {
             u.stopEdit()
-            if (kinds[i] == "docs") {
-                openDocs(app)
-            } else if (kinds[i] == "sources") {
-                sourcebox.openSources(app)
-            } else if (kinds[i] == "objects") {
+            if (kinds[i] == "objects") {
                 if (!app.running()) { objectbox.openObjects(app) }
             } else {
-                app.keyWait = ""
                 app.menuPanel = ""
                 app.openPopup(kinds[i], x, 46.0)
             }
@@ -50,10 +56,8 @@ function topBar(Session app, float w) -> void {
         x += mw + 2.0
     }
     float controls = maxFloat(x + 6.0, floor(w * 0.5) - 36.0)
-    if (controls - x > 106.0) {
-        app.g.text(app.g.fit(app.p.name + "  /  " + app.scene().name, 13.0, false, controls - x - 28.0), x + 14.0, 15.0, 13.0, app.t.ink)
-    }
     stageview.playBar(app, controls, 8.0, 72.0)
+    title(app, x + 6.0, controls - x - 14.0)
     if (w - controls > 320.0 && !app.big) {
         if (chrome.tool(app, 14, "계층 표시", w - 238.0, 8.0, app.treeOpen())) { hierarchy.toggleTree(app) }
         if (chrome.tool(app, 15, "하단 표시", w - 202.0, 8.0, app.layout.open())) { app.flipDock() }

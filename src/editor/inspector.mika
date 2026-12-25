@@ -6,12 +6,17 @@ import core.model
 from core.model import Obj
 from editor.ui import UI
 import editor.objects
+import editor.gamecam
 import editor.widgets
 from editor.session import Session
 
 function inspector(Session app, float x, float y, float w, float h) -> void {
     UI u = app.ui
     app.g.rect(x, y, w, h, 0.0, app.t.panel)
+    if (app.camOn) {
+        gamecam.panel(app, x, y, w, h)
+        return
+    }
     Obj o = app.obj()
     if (o == null) {
         app.g.textCenter("고른 오브젝트가 없습니다", x, y, w, 80.0, 13.0, false, app.t.faint)
@@ -39,7 +44,7 @@ function inspector(Session app, float x, float y, float w, float h) -> void {
     u.hint(cx, cy, 20.0, 28.0, "활성. 끄면 게임에 나오지 않고 생성 블록으로만 만들어진다")
     if (active != o.active) { objects.setSeat(app, many, "active", active) }
     u.field("name:" + o.name, cx + 24.0, cy, iw - 58.0, 28.0, o.name, "이름")
-    app.g.frame(cx + iw - 28.0, cy, 28.0, 28.0, 3.0, o.color, app.t.faint, 1.0)
+    app.g.frame(cx + iw - 28.0, cy, 28.0, 28.0, app.t.round, o.color, app.t.faint, 1.0)
     u.spot("color", cx + iw - 28.0, cy, 28.0, 28.0)
     u.hint(cx + iw - 28.0, cy, 28.0, 28.0, "색 바꾸기")
     if (u.clicked(cx + iw - 28.0, cy, 28.0, 28.0)) { app.openPopup("color", cx, cy + 32.0) }

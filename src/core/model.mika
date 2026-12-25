@@ -4,6 +4,7 @@ import json
 import core.expr
 import core.blocks
 import core.vigor
+import core.camera
 import core.spray
 import core.gfx
 from core.expr import Names, Expr, Piece, Scope
@@ -90,6 +91,7 @@ class Scene {
     function init(string name) {
         string this.name = name
         string this.background = "#cfeeff"
+        camera.Camera this.camera = camera.Camera()     // 게임이 시작할 때의 카메라
         list<Obj> this.objects = []
     }
     function find(string name) -> Obj {
@@ -267,6 +269,10 @@ function sceneFrom(any v) -> Scene {
     if (bg != "") {
         s.background = bg
     }
+    any cam = v["camera"]
+    if (isDict(cam)) {
+        for id in cam { s.camera.set(id, cam[id] else 0.0) }
+    }
     for o in items(v["objects"]) {
         if (isDict(o)) {
             s.objects.push(objFrom(o))
@@ -413,6 +419,12 @@ function sceneTo(Scene s) -> any {
         objects.push(objTo(o, true))
     }
     dict<string:any> d = {"name": s.name, "background": s.background}
+    list<string> moved = s.camera.changed()
+    if (moved.len() > 0) {
+        dict<string:any> cam = {}
+        for id in moved { cam[id] = numValue(s.camera.get(id)) }
+        d["camera"] = cam
+    }
     d["objects"] = objects
     any out = d
     return out

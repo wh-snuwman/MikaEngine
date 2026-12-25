@@ -76,7 +76,7 @@ class Settings {
         this.toggle("실행", "warm", "미리 컴파일", "on", "코드 블록이 있는 게임을 쉬는 동안 컴파일해 둔다. 끄면 실행할 때만 한다")
 
         // 설정 화면에는 없지만 함께 저장하는 값: 영역마다의 배율과 계층 창
-        list<string> this.quiet = ["zone.계층", "zone.무대", "zone.속성", "zone.블록 목록", "zone.블록", "zone.코드", "zone.콘솔", "tree"]
+        list<string> this.quiet = ["zone.계층", "zone.속성", "zone.블록 목록", "zone.블록", "zone.코드", "zone.콘솔", "tree", "sourceGrid"]
         this.load()
     }
     function toggle(string tab, string id, string label, string def, string help) -> void {

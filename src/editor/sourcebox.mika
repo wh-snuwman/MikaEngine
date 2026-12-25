@@ -5,69 +5,154 @@ import editor.assets
 import editor.widgets
 from editor.session import Session
 
+// 창에서 고른 일. 목록을 다 그린 뒤에 한다
+class Wish {
+    function init() {
+        sources.Source this.gone = null
+        sources.Source this.used = null
+    }
+}
 function sourcesPopup(Session app) -> void {
     UI u = app.ui
-    if (!widgets.dialog(app, "소스 저장소", 720.0, 540.0)) { return }
+    if (!widgets.dialog(app, "소스 저장소", 900.0, 680.0)) { return }
     float x = app.popX + 18.0
     float y = app.popY + 58.0
     float w = app.boxW - 36.0
-    if (u.button(x, y, 140.0, 34.0, "파일 추가...", "main")) {
+    if (u.button(x, y, 120.0, 32.0, "파일 추가...", "main")) {
         assets.choose_(app, "source", "소스 추가", "그림, 소리, 3D 모델|*.png;*.jpg;*.jpeg;*.bmp;*.wav;*.mp3;*.glb;*.gltf;*.obj", "many")
     }
-    if (app.listening != "" && u.button(x + w - 92.0, y, 82.0, 34.0, "멈추기", "plain")) { assets.listen(app, null) }
-    app.g.text(app.g.fit("게임에서는 블록이나 코드로 로드한 뒤에 보이고 들립니다", 13.0, false, w - 260.0), x + 156.0, y + 8.0, 13.0, app.t.dim)
-    y += 46.0
+    bool grid = app.set.on("sourceGrid")
+    if (u.button(x + w - 172.0, y, 84.0, 32.0, "리스트 보기", grid ? "ghost" : "pick") && grid) { app.set.set("sourceGrid", "off") }
+    if (u.button(x + w - 84.0, y, 84.0, 32.0, "격자 보기", grid ? "pick" : "ghost") && !grid) { app.set.set("sourceGrid", "on") }
+    float room = w - 320.0
+    if (app.listening != "") {
+        room -= 80.0
+        if (u.button(x + w - 252.0, y, 72.0, 32.0, "멈추기", "plain")) { assets.listen(app, null) }
+    }
+    app.g.text(app.g.fit("${app.srcs.all.len()}개. 게임에서는 블록이나 코드로 로드한 뒤에 보이고 들립니다", 13.0, false, room), x + 134.0, y + 7.0, 13.0, app.t.dim)
+    y += 44.0
     float h = app.popY + app.boxH - 14.0 - y
     if (app.srcs.all.len() == 0) {
         app.g.textCenter("저장된 소스가 없습니다", x, y + h / 2.0 - 30.0, w, 24.0, 14.0, true, app.t.ink)
         app.g.textCenter("파일을 추가하거나 창으로 끌어다 놓으세요", x, y + h / 2.0, w, 24.0, 13.0, false, app.t.dim)
         return
     }
-    float content = float(app.srcs.all.len()) * 56.0
+    Wish wish = Wish()
+    if (grid) { cells(app, wish, x, y, w, h) } else { rows(app, wish, x, y, w, h) }
+    if (wish.gone != null) { assets.removeSource(app, wish.gone) }
+    if (wish.used != null) {
+        app.closePopup()
+        assets.sourceObject(app, wish.used)
+    }
+}
+// 한 줄에 하나씩. 이름을 바로 고친다
+function rows(Session app, Wish wish, float x, float y, float w, float h) -> void {
+    UI u = app.ui
+    float each = 40.0
+    float content = float(app.srcs.all.len()) * each
     float at = u.scroll("sources", x, y, w, h, content)
     app.g.clip(x, y, w, h)
-    sources.Source gone = null
-    sources.Source used = null
     for i in (0..app.srcs.all.len() - 1) {
         sources.Source s = app.srcs.all[i]
-        float ry = y + float(i) * 56.0 - at
-        if (ry > y + h || ry < y - 56.0) { continue }
-        app.g.frame(x, ry, w - 10.0, 50.0, 10.0, app.t.edit, app.t.line, 1.0)
-        bool sound = sources.isSound(s.file)
-        bool model = sources.isModel(s.file)
-        if (model) { app.g.textCenter("3D", x + 11.0, ry + 11.0, 38.0, 28.0, 14.0, true, app.t.main) } else if (sound) { app.g.textCenter("♪", x + 11.0, ry + 11.0, 38.0, 28.0, 20.0, true, app.t.main) } else { widgets.sourceThumb(app, s, x + 30.0, ry + 25.0, 38.0) }
-        app.g.mono("#${s.id}", x + 60.0, ry + 16.0, 13.0, app.t.faint)
-        string name = u.field("source:${s.id}", x + 108.0, ry + 9.0, 220.0, 32.0, s.name, "이름")
-        if (u.doneId == "source:${s.id}") {
-            u.doneId = ""
-            assets.renameSource(app, s, u.doneText)
-        } else if (u.submitted && u.focus == "source:${s.id}") {
-            assets.renameSource(app, s, name)
-            u.stopEdit()
-            u.doneId = ""
-        }
-        app.g.text(app.g.fit(s.file, 12.0, false, w - 340.0 - 214.0), x + 340.0, ry + 16.0, 12.0, app.t.faint)
-        u.spot("use:" + s.name, x + w - 208.0, ry + 9.0, 112.0, 32.0)
-        if (sound) {
-            if (u.button(x + w - 208.0, ry + 9.0, 112.0, 32.0, "들어 보기", app.listening == s.file ? "pick" : "plain")) { assets.listen(app, s) }
-        } else if (model && !app.p.space) {
-            app.g.textCenter("3D 전용", x + w - 208.0, ry + 9.0, 112.0, 32.0, 12.0, false, app.t.faint)
-        } else if (u.button(x + w - 208.0, ry + 9.0, 112.0, 32.0, "오브젝트로", "plain")) {
-            used = s
-        }
-        bool sure = app.sure == s.id
-        u.spot("drop:" + s.name, x + w - 90.0, ry + 9.0, 72.0, 32.0)
-        if (u.button(x + w - 90.0, ry + 9.0, 72.0, 32.0, sure ? "확인" : "삭제", sure ? "stop" : "ghost")) {
-            if (sure) { gone = s } else { app.sure = s.id }
-        }
+        float ry = y + float(i) * each - at
+        if (ry > y + h || ry < y - each) { continue }
+        if (u.over(x, ry, w - 10.0, each)) { app.g.rect(x, ry, w - 10.0, each, 0.0, app.t.edit) }
+        app.g.rect(x, ry + each - 1.0, w - 10.0, 1.0, 0.0, app.t.line)
+        widgets.sourceThumb(app, s, x + 22.0, ry + each / 2.0, 34.0)
+        app.g.mono("#${s.id}", x + 48.0, ry + 11.0, 12.0, app.t.faint)
+        naming(app, s, x + 90.0, ry + 5.0, 260.0)
+        app.g.text(app.g.fit(s.file, 12.0, false, w - 362.0 - 192.0), x + 362.0, ry + 11.0, 12.0, app.t.faint)
+        deeds(app, s, wish, x + w - 180.0, ry + 5.0)
     }
     app.g.unclip()
     u.scrollBar("sources", x + w - 5.0, y, h, at, content)
-    if (gone != null) { assets.removeSource(app, gone) }
-    if (used != null) {
-        app.closePopup()
-        assets.sourceObject(app, used)
+}
+// 그림을 크게 늘어놓는다. 고른 것의 이름과 단추는 아래 줄에 나온다
+function cells(Session app, Wish wish, float x, float y, float w, float h) -> void {
+    UI u = app.ui
+    float foot = 46.0
+    h -= foot
+    int across = maxInt(int((w - 10.0) / 104.0), 1)
+    float wide = floor((w - 10.0) / float(across))
+    float tall = 112.0
+    float content = float((app.srcs.all.len() + across - 1) / across) * tall
+    float at = u.scroll("sources", x, y, w, h, content)
+    app.g.clip(x, y, w, h)
+    for i in (0..app.srcs.all.len() - 1) {
+        sources.Source s = app.srcs.all[i]
+        float cx = x + float(i % across) * wide
+        float cy = y + float(i / across) * tall - at
+        if (cy > y + h || cy < y - tall) { continue }
+        bool on = app.sourceAt == s.id
+        bool hot = u.over(cx, cy, wide - 6.0, tall - 6.0) && u.over(x, y, w, h)
+        u.spot("source:" + s.name, cx, cy, wide - 6.0, tall - 6.0)
+        app.g.frame(cx, cy, wide - 6.0, tall - 6.0, app.t.round, on || hot ? app.t.soft : app.t.edit, on ? app.t.main : (hot ? app.t.faint : app.t.edit), 1.0)
+        widgets.sourceThumb(app, s, cx + wide / 2.0 - 3.0, cy + 43.0, 76.0)
+        app.g.textCenter(app.g.fit(s.name, 12.0, false, wide - 16.0), cx, cy + 83.0, wide - 6.0, 18.0, 12.0, false, on ? app.t.bright : app.t.ink)
+        if (!hot) { continue }
+        u.tip = "#${s.id} ${s.file}"
+        if (!u.pressed) { continue }
+        u.stopEdit()
+        finish(app)
+        app.sourceAt = s.id
+        app.sure = 0
+        if (u.double && !sources.isSound(s.file) && (app.p.space || !sources.isModel(s.file))) { wish.used = s }
     }
+    app.g.unclip()
+    u.scrollBar("sources", x + w - 5.0, y, h, at, content)
+    float fy = y + h
+    app.g.rect(x, fy, w, 1.0, 0.0, app.t.line)
+    sources.Source s = null
+    for each in app.srcs.all {
+        if (each.id == app.sourceAt) { s = each }
+    }
+    if (s == null) {
+        app.g.text("소스를 누르면 이름을 바꾸거나 지울 수 있습니다. 두 번 누르면 오브젝트가 됩니다", x, fy + 17.0, 12.0, app.t.dim)
+        return
+    }
+    app.g.mono("#${s.id}", x, fy + 18.0, 12.0, app.t.faint)
+    naming(app, s, x + 44.0, fy + 12.0, 260.0)
+    app.g.text(app.g.fit(s.file, 12.0, false, w - 316.0 - 192.0), x + 316.0, fy + 18.0, 12.0, app.t.faint)
+    deeds(app, s, wish, x + w - 170.0, fy + 12.0)
+}
+// 다른 소스를 누르면 이름 칸이 사라진다. 고치던 이름을 먼저 옮긴다
+function finish(Session app) -> void {
+    for s in app.srcs.all {
+        if (app.ui.doneId != "source:${s.id}") { continue }
+        app.ui.doneId = ""
+        assets.renameSource(app, s, app.ui.doneText)
+        return
+    }
+}
+function naming(Session app, sources.Source s, float x, float y, float w) -> void {
+    UI u = app.ui
+    string id = "source:${s.id}"
+    string name = u.field(id, x, y, w, 30.0, s.name, "이름")
+    if (u.doneId == id) {
+        u.doneId = ""
+        assets.renameSource(app, s, u.doneText)
+    } else if (u.submitted && u.focus == id) {
+        assets.renameSource(app, s, name)
+        u.stopEdit()
+        u.doneId = ""
+    }
+}
+// 소스 하나로 할 수 있는 일
+function deeds(Session app, sources.Source s, Wish wish, float x, float y) -> void {
+    UI u = app.ui
+    if (sources.isSound(s.file)) {
+        if (u.button(x, y, 100.0, 30.0, "들어 보기", app.listening == s.file ? "pick" : "plain")) { assets.listen(app, s) }
+    } else if (sources.isModel(s.file) && !app.p.space) {
+        app.g.textCenter("3D 전용", x, y, 100.0, 30.0, 12.0, false, app.t.faint)
+    } else if (u.button(x, y, 100.0, 30.0, "오브젝트로", "plain")) {
+        wish.used = s
+    }
+    u.spot("use:" + s.name, x, y, 100.0, 30.0)
+    bool sure = app.sure == s.id
+    if (u.button(x + 104.0, y, 60.0, 30.0, sure ? "확인" : "삭제", sure ? "stop" : "ghost")) {
+        if (sure) { wish.gone = s } else { app.sure = s.id }
+    }
+    u.spot("drop:" + s.name, x + 104.0, y, 60.0, 30.0)
 }
 function openSources(Session app) -> void {
     app.sure = 0

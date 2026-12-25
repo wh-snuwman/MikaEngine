@@ -1,0 +1,84 @@
+// 3D 모델의 작은 그림. 화면 밖에서 한 번 그려 두고 그림처럼 쓴다
+import graphics
+import core.gfx
+from editor.session import Session
+
+// 이 모델의 그림. 아직 없으면 -1을 주고 다음 프레임에 그린다
+function of(Session app, string path, float size) -> int {
+    string key = keyOf(path, size * app.g.scale > 48.0 ? 192 : 64)
+    if (key in app.thumbs) { return app.thumbs[key] }
+    if (!(key in app.thumbAsks)) { app.thumbAsks.push(key) }
+    return -1
+}
+function keyOf(string path, int size) -> string { return "${size}|${path}" }
+// 가운데가 (cx, cy)인 자리에 모델을 보인다. 그릴 수 없는 모델은 글자로
+function draw(Session app, string path, float cx, float cy, float size) -> void {
+    int handle = of(app, path, size)
+    if (handle >= 0) { app.g.imageAt(handle, cx, cy, size, size, 0.0, 1.0, false) } else {
+        app.g.textCenter("3D", cx - size / 2.0, cy - size / 2.0, size, size, maxFloat(minFloat(size * 0.36, 18.0), 10.0), true, app.t.faint)
+    }
+}
+// 기다리는 것 하나를 그린다. 큰 모델은 읽는 데 오래 걸려서 한 프레임에 하나만 한다
+function work(Session app) -> void {
+    if (app.thumbAsks.len() == 0) { return }
+    string key = app.thumbAsks[0]
+    // 화면에서 사라진 것까지 그리지 않게 비우고, 보이는 것은 이번 프레임에 다시 부탁받는다
+    app.thumbAsks = []
+    string path = key[key.indexOf("|") + 1:]
+    bool had = path in app.g.models
+    int model = app.g.model(path)
+    app.thumbs[key] = model < 0 ? -1 : picture(app.g, model, key.startsWith("64|") ? 64 : 192)
+    // 장면에서 쓰지 않는 모델까지 들고 있지 않는다
+    if (!had && model >= 0) { app.g.forgetModel(path) }
+}
+function picture(gfx.Gfx g, int model, int size) -> int {
+    int sheet = graphics.createRenderTarget(size, size)
+    if (sheet < 0) { return -1 }
+    list<float> box = g.modelBox(model)
+    float wide = sqrt(box[3] * box[3] + box[4] * box[4] + box[5] * box[5])
+    g.applyClip()
+    graphics.setRenderTarget(sheet)
+    // 비치는 가장자리가 검게 물들지 않게 회색으로 비운다
+    graphics.clear(0.5, 0.5, 0.52, 0.0)
+    graphics.begin3D()
+    // 앞에서 살짝 오른쪽 위로 비켜서 본다
+    float away = wide * 2.05
+    graphics.setCamera3D(box[0] + away * 0.46, box[1] + away * 0.36, box[2] + away * 0.81, box[0], box[1], box[2], 28.0)
+    graphics.setCameraRange3D(away * 0.02, away * 4.0)
+    graphics.setCameraRoll3D(0.0)
+    graphics.setAmbientLight(0.52, 0.53, 0.58)
+    graphics.setSunLight(-0.45, -0.75, -0.5, 0.8, 0.78, 0.72)
+    graphics.setBounceLight3D(-1.0, 0.0, 0.0)
+    graphics.clearPointLights()
+    graphics.clearSky3D()
+    graphics.setAir3D(0.0, 0.0, 0.0)
+    graphics.setFog3D(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    graphics.setShadows3D(0.0, 256, 0, 0.0)
+    graphics.setTone3D(0.0, 0.0)
+    graphics.setOcclusion3D(0.0, 0.0)
+    graphics.setDetail3D(0.0)
+    graphics.drawModel(model, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0)
+    graphics.end3D()
+    graphics.setRenderTarget(-1)
+    int out = graphics.renderTargetTexture(sheet)
+    graphics.destroyRenderTarget(sheet)
+    g.applyClip()
+    return out
+}
+// 다른 프로젝트를 열 때
+function clear(Session app) -> void {
+    for key in app.thumbs {
+        if (app.thumbs[key] >= 0) { graphics.unloadImage(app.thumbs[key]) }
+    }
+    app.thumbs = {}
+    app.thumbAsks = []
+}
+// 파일이 바뀌었거나 사라졌다
+function forget(Session app, string path) -> void {
+    for size in [64, 192] {
+        string key = keyOf(path, size)
+        if (!(key in app.thumbs)) { continue }
+        if (app.thumbs[key] >= 0) { graphics.unloadImage(app.thumbs[key]) }
+        app.thumbs.remove(key)
+    }
+}

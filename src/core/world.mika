@@ -10,6 +10,7 @@ from core.sound import Sound
 import core.sources
 import core.solid
 import core.vigor
+import core.camera
 import core.spray
 import core.menu
 import MikaMath
@@ -143,6 +144,9 @@ class Space {
         float this.grid = 0.0           // 편집 화면 바닥의 눈금 간격
     }
     function reset() -> void {}                                 // 장면이 바뀌었다
+    function stand(camera.Camera c) -> void {}                  // 카메라를 장면이 정한 자리에
+    function forget(string path) -> void {}                     // 지운 모델의 모양을 버린다
+    function inherit(Space old) -> void {}                      // 편집 화면을 새로 만들 때 읽어 둔 모델의 모양을 물려받는다
     function prepare(Actor a) -> void {}
     function physics() -> void {}
     function follow() -> void {}                                // 한 틱의 카메라
@@ -150,6 +154,7 @@ class Space {
     function under(Actor a) -> bool { return false }            // 마우스가 가리키는가
     function pick() -> Actor { return null }                    // 마우스가 가리키는 맨 앞의 것
     function pickAt(float x, float y) -> Actor { return null }
+    function pickAll(float x, float y) -> list<Actor> { return [] }     // 그 자리에 겹친 것 모두. 가까운 것부터
     function wire(Gfx g, Actor a, float cx, float cy, float s, string hex, bool body) -> void { }
     function inView(Actor a) -> bool { return false }
     function gap(Actor a, Actor b) -> float { return 0.0 }
@@ -1435,6 +1440,8 @@ class World {
         float this.now = 0.0
         float this.rest = 0.0
         float this.between = 1.0
+        camera.Camera this.camera = camera.Camera()     // 장면이 시작할 때의 카메라
+        list<float> this.desk = []      // 편집 화면: 화면에 고정한 것을 놓을 가운데 x, y와 배율. 바탕도 편집기가 칠한다
         float this.camX = 0.0
         float this.camY = 0.0
         float this.zoom = 1.0
@@ -1695,13 +1702,22 @@ class World {
         this.ended = ""
         this.space.reset()
         this.input.lockFor = 0.0
+        this.camera = camera.Camera()
         this.build(name)
+        this.stand()
         if (withCode) {
             for a in this.actors {
                 this.fire(a, "on_start", "")
                 this.begin(a)
             }
         }
+    }
+    // 장면이 정한 자리에 카메라를 세운다
+    function stand() -> void {
+        camera.Camera c = this.camera
+        this.camX = c.get("x")
+        this.camY = c.get("y")
+        if (this.space.on) { this.space.stand(c) } else { this.zoom = c.get("zoom") / 100.0 }
     }
     function start(string scene) -> void {
         this.now = 0.0
@@ -3012,7 +3028,7 @@ class World {
         if (this.space.on) { this.space.draw(g, x, y, w, h) }
         float z = s * this.zoom
         g.clip(x, y, w, h)
-        if (!this.space.on) { g.rect(x, y, w, h, 0.0, this.background) }
+        if (!this.space.on && this.desk.len() == 0) { g.rect(x, y, w, h, 0.0, this.background) }
         float mx = x + w / 2.0
         float my = y + h / 2.0
         float cx = mx - this.camX * z
@@ -3042,7 +3058,7 @@ class World {
         }
         for a in all {
             if (a.visible && a.fixed) {
-                this.drawActor(g, a, mx, my, s, true)
+                if (this.desk.len() == 3) { this.drawActor(g, a, this.desk[0], this.desk[1], this.desk[2], true) } else { this.drawActor(g, a, mx, my, s, true) }
             }
         }
         if (this.boxes) {

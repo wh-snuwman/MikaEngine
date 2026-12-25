@@ -11,7 +11,9 @@ import editor.saving
 import editor.sync
 import editor.player
 import editor.assets
-from editor.session import Session, Orbit
+import editor.thumbs
+from editor.scenecam import SceneCamera
+from editor.session import Session
 
 // 예전 형식(project.json)은 Mika 파일로 바꾸고, 원본은 project.old.json으로 남긴다
 function convert(string folder, Catalog cat) -> Project {
@@ -46,7 +48,9 @@ function open(Session app, string folder) -> bool {
     app.looked = 0
     app.sceneAt = 0
     app.untouched = false
-    app.orbit = Orbit()
+    app.look = SceneCamera()
+    thumbs.clear(app)
+    app.camOn = false
     app.srcs = sources.Shelf(folder)
     assets.adoptImages(app)
     app.pickFirst()
@@ -129,6 +133,24 @@ function create(Session app, string sample, bool space) -> void {
     if (!file.isDir(path + "/sources")) { file.mkdir(path + "/sources") else false }
     open(app, path)
 }
+// 게임의 이름. 창 제목과 내보내는 파일에 쓰인다. 폴더는 다른 프로그램이 쓰고 있을 수 있어 그대로 둔다
+function rename(Session app, string name) -> void {
+    name = name.replace("\"", "").trim()
+    if (name == "" || name == app.p.name) { return }
+    app.p.name = name
+    saving.retitle(app)
+    app.touched = true
+    app.say("프로젝트 이름을 바꿨어요: " + name)
+}
+// 프로젝트 목록에 보일 줄: 게임의 이름, 폴더가 다르면 폴더도
+function listed(list<string> folders) -> list<string> {
+    list<string> out = []
+    for f in folders {
+        string name = store.titleOf(file.read("projects/${f}/project.mika") else "")
+        out.push(name == "" || name == f ? f : "${name}\t${f}")
+    }
+    return out
+}
 // 바뀐 것이 있으면 되돌리기 목록에 올리고 곧 저장한다
 function commit(Session app) -> void {
     if (!app.touched) { return }
@@ -179,6 +201,7 @@ function undo(Session app, bool back) -> void {
     // 이름이 바뀐 것을 되돌렸으면 같은 자리의 오브젝트를 고른다
     if (app.obj() == null && at < app.scene().objects.len()) { app.picked = app.scene().objects[at].name }
     if (app.obj() == null) { app.pickFirst() }
+    saving.retitle(app)
     saveLater(app)
 }
 // 방금 쓴 파일은 여는 데만 0.2초까지 걸릴 때가 있어서(백신 검사) 다른 스레드에서 읽는다

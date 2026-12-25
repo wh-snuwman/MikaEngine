@@ -54,6 +54,8 @@ class UI {
         bool this.released = false
         bool this.rightPressed = false
         bool this.rightWas = false
+        bool this.middlePressed = false
+        bool this.middleWas = false
         float this.wheel = 0.0
         string this.typed = ""
         // 창이 여럿이어도 마우스는 한 창(hand)에만 있다. 끄는 동안은 누른 창에 남는다
@@ -116,6 +118,8 @@ class UI {
         float this.fakeY = 0.0
         bool this.fakeDown = false
         bool this.fakeRight = false
+        bool this.fakeMiddle = false
+        list<int> this.fakeHolds = []
         string this.fakeText = ""
         list<int> this.fakeKeys = []
         bool this.fakeCtrl = false
@@ -210,7 +214,7 @@ class UI {
             // 누른 창이 확실하면 그 창이다
             for f in this.faces {
                 graphics.setActiveWindow(f.handle)
-                if (graphics.mouseDown(0) || graphics.mouseDown(1)) { this.hand = f.id }
+                if (graphics.mouseDown(0) || graphics.mouseDown(1) || graphics.mouseDown(2)) { this.hand = f.id }
             }
         }
         Face h = this.face(this.hand)
@@ -231,15 +235,17 @@ class UI {
     function begin() -> void {
         bool was = this.down
         bool right = false
+        bool middle = false
         this.keys = []
         this.spots = {}
         this.spotAt = {}
-        this.point(this.down || this.rightWas)
+        this.point(this.down || this.rightWas || this.middleWas)
         this.mx = this.handX
         this.my = this.handY
         if (this.fake) {
             this.down = this.fakeDown
             right = this.fakeRight
+            middle = this.fakeMiddle
             this.typed = this.fakeText
             this.compose = this.fakeCompose
             this.keys = this.fakeKeys
@@ -254,6 +260,7 @@ class UI {
         } else {
             this.down = this.hand >= 0 && graphics.mouseDown(0)
             right = this.hand >= 0 && graphics.mouseDown(1)
+            middle = this.hand >= 0 && graphics.mouseDown(2)
             this.front = false
             for f in this.faces {
                 if (!f.ime.watch()) { continue }
@@ -314,6 +321,8 @@ class UI {
         }
         this.rightPressed = right && !this.rightWas
         this.rightWas = right
+        this.middlePressed = middle && !this.middleWas
+        this.middleWas = middle
         // 조합을 끝낸 글자와 그 뒤의 Enter, 화살표가 같은 프레임에 온다. 글자가 먼저다
         this.flush = ""
         if (this.keys.len() > 0 && this.typed > "~") {
@@ -366,6 +375,15 @@ class UI {
         this.bars = []
     }
     function key(int code) -> bool { return code in this.keys }
+    // 글을 쓰지 않는 동안 누르고 있는 키
+    function holds(int code) -> bool {
+        if (this.focus != "") { return false }
+        if (this.fake) { return code in this.fakeHolds }
+        this.keyed()
+        bool on = this.front && graphics.keyPressed(code)
+        this.unkeyed()
+        return on
+    }
 
     function over(float x, float y, float w, float h) -> bool {
         if (!this.live || this.mx < x || this.mx >= x + w || this.my < y || this.my >= y + h) {
@@ -393,9 +411,9 @@ class UI {
         bool hot = this.over(x, y, w, h) && kind != "off"
         this.spot(label, x, y, w, h)
         string fill = kind == "main" ? this.t.main : (kind == "go" ? this.t.go : (kind == "stop" ? this.t.stopFill : (kind == "pick" ? this.t.pick : this.t.soft)))
-        if (kind != "ghost" && kind != "off" || hot) { this.g.rect(x, y, w, h, 4.0, fill) }
-        if (kind == "main") { this.g.rectAlpha(x, y, w, h, 4.0, this.t.shadow, 0.42) }
-        if (hot && kind != "ghost") { this.g.rectAlpha(x, y, w, h, 4.0, this.t.bright, 0.08) }
+        if (kind != "ghost" && kind != "off" || hot) { this.g.rect(x, y, w, h, this.t.round, fill) }
+        if (kind == "main") { this.g.rectAlpha(x, y, w, h, this.t.round, this.t.shadow, 0.42) }
+        if (hot && kind != "ghost") { this.g.rectAlpha(x, y, w, h, this.t.round, this.t.bright, 0.08) }
         string ink = kind == "off" ? this.t.faint : (kind == "main" || kind == "go" || kind == "stop" || kind == "pick" ? this.t.bright : (kind == "ghost" && !hot ? this.t.dim : this.t.ink))
         bool bold = kind == "main" || kind == "go" || kind == "stop"
         if (icon == "") {
@@ -415,7 +433,7 @@ class UI {
             float cx = x + each * float(i)
             bool hot = this.over(cx, y, each, h)
             this.spot(labels[i], cx, y, each, h)
-            if (hot) { this.g.rect(cx, y, each, h, 3.0, this.t.soft) }
+            if (hot) { this.g.rect(cx, y, each, h, this.t.round, this.t.soft) }
             if (i == on) { this.g.rect(cx + 5.0, y + h - 2.0, each - 10.0, 2.0, 0.0, this.t.main) }
             this.g.textCenter(labels[i], cx, y, each, h, 13.0, false, i == on ? this.t.main : (hot ? this.t.ink : this.t.dim))
             if (hot && this.pressed) { on = i }
@@ -429,7 +447,7 @@ class UI {
         float w = 22.0 + this.g.textWidth(label, 13.0, false)
         bool hot = this.over(x, y, w, 22.0)
         this.spot(label, x, y, w, 22.0)
-        this.g.frame(x, y + 3.0, 15.0, 15.0, 3.0, on ? this.t.main : this.t.soft, on ? this.t.main : this.t.faint, 1.0)
+        this.g.frame(x, y + 3.0, 15.0, 15.0, this.t.round, on ? this.t.main : this.t.soft, on ? this.t.main : this.t.faint, 1.0)
         if (on) {
             Color white = this.g.color(this.t.bg)
             this.g.shapeAt(0, x + 5.4, y + 11.6, 5.0, 1.8, -45.0, white, 1.0, 1.0, white, 0.0)
@@ -447,6 +465,11 @@ class UI {
         this.buffer = value
         this.caret = value.len()
         this.all = true
+    }
+    // 쓰던 것을 버리고 그만둔다
+    function dropEdit() -> void {
+        this.focus = ""
+        this.all = false
     }
     function stopEdit() -> void {
         if (this.focus != "") {
@@ -529,7 +552,7 @@ class UI {
             }
             shown = this.buffer[0:this.caret] + mark + this.buffer[this.caret:]
         }
-        this.g.frame(x, y, w, h, 4.0, on ? this.t.bg : this.t.soft, on ? this.t.main : (hot ? this.t.faint : this.t.soft), 1.0)
+        this.g.frame(x, y, w, h, this.t.round, on ? this.t.bg : this.t.soft, on ? this.t.main : (hot ? this.t.faint : this.t.soft), 1.0)
         this.g.clip(x + 3.0, y, w - 6.0, h)
         float ty = y + (h - size) / 2.0 - 1.0
         float shift = 0.0
@@ -591,7 +614,7 @@ class UI {
         float x = minFloat(this.mx + 12.0, this.g.width() - w - 6.0)
         float y = this.my + 20.0
         if (y > this.g.height() - 34.0) { y = this.my - 34.0 }
-        this.g.frame(x, y, w, 27.0, 7.0, this.t.tip, this.t.line, 1.0)
+        this.g.frame(x, y, w, 27.0, this.t.round, this.t.tip, this.t.line, 1.0)
         this.g.text(this.tip, x + 8.0, y + 5.0, 13.0, this.t.ink)
     }
 }

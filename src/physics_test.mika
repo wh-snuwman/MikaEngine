@@ -393,6 +393,29 @@ for yaw in [0.0, 70.0, -140.0] {
     t.ok("가리킨 것을 고른다", hit != null && hit.name == "a")
 }
 
+// 겹친 것은 가까운 것부터. 감싸는 큰 것 안에 있어도 앞에 보이는 작은 것이 먼저다
+w = deep(`[{"name":"큰 벽","shape":"box","w":800,"h":800,"d":20,"z":-200},{"name":"작은 공","shape":"sphere","w":40,"h":40,"d":40},{"name":"방","shape":"box","w":9000,"h":9000,"d":9000}]`)
+w.space.eye.x = 0.0
+w.space.eye.y = 0.0
+w.space.eye.z = 500.0
+w.space.eye.yaw = 0.0
+w.space.eye.pitch = 0.0
+w.space.eye.aim()
+list<string> order = []
+for each in w.space.pickAll(0.0, 0.0) { order.push(each.name) }
+t.ok("겹친 것의 차례 ${",".join(order)}", ",".join(order) == "작은 공,큰 벽,방")
+order = []
+for each in w.space.pickAll(0.0, 60.0) { order.push(each.name) }
+t.ok("비껴 보면 공은 빠진다 ${",".join(order)}", ",".join(order) == "큰 벽,방")
+
+// 장면이 정한 카메라에서 시작한다
+w = deep(`[{"name":"a","shape":"box"}]`)
+w.camera.set("x", 120.0)
+w.camera.set("yaw", 90.0)
+w.camera.set("distance", 400.0)
+w.stand()
+t.ok("장면의 카메라 ${w.space.eye.x} ${w.space.eye.z}", fabs(w.space.eye.x - 120.0) > 100.0 && fabs(w.space.eye.z) < 1.0)
+
 // 세워 둔 그림은 상자의 앞면과 똑같이 돈다
 var room = space.Space3D(w)
 for turn in [[0.0, 0.0, 30.0], [20.0, 50.0, -70.0], [-80.0, 130.0, 160.0], [90.0, 40.0, 20.0], [0.0, 90.0, 45.0]] {

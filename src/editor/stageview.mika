@@ -7,12 +7,15 @@ from editor.ui import UI
 import editor.player
 import editor.objects
 import editor.stage3d
+import editor.navigate
+import editor.gamecam
+from editor.scenecam import SceneCamera
 from editor.session import Session
 
 // 상단 가운데 실행 및 확대
 function playBar(Session app, float x, float y, float w) -> void {
     bool run = app.running()
-    app.g.rect(x, y, 32.0, 32.0, 4.0, run ? app.t.stopFill : app.t.go)
+    app.g.rect(x, y, 32.0, 32.0, app.t.round, run ? app.t.stopFill : app.t.go)
     if (chrome.tool(app, run ? 9 : 8, run ? "정지" : "실행", x, y, false)) {
         if (run) { player.stop(app) } else { player.play(app, false) }
     }
@@ -23,205 +26,428 @@ function playBar(Session app, float x, float y, float w) -> void {
 }
 function refreshPreview(Session app) -> void {
     if (app.stale || app.preview == null) {
+        Runner old = app.preview
         app.preview = Runner(app.p, app.folder, app.cat, app.sound)
+        if (old != null && old.folder == app.folder) { app.preview.space.inherit(old.space) }
         app.preview.everything = true
         app.preview.anySource = true
         app.preview.resetVars()
         app.preview.load(app.scene().name, false)
         for o in app.scene().objects {
-            if (o.active && !o.hidden) { continue }
+            if (o.active && !o.hidden && (!o.fixed || !app.p.space || app.look.hud)) { continue }
             for a in app.preview.group(o.name) { a.visible = false }
         }
         app.stale = false
     }
 }
 function stage(Session app, float x, float y, float w, float h) -> void {
+    app.g.rect(x, y, w, h, 0.0, app.t.screen)
+    if (app.running()) { playing(app, x, y, w, h) } else { editing(app, x, y, w, h) }
+}
+
+// ---- 실행하는 동안 ----
+
+// 게임은 언제나 창에 꼭 맞춘다
+function playing(Session app, float x, float y, float w, float h) -> void {
     UI u = app.ui
     float s = maxFloat(minFloat(w / float(app.p.width), h / float(app.p.height)), 0.01)
-    // 편집할 때만 키우고 옮긴다. 게임은 언제나 화면에 맞춘다
-    bool space = app.p.space
-    float k = app.running() || space ? 1.0 : app.zoneOf("무대")
-    s *= k
+    app.look.mode = ""
     app.sw = float(app.p.width) * s
     app.sh = float(app.p.height) * s
-    float farX = maxFloat((app.sw - w) / 2.0, 0.0)
-    float farY = maxFloat((app.sh - h) / 2.0, 0.0)
-    if (!u.down) { app.panning = false }
-    if (u.space && u.pressed && !app.running() && u.over(x, y, w, h)) {
-        app.panning = true
-        app.panFromX = u.mx - app.panX
-        app.panFromY = u.my - app.panY
-        u.pressed = false
-    }
-    if (app.panning) {
-        app.panX = u.mx - app.panFromX
-        app.panY = u.my - app.panFromY
-    }
-    if (!app.running()) {
-        app.panX = maxFloat(minFloat(app.panX, farX), 0.0 - farX)
-        app.panY = maxFloat(minFloat(app.panY, farY), 0.0 - farY)
-    }
-    app.sx = x + (w - app.sw) / 2.0 + (k == 1.0 ? 0.0 : app.panX)
-    app.sy = y + (h - app.sh) / 2.0 + (k == 1.0 ? 0.0 : app.panY)
-    app.g.rect(x, y, w, h, 0.0, app.t.screen)
-    float wx = (u.mx - app.sx - app.sw / 2.0) / s
-    float wy = (app.sy + app.sh / 2.0 - u.my) / s
-    bool over = u.over(app.sx, app.sy, app.sw, app.sh) && u.over(x, y, w, h)
+    app.sx = x + (w - app.sw) / 2.0
+    app.sy = y + (h - app.sh) / 2.0
     u.spot("stage", app.sx + app.sw / 2.0 - 2.0, app.sy + app.sh / 2.0 - 2.0, 4.0, 4.0)
-    if (app.world != null) {
-        Runner run = app.world
-        u.keyed()
-        run.input.read(u.focus == "" && app.popup == "" && !u.fake)
-        u.unkeyed()
-        if (u.away()) {
-            // 다른 창을 가리키는 동안은 마지막 자리에 있는 것으로 둔다
-            wx = run.input.mouseX
-            wy = run.input.mouseY
-        }
-        for k in app.held { run.input.held[k] = true }
-        if (run.input.moved) {
-            // 게임이 포인터를 옮겼다. 편집기가 아는 포인터 자리도 함께 옮긴다
-            wx = run.input.mouseX
-            wy = run.input.mouseY
-            u.mx = app.sx + app.sw / 2.0 + wx * s
-            u.my = app.sy + app.sh / 2.0 - wy * s
-            over = u.over(app.sx, app.sy, app.sw, app.sh) && u.over(x, y, w, h)
-            run.input.window = u.focus == "" && app.popup == "" && !u.fake ? u.face(u.at).window : 0
-            run.input.warp((app.sx + app.sw / 2.0) * app.g.scale, (app.sy + app.sh / 2.0) * app.g.scale, s * app.g.scale)
-            run.input.window = 0
-        }
-        run.input.mouseX = wx
-        run.input.mouseY = wy
-        run.input.down = u.down && over
-        run.input.rightHeld = u.rightWas && over
-        if (u.rightPressed && over) { run.input.rightClicked = true }
-        if (u.pressed && over) {
-            u.stopEdit()
-            run.input.clicked = true
-        }
-        app.g.bump = 0.0
-        run.draw(app.g, app.sx, app.sy, app.sw, app.sh)
-        app.g.bump = 2.0
-        return
-    }
-    refreshPreview(app)
-    if (space) { stage3d.camera(app, x, y, w, h) }
-    app.g.bump = 0.0
-    app.g.clip(x, y, w, h)
-    app.preview.draw(app.g, app.sx, app.sy, app.sw, app.sh)
-    app.g.unclip()
-    app.g.bump = 2.0
-    if (app.running()) {
+    if (app.world == null) {
+        refreshPreview(app)
+        gamecam.screen(app, app.sx, app.sy, app.sw, app.sh)
         app.g.rectAlpha(app.sx, app.sy, app.sw, app.sh, 0.0, app.t.screen, 0.72)
         string text = app.buildFor == "play" ? "컴파일하는 중  ${int(time.now() - app.buildStart)}초" : "실행 중"
         app.g.textCenter(text, app.sx, app.sy, app.sw, app.sh, 14.0, false, app.t.ink)
         return
     }
-    Obj o = app.obj()
+    float wx = (u.mx - app.sx - app.sw / 2.0) / s
+    float wy = (app.sy + app.sh / 2.0 - u.my) / s
+    bool over = u.over(app.sx, app.sy, app.sw, app.sh)
+    Runner run = app.world
+    u.keyed()
+    run.input.read(u.focus == "" && app.popup == "" && !u.fake)
+    u.unkeyed()
+    if (u.away()) {
+        // 다른 창을 가리키는 동안은 마지막 자리에 있는 것으로 둔다
+        wx = run.input.mouseX
+        wy = run.input.mouseY
+    }
+    for k in app.held { run.input.held[k] = true }
+    if (run.input.moved) {
+        // 게임이 포인터를 옮겼다. 편집기가 아는 포인터 자리도 함께 옮긴다
+        wx = run.input.mouseX
+        wy = run.input.mouseY
+        u.mx = app.sx + app.sw / 2.0 + wx * s
+        u.my = app.sy + app.sh / 2.0 - wy * s
+        over = u.over(app.sx, app.sy, app.sw, app.sh)
+        run.input.window = u.focus == "" && app.popup == "" && !u.fake ? u.face(u.at).window : 0
+        run.input.warp((app.sx + app.sw / 2.0) * app.g.scale, (app.sy + app.sh / 2.0) * app.g.scale, s * app.g.scale)
+        run.input.window = 0
+    }
+    run.input.mouseX = wx
+    run.input.mouseY = wy
+    run.input.down = u.down && over
+    run.input.rightHeld = u.rightWas && over
+    if (u.rightPressed && over) { run.input.rightClicked = true }
+    if (u.pressed && over) {
+        u.stopEdit()
+        run.input.clicked = true
+    }
+    app.g.bump = 0.0
+    run.draw(app.g, app.sx, app.sy, app.sw, app.sh)
+    app.g.bump = 2.0
+}
+
+// ---- 편집하는 동안 ----
+
+// 화면에 고정한 것과 세상에 놓인 것은 (0, 0)이 보이는 곳과 배율이 다르다
+function baseX(Session app, bool fixed) -> float { return fixed ? app.look.deskX : app.look.ox }
+function baseY(Session app, bool fixed) -> float { return fixed ? app.look.deskY : app.look.oy }
+function baseK(Session app, bool fixed) -> float { return fixed ? app.look.deskK : app.look.k }
+
+function editing(Session app, float x, float y, float w, float h) -> void {
+    UI u = app.ui
+    SceneCamera v = app.look
+    bool space = app.p.space
+    refreshPreview(app)
+    navigate.place(app, x, y, w, h)
+    if (navigate.steer(app)) { listUnder(app) }
+    Obj o = app.camOn ? null : app.obj()
     app.g.clip(x, y, w, h)
-    app.g.clip(app.sx, app.sy, app.sw, app.sh)
+    paint(app)
+    grid(app)
+    marks(app, o)
+    // 앞에 있는 것이 먼저 누름을 받는다: 도구 단추, 카메라, 손잡이, 오브젝트
+    bool over = u.over(x, y, w, h)
+    if (tools(app, x, y, w)) {
+        over = false
+        u.pressed = false
+    }
+    // 미리 보기는 맨 앞에 있다. 그 위의 누름이 뒤로 지나가지 않는다
+    if (app.camOn && gamecam.overPreview(app)) {
+        over = false
+        u.pressed = false
+    }
+    bool taken = space ? gamecam.deep(app) : gamecam.flat(app)
+    Obj cam = space && app.camOn ? gamecam.body(app) : null
+    if (!taken) {
+        if (cam != null) { stage3d.handles(app, cam) } else if (space && o != null && !o.fixed) { stage3d.handles(app, o) } else if (o != null) { corner(app, o) }
+    }
+    if (u.pressed && over && !taken && v.mode == "") {
+        if (app.dragKind == "") { press(app) } else if (space && o != null && !o.fixed && !u.ctrl && !u.shift) { through(app) } else { remember(app, []) }
+    }
+    if (app.camOn && space) { cam = gamecam.body(app) } else { o = app.camOn ? null : app.obj() }
+    dragging(app, o, cam)
+    notes(app, o)
+    if (app.camOn) {
+        gamecam.preview(app)
+        // 작은 화면을 그리느라 바뀐 눈을 되돌린다
+        if (space) { navigate.aim(app) }
+    }
+    app.g.unclip()
+}
+// 미리 보기를 지금 보는 자리에서 그린다
+function paint(Session app) -> void {
+    SceneCamera v = app.look
+    Runner p = app.preview
+    p.desk = [v.deskX, v.deskY, v.deskK]
+    if (app.p.space) {
+        p.width = maxInt(int(v.pw / v.k + 0.5), 2)
+        p.height = maxInt(int(v.ph / v.k + 0.5), 2)
+        p.space.editing = true
+        p.space.grid = app.set.on("grid3") ? 100.0 : 0.0
+        navigate.aim(app)
+        list<float> r = [v.deskX - float(app.p.width) * v.k / 2.0, v.deskY - float(app.p.height) * v.k / 2.0]
+        app.sx = r[0]
+        app.sy = r[1]
+        app.sw = float(app.p.width) * v.k
+        app.sh = float(app.p.height) * v.k
+    } else {
+        list<float> r = gamecam.area(app)
+        app.sx = r[0]
+        app.sy = r[1]
+        app.sw = r[2]
+        app.sh = r[3]
+        p.width = app.p.width
+        p.height = app.p.height
+        p.camX = v.flatX
+        p.camY = v.flatY
+        p.zoom = v.k * float(app.p.width) / v.pw
+        gamecam.shade(app, app.scene().background)
+    }
+    app.ui.spot("stage", v.midX() - 2.0, v.midY() - 2.0, 4.0, 4.0)
+    app.g.bump = 0.0
+    p.draw(app.g, v.px, v.py, v.pw, v.ph)
+    app.g.bump = 2.0
+}
+function grid(Session app) -> void {
+    SceneCamera v = app.look
     float gap = app.set.num("showGrid")
-    if (gap > 0.0 && !space) {
-        for i in (int(0.0 - float(app.p.width) / 2.0 / gap)..int(float(app.p.width) / 2.0 / gap)) { app.g.rectAlpha(app.sx + app.sw / 2.0 + float(i) * gap * s, app.sy, 1.0, app.sh, 0.0, app.t.scroll, i == 0 ? 0.6 : 0.25) }
-        for i in (int(0.0 - float(app.p.height) / 2.0 / gap)..int(float(app.p.height) / 2.0 / gap)) { app.g.rectAlpha(app.sx, app.sy + app.sh / 2.0 + float(i) * gap * s, app.sw, 1.0, 0.0, app.t.scroll, i == 0 ? 0.6 : 0.25) }
-    }
+    if (gap <= 0.0 || app.p.space) { return }
+    // 멀리서 보면 성기게
+    while (gap * v.k < 7.0) { gap *= 5.0 }
+    for i in (int(ceil(v.atX(v.px) / gap))..int(floor(v.atX(v.px + v.pw) / gap))) { app.g.rectAlpha(v.toX(float(i) * gap), v.py, 1.0, v.ph, 0.0, app.t.scroll, i == 0 ? 0.6 : 0.22) }
+    for i in (int(ceil(v.atY(v.py + v.ph) / gap))..int(floor(v.atY(v.py) / gap))) { app.g.rectAlpha(v.px, v.toY(float(i) * gap), v.pw, 1.0, 0.0, app.t.scroll, i == 0 ? 0.6 : 0.22) }
+}
+// 고른 것의 테두리
+function marks(Session app, Obj o) -> void {
     if (app.scene().objects.len() == 0) {
-        app.g.rectAlpha(app.sx, app.sy + app.sh / 2.0 - 30.0, app.sw, 60.0, 0.0, app.t.screen, 0.72)
-        app.g.textCenter("오브젝트가 없습니다", app.sx, app.sy + app.sh / 2.0 - 24.0, app.sw, 24.0, 14.0, true, app.t.ink)
-        app.g.textCenter("그림을 끌어다 놓거나 상단의 오브젝트에서 추가하세요", app.sx, app.sy + app.sh / 2.0, app.sw, 22.0, 12.0, false, app.t.dim)
+        float my = app.look.midY()
+        app.g.rectAlpha(app.look.px, my - 30.0, app.look.pw, 60.0, 0.0, app.t.screen, 0.72)
+        app.g.textCenter("오브젝트가 없습니다", app.look.px, my - 24.0, app.look.pw, 24.0, 14.0, true, app.t.ink)
+        app.g.textCenter("그림을 끌어다 놓거나 상단의 오브젝트에서 추가하세요", app.look.px, my, app.look.pw, 22.0, 12.0, false, app.t.dim)
     }
-    float bw = 0.0
+    if (app.camOn) { return }
     dict<string:bool> marked = {}
     for n in app.chosen() { marked[n] = true }
     for each in app.scene().objects {
         if (!(each.name in marked) || each.name == app.picked) { continue }
-        if (space && !each.fixed) { stage3d.outline(app, each, app.t.also) } else { app.g.outline(app.sx + app.sw / 2.0 + (each.x - each.w / 2.0) * s - 2.0, app.sy + app.sh / 2.0 - (each.y + each.h / 2.0) * s - 2.0, each.w * s + 4.0, each.h * s + 4.0, app.t.also, 1.0) }
+        frame(app, each, each.w, app.t.also, 1.0)
     }
-    bool deep = space && o != null && !o.fixed
-    if (deep) {
-        stage3d.outline(app, o, app.t.main)
-        stage3d.handles(app, o)
-    } else if (o != null) {
-        bw = o.w
-        for a in app.preview.group(o.name) { bw = a.w }
-        float bx = app.sx + app.sw / 2.0 + (o.x - bw / 2.0) * s
-        float by = app.sy + app.sh / 2.0 - (o.y + o.h / 2.0) * s
-        app.g.outline(bx - 2.0, by - 2.0, bw * s + 4.0, o.h * s + 4.0, app.t.main, 1.5)
-        app.g.frame(bx + bw * s - 3.0, by + o.h * s - 3.0, 8.0, 8.0, 1.0, app.t.bright, app.t.main, 1.5)
-        u.spot("handle", bx + bw * s - 1.0, by + o.h * s - 1.0, 4.0, 4.0)
-        u.spot("body", bx + bw * s / 2.0 - 1.0, by + o.h * s / 2.0 - 1.0, 2.0, 2.0)
-        if (o.broken == "" && !o.locked && u.pressed && u.over(bx + bw * s - 6.0, by + o.h * s - 6.0, 14.0, 14.0)) {
-            app.dragKind = "size"
-            u.stopEdit()
-        }
+    if (o != null) { frame(app, o, wideOf(app, o), app.t.main, 1.5) }
+}
+function frame(Session app, Obj o, float wide, string hex, float t) -> void {
+    if (app.p.space && !o.fixed) {
+        stage3d.outline(app, o, hex)
+        return
     }
-    app.g.unclip()
-    app.g.unclip()
-    if (space && stage3d.tools(app, app.sx, app.sy)) { over = false }
-    if (u.pressed && over && app.dragKind == "") {
+    float k = baseK(app, o.fixed)
+    app.g.outline(baseX(app, o.fixed) + (o.x - wide / 2.0) * k - 2.0, baseY(app, o.fixed) - (o.y + o.h / 2.0) * k - 2.0, wide * k + 4.0, o.h * k + 4.0, hex, t)
+}
+// 글은 보이는 너비가 따로 정해진다
+function wideOf(Session app, Obj o) -> float {
+    float w = o.w
+    for a in app.preview.group(o.name) { w = a.w }
+    return w
+}
+// 크기를 바꾸는 오른쪽 아래의 손잡이
+function corner(Session app, Obj o) -> void {
+    UI u = app.ui
+    float k = baseK(app, o.fixed)
+    float w = wideOf(app, o)
+    float x = baseX(app, o.fixed) + (o.x + w / 2.0) * k
+    float y = baseY(app, o.fixed) - (o.y - o.h / 2.0) * k
+    app.g.frame(x - 3.0, y - 3.0, 8.0, 8.0, 0.0, app.t.bright, app.t.main, 1.5)
+    u.spot("handle", x - 1.0, y - 1.0, 4.0, 4.0)
+    u.spot("body", x - w * k / 2.0 - 1.0, y - o.h * k / 2.0 - 1.0, 2.0, 2.0)
+    if (o.broken == "" && !o.locked && u.pressed && app.dragKind == "" && u.over(x - 6.0, y - 6.0, 14.0, 14.0)) {
+        app.dragKind = "size"
         u.stopEdit()
-        int i = space ? -1 : app.preview.actors.len() - 1
-        Actor hit = space ? stage3d.pick(app) : null
-        while (i >= 0 && hit == null) {
-            Actor a = app.preview.actors[i]
-            Obj each = app.scene().find(a.name)
-            bool free = each != null && each.active && !each.hidden && !each.locked
-            if (free && fabs(wx - a.x) <= maxFloat(a.w / 2.0, 6.0) && fabs(wy - a.y) <= maxFloat(a.h / 2.0, 6.0)) { hit = a }
-            i -= 1
-        }
-        if (hit != null) {
-            if (!u.ctrl && !u.shift && !(hit.name in app.chosen())) { app.also = [] }
-            if (u.ctrl) { objects.choose(app, hit.name) } else { app.picked = hit.name }
-            o = app.obj()
-            if (o != null && o.broken == "") {
-                app.dragKind = space && !o.fixed ? "slide" : "move"
-                app.dragX = wx - o.x
-                app.dragY = wy - o.y
-                if (app.dragKind == "slide") { stage3d.grab(app, o) }
-            }
+    }
+}
+// 마우스 아래에 겹쳐 있는 오브젝트. 앞에 보이는 것부터
+function under(Session app) -> list<string> {
+    UI u = app.ui
+    list<string> out = []
+    int i = app.preview.actors.len() - 1
+    while (i >= 0) {
+        Actor a = app.preview.actors[i]
+        i -= 1
+        if (app.p.space && (!a.fixed || !app.look.hud)) { continue }
+        Obj each = app.scene().find(a.name)
+        if (each == null || !each.active || each.hidden || each.locked) { continue }
+        float k = baseK(app, a.fixed)
+        float x = (u.mx - baseX(app, a.fixed)) / k
+        float y = (baseY(app, a.fixed) - u.my) / k
+        // 아주 작게 보이는 것도 누를 수 있게 조금 넉넉히 잡는다
+        if (fabs(x - a.x) <= maxFloat(a.w / 2.0, 5.0 / k) && fabs(y - a.y) <= maxFloat(a.h / 2.0, 5.0 / k)) { out.push(a.name) }
+    }
+    if (app.p.space) {
+        for a in stage3d.pick(app) {
+            if (!(a.name in out)) { out.push(a.name) }
         }
     }
-    if (app.dragKind != "" && o != null) {
-        if (u.down) {
-            float step = app.set.num("snap")
-            float nx = floor((wx - app.dragX) / step + 0.5) * step
-            float ny = floor((wy - app.dragY) / step + 0.5) * step
-            if (app.dragKind == "move" && (nx != o.x || ny != o.y)) {
-                objects.nudge(app, nx - o.x, ny - o.y)
-            } else if (deep && app.dragKind != "move") {
-                stage3d.drag(app, o)
-            } else if (app.dragKind == "size") {
-                float left = o.x - bw / 2.0
-                float top = o.y + o.h / 2.0
-                float nw = maxFloat(floor(wx - left + 0.5), 4.0)
-                float nh = maxFloat(floor(top - wy + 0.5), 4.0)
-                if (o.shape == "text") { nw = o.w }
-                if ((u.shift || o.shape == "image") && o.h > 0.0) { nh = maxFloat(floor(nw * o.h / o.w + 0.5), 4.0) }
-                if (nw != o.w || nh != o.h) {
-                    if (o.shape != "text") { o.x = left + nw / 2.0 }
-                    o.y = top - nh / 2.0
-                    o.w = nw
-                    o.h = nh
-                    app.changed()
-                }
-            }
-        } else {
-            app.dragKind = ""
+    return out
+}
+// 겹친 것이 여럿이면 목록에서 고른다
+function listUnder(Session app) -> void {
+    list<string> names = under(app)
+    if (names.len() == 0) { return }
+    remember(app, names)
+    app.openPopup("under", app.ui.mx, app.ui.my)
+}
+function remember(Session app, list<string> names) -> void {
+    app.look.under = names
+    app.look.tapX = app.ui.mx
+    app.look.tapY = app.ui.my
+    app.look.moved = false
+}
+// 조금 전에 누른 자리를 또 눌렀고, 고른 것이 그 자리에 있다
+function again(Session app, list<string> names) -> bool {
+    SceneCamera v = app.look
+    return !app.camOn && app.picked in names && fabs(app.ui.mx - v.tapX) + fabs(app.ui.my - v.tapY) < 6.0 && "\n".join(names) == "\n".join(v.under)
+}
+// 3D의 손잡이는 오브젝트를 덮는다. 손잡이를 끌지 않고 눌렀다 떼면 그 아래에 있는 것을 고른 것으로 친다
+function through(Session app) -> void {
+    list<string> names = under(app)
+    if (names.len() > 0) { app.look.next = again(app, names) ? after(names, app.picked) : names[0] }
+    remember(app, names)
+}
+function press(Session app) -> void {
+    UI u = app.ui
+    SceneCamera v = app.look
+    u.stopEdit()
+    list<string> names = under(app)
+    if (names.len() == 0) {
+        // 빈 곳을 끌면 화면이 움직인다
+        navigate.begin(app, "pan", "left")
+        return
+    }
+    // 같은 자리를 다시 누르면 고른 것을 그대로 두었다가, 끌지 않고 떼면 그 뒤에 있는 것으로 넘어간다
+    bool same = again(app, names)
+    string name = same ? app.picked : names[0]
+    v.next = same && !u.ctrl ? after(names, app.picked) : ""
+    remember(app, names)
+    app.camOn = false
+    if (!u.ctrl && !u.shift && !(name in app.chosen())) { app.also = [] }
+    if (u.ctrl) { objects.choose(app, name) } else { app.picked = name }
+    Obj o = app.obj()
+    if (o == null || o.broken != "" || o.locked) { return }
+    app.dragKind = app.p.space && !o.fixed ? "slide" : "move"
+    app.dragX = (u.mx - baseX(app, o.fixed)) / baseK(app, o.fixed) - o.x
+    app.dragY = (baseY(app, o.fixed) - u.my) / baseK(app, o.fixed) - o.y
+    if (app.dragKind == "slide") { stage3d.grab(app, o) }
+}
+function dragging(Session app, Obj o, Obj cam) -> void {
+    UI u = app.ui
+    SceneCamera v = app.look
+    if (!u.down) {
+        if (v.next != "" && !v.moved && app.scene().find(v.next) != null) {
+            if (app.picked != v.next) { app.also = [] }
+            app.picked = v.next
         }
-    } else if (!u.down) {
+        v.next = ""
         app.dragKind = ""
+        return
     }
-    if (over && app.set.on("coords")) {
-        string at = "${int(floor(wx))}, ${int(floor(wy))}"
-        if (space) {
-            // 바닥에서 가리키는 곳. 오브젝트를 고르고 있으면 그 자리
-            list<float> spot = deep ? [o.x, o.y, o.z] : stage3d.floorAt(app, app.orbit.x, 0.0, app.orbit.z)
-            at = spot.len() == 0 ? "" : "x ${int(floor(spot[0]))}  y ${int(floor(spot[1]))}  z ${int(floor(spot[2]))}"
+    // 살짝 눌렀을 뿐이면 옮기지 않는다
+    v.moved = v.moved || fabs(u.mx - v.tapX) + fabs(u.my - v.tapY) >= 4.0
+    if (app.dragKind == "") { return }
+    if (app.dragKind.startsWith("camera:")) {
+        gamecam.drag(app)
+        return
+    }
+    if (cam != null) {
+        float x = cam.x
+        float y = cam.y
+        float z = cam.z
+        float rx = cam.rx
+        float ry = cam.ry
+        stage3d.drag(app, cam)
+        if (cam.x != x || cam.y != y || cam.z != z || cam.rx != rx || cam.ry != ry) { gamecam.take(app, cam) }
+        return
+    }
+    if (o == null || !v.moved) { return }
+    if (app.p.space && !o.fixed) {
+        stage3d.drag(app, o)
+        return
+    }
+    float k = baseK(app, o.fixed)
+    float wx = (u.mx - baseX(app, o.fixed)) / k
+    float wy = (baseY(app, o.fixed) - u.my) / k
+    if (app.dragKind == "move") {
+        float step = app.set.num("snap")
+        float nx = floor((wx - app.dragX) / step + 0.5) * step
+        float ny = floor((wy - app.dragY) / step + 0.5) * step
+        if (v.moved && (nx != o.x || ny != o.y)) { objects.nudge(app, nx - o.x, ny - o.y) }
+    } else if (app.dragKind == "size") {
+        float left = o.x - wideOf(app, o) / 2.0
+        float top = o.y + o.h / 2.0
+        float nw = maxFloat(floor(wx - left + 0.5), 4.0)
+        float nh = maxFloat(floor(top - wy + 0.5), 4.0)
+        if (o.shape == "text") { nw = o.w }
+        if ((u.shift || o.shape == "image") && o.h > 0.0) { nh = maxFloat(floor(nw * o.h / o.w + 0.5), 4.0) }
+        if (nw != o.w || nh != o.h) {
+            if (o.shape != "text") { o.x = left + nw / 2.0 }
+            o.y = top - nh / 2.0
+            o.w = nw
+            o.h = nh
+            app.changed()
         }
-        float tw = app.g.monoWidth(at, 11.0)
-        float right = minFloat(app.sx + app.sw, x + w)
-        float low = minFloat(app.sy + app.sh, y + h)
-        app.g.rectAlpha(right - tw - 14.0, low - 20.0, tw + 10.0, 16.0, 3.0, app.t.screen, 0.7)
-        app.g.mono(at, right - tw - 9.0, low - 18.0, 11.0, app.t.dim)
     }
+}
+// 무대 왼쪽 위의 단추. 마우스가 단추 위에 있으면 true
+function tools(Session app, float x, float y, float w) -> bool {
+    UI u = app.ui
+    SceneCamera v = app.look
+    bool space = app.p.space
+    list<string> names = ["둘러보기", "맞추기", "처음", "카메라"]
+    if (space) { names = ["이동", "회전", "크기", "둘러보기", "맞추기", "처음", "카메라", "화면 글"] }
+    dict<string:string> helps = {
+        "이동": "화살표를 끌어 옮긴다. 오브젝트를 끌면 바닥을 따라 움직인다",
+        "회전": "고리를 끌어 돌린다. 5도씩, Shift는 1도씩",
+        "크기": "면을 끌어 크기를 바꾼다. Shift는 비율 그대로",
+        "둘러보기": "끌어서 화면을 옮긴다. 가운데 단추나 Space를 누르고 끌어도 된다",
+        "맞추기": "고른 것을 가운데에 놓고 본다 (F)",
+        "처음": "게임이 시작할 때의 카메라가 보는 대로 본다",
+        "카메라": "게임 카메라를 골라 자리와 확대, 각도를 고친다",
+        "화면 글": "화면에 고정한 오브젝트를 보이거나 감춘다"
+    }
+    bool hit = false
+    float at = x + 8.0
+    for i in (0..names.len() - 1) {
+        string name = names[i]
+        float bw = app.g.textWidth(name, 12.0, false) + 20.0
+        if (name == "둘러보기" && space || name == "맞추기") { at += 8.0 }
+        if (at + bw > x + w - 4.0) { break }
+        bool on = space && i < 3 && !v.hand && app.grasp.tool == i || name == "둘러보기" && v.hand || name == "카메라" && app.camOn || name == "화면 글" && v.hud
+        app.g.rectAlpha(at, y + 8.0, bw, 24.0, app.t.round, app.t.panel, 0.85)
+        hit = hit || u.over(at, y + 8.0, bw, 24.0)
+        if (u.button(at, y + 8.0, bw, 24.0, name, on ? "pick" : "plain")) {
+            if (space && i < 3) {
+                app.grasp.tool = i
+                v.hand = false
+            }
+            if (name == "둘러보기") { v.hand = !v.hand }
+            if (name == "맞추기") { navigate.focus(app) }
+            if (name == "처음") { navigate.home(app) }
+            if (name == "카메라") {
+                if (app.camOn) { app.camOn = false } else { gamecam.choose(app) }
+            }
+            if (name == "화면 글") {
+                v.hud = !v.hud
+                app.stale = true
+            }
+        }
+        u.hint(at, y + 8.0, bw, 24.0, helps[name])
+        at += bw + 4.0
+    }
+    v.barW = at - x
+    return hit
+}
+// 아래쪽의 조작 안내와 마우스가 가리키는 자리
+function notes(Session app, Obj o) -> void {
+    UI u = app.ui
+    SceneCamera v = app.look
+    if (!u.over(v.px, v.py, v.pw, v.ph)) { return }
+    bool space = app.p.space
+    float low = v.py + v.ph - 20.0
+    string help = space ? "오른쪽 끌기 둘러보기, 누른 채 W A S D 이동   가운데 끌기 옮기기   휠 다가가기" : "빈 곳이나 가운데 단추로 끌어 옮기기   휠 확대"
+    if (v.mode == "look") { help = "W A S D 이동   E Q 위아래   Shift 빠르게   휠 빠르기" }
+    float hw = app.g.textWidth(help, 11.0, false)
+    if (hw + 160.0 < v.pw * (app.camOn ? 0.66 : 1.0)) {
+        app.g.rectAlpha(v.px + 6.0, low, hw + 12.0, 16.0, 0.0, app.t.screen, 0.7)
+        app.g.text(help, v.px + 12.0, low + 1.0, 11.0, app.t.dim)
+    }
+    if (!app.set.on("coords") || app.camOn) { return }
+    string at = "${int(floor(v.atX(u.mx)))}, ${int(floor(v.atY(u.my)))}"
+    if (space) {
+        // 바닥에서 가리키는 곳. 오브젝트를 고르고 있으면 그 자리
+        list<float> spot = o != null && !o.fixed ? [o.x, o.y, o.z] : stage3d.floorAt(app, v.x, 0.0, v.z)
+        at = spot.len() == 0 ? "" : "x ${int(floor(spot[0]))}  y ${int(floor(spot[1]))}  z ${int(floor(spot[2]))}"
+    }
+    float tw = app.g.monoWidth(at, 11.0)
+    app.g.rectAlpha(v.px + v.pw - tw - 16.0, low, tw + 10.0, 16.0, 0.0, app.t.screen, 0.7)
+    app.g.mono(at, v.px + v.pw - tw - 11.0, low + 2.0, 11.0, app.t.dim)
+}
+function after(list<string> names, string name) -> string {
+    for i in (0..names.len() - 1) {
+        if (names[i] == name) { return names[(i + 1) % names.len()] }
+    }
+    return names[0]
 }

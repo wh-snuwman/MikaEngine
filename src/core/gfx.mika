@@ -153,7 +153,8 @@ class Gfx {
         dict<int:string> this.crowdKeys = {}
         int this.meshIds = 0
         int this.scenes = 0
-        dict<int:Sheet3D> this.sheets = {}              // 창마다 3D를 그려 두는 판
+        dict<string:Sheet3D> this.sheets = {}           // 창마다 3D를 그려 두는 판
+        int this.layer = 0              // 지금 그리는 3D 화면. 한 창에 둘을 함께 보일 때 두 번째는 1
         dict<string:Color> this.colors = {}
         list<Rect> this.clips = []
         int this.shape = -1
@@ -529,9 +530,9 @@ void main() {
         int pw = int(w * this.scale * this.fine + 0.5)
         int ph = int(h * this.scale * this.fine + 0.5)
         if (this.still || pw < 2 || ph < 2) { return false }
-        int window = graphics.activeWindow()
-        if (!(window in this.sheets)) { this.sheets[window] = Sheet3D() }
-        Sheet3D sheet = this.sheets[window]
+        string slot = this.slot()
+        if (!(slot in this.sheets)) { this.sheets[slot] = Sheet3D() }
+        Sheet3D sheet = this.sheets[slot]
         if (pw != sheet.wantW || ph != sheet.wantH) {
             sheet.wantW = pw
             sheet.wantH = ph
@@ -560,13 +561,17 @@ void main() {
         graphics.end3D()
         graphics.setRenderTarget(-1)
         this.applyClip()
-        Sheet3D sheet = this.sheets[graphics.activeWindow()]
+        Sheet3D sheet = this.sheets[this.slot()]
         this.imageAt(graphics.renderTargetTexture(sheet.target), x + w / 2.0, y + h / 2.0, w, h, 0.0, 1.0, false)
     }
     // 떼어 둔 창을 닫을 때. 판은 창과 함께 사라진다
     function forgetWindow(int window) -> void {
-        if (window in this.sheets) { this.sheets.remove(window) }
+        for slot in this.sheets.keys() {
+            if (slot.startsWith("${window}:")) { this.sheets.remove(slot) }
+        }
     }
+    // 한 창에 3D 화면이 둘이면 판도 둘이다
+    function slot() -> string { return "${graphics.activeWindow()}:${this.layer}" }
     // 두 점을 잇는 선
     function line(float x0, float y0, float x1, float y1, float t, string hex, float alpha) -> void {
         float dx = x1 - x0
