@@ -573,7 +573,7 @@ class Canvas {
             this.skin.draw(f, x, y, this.g.color(this.ui.t.shadow), this.g.color(this.ui.t.shadow), 0.0, 0.34)
             return
         }
-        gfx.Color fill = this.skin.shade(color, on ? -0.39 : (hot ? -0.42 : -0.49))
+        gfx.Color fill = this.skin.shade(color, on ? -0.35 : (hot ? -0.37 : -0.43))
         gfx.Color edge = on ? this.g.color(this.ui.t.blockFocus) : this.skin.shade(color, -0.34)
         this.skin.draw(f, x, y, fill, edge, on ? 1.0 : 0.7, 1.0)
     }
@@ -740,7 +740,7 @@ class Canvas {
         }
         if (n.look == "rep") {
             string body = this.cat.colors[n.mine ? "함수" : (n.logic ? "판단" : "연산")]
-            gfx.Color fill = this.skin.shade(body, -0.43)
+            gfx.Color fill = this.skin.shade(body, -0.39)
             gfx.Color edge = this.skin.shade(body, -0.32)
             if (n.logic) {
                 this.g.shapeAt(12, left + n.w / 2.0, mid, n.w + 1.4, n.h + 1.4, 0.0, edge, 1.0, 0.0, edge, 0.0)
