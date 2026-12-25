@@ -1013,9 +1013,9 @@ class Space3D : Space {
                 bool weak = a.climbFor > 0.0 && a.vigorLeft() <= world.leapCost()
                 // 힘이 조금밖에 없으면 벽을 차지 않고 위로 뛰어오른다
                 if (key == "space" && !weak) { a.climbOff = true }
-                if ((key == a.sprintKey || key == "space" && weak) && a.climbs && a.lunge == 0 && a.vigorLeft() > 0.0) {
+                if ((key == a.sprintKey || key == "space" && weak) && a.climbs && a.lungeT == 0 && a.vigorLeft() > 0.0) {
                     // 벽에서 도약. 아무 쪽도 누르지 않으면 위로
-                    a.lunge = weak ? 19 : 14
+                    a.lungeT = weak ? 19 : 14
                     a.lastLeap = weak
                     float far = world.hypot(side, ahead)
                     a.lungeX = far > 0.0 ? side / far : 0.0
@@ -1253,7 +1253,7 @@ class Space3D : Space {
         }
         if (r.move < 1.0) {
             // 팔에 무게가 있어 천천히 떨어졌다가 휙 나가고, 닿으면 살짝 눌렸다 멎는다. 바깥으로 둥글게 돈다
-            r.move = minFloat(r.move + (a.lunge > 0 ? 0.13 : 0.085), 1.0)
+            r.move = minFloat(r.move + (a.lungeT > 0 ? 0.13 : 0.085), 1.0)
             float bow = world.sinDeg(minFloat(r.move * 1.5, 1.0) * 180.0)
             float off = bow * a.h * 0.16
             float wide = bow * a.h * 0.10 * out
@@ -2334,14 +2334,14 @@ class Space3D : Space {
         float side = a.climbSide
         float up = a.climbUp
         float fast = 1.0
-        if (a.lunge > 0) {
+        if (a.lungeT > 0) {
             side = a.lungeX
             up = a.lungeY
-            fast = 1.0 + float(a.lunge) * 0.32
-            a.lunge -= 1
+            fast = 1.0 + float(a.lungeT) * 0.32
+            a.lungeT -= 1
         }
         bool goes = side != 0.0 || up != 0.0
-        if (a.lastLeap && a.lunge == 0) {
+        if (a.lastLeap && a.lungeT == 0) {
             // 마지막 도약이 끝났다. 뛰던 기세로 조금 떠올랐다가 떨어진다
             a.stopClimbing()
             a.climbRest = 30
@@ -2388,9 +2388,9 @@ class Space3D : Space {
             if (a.climbPull.len() > 0) { return true }
         }
         float push = world.hypot(side, up)
-        if (a.tiredBy < 1.0 && tires && a.vigorLeft() < 25.0 && a.lunge == 0) { fast = a.tiredBy + (1.0 - a.tiredBy) * a.vigorLeft() / 25.0 }
+        if (a.tiredBy < 1.0 && tires && a.vigorLeft() < 25.0 && a.lungeT == 0) { fast = a.tiredBy + (1.0 - a.tiredBy) * a.vigorLeft() / 25.0 }
         // 손을 바꿀 때마다 당겼다 쉰다
-        if (this.lively > 0.0 && this.head != null && this.head.id == a.id && a.lunge == 0) { fast = fast * (0.78 + 0.44 * fabs(world.sinDeg(this.reach))) }
+        if (this.lively > 0.0 && this.head != null && this.head.id == a.id && a.lungeT == 0) { fast = fast * (0.78 + 0.44 * fabs(world.sinDeg(this.reach))) }
         float n = goes ? a.climbSpeed * fast * minFloat(push, 1.0) / push : 0.0
         float down = (1.0 - grip) * a.climbSpeed * 0.8
         float mx = sx * side * n + ux * (up * n - down)
@@ -2603,7 +2603,7 @@ class Space3D : Space {
     // 정해 둔 길로 몸을 옮긴다
     function heave(Actor a, list<Actor> walls) -> void {
         // 도약하던 기세로 턱을 만나면 단숨에 넘어 앞으로 튀어 나간다
-        bool vaults = a.lunge > 0 && a.leapBy > 0.0
+        bool vaults = a.lungeT > 0 && a.leapBy > 0.0
         float left = maxFloat(a.climbSpeed * (vaults ? 4.0 : 1.6), vaults ? 6.5 : 3.0)
         while (left > 0.0 && a.climbPull.len() > 0) {
             float dx = a.climbPull[0] - a.x
@@ -2624,7 +2624,7 @@ class Space3D : Space {
         a.climbOff = false
         a.fallTop = a.y
         if (vaults) {
-            a.lunge = 0
+            a.lungeT = 0
             a.lastLeap = false
             a.vy = a.ctrlJump * 0.6
             this.hurl(a, 0.0 - a.climbNX, 0.0 - a.climbNZ, 0.62)
@@ -2969,7 +2969,7 @@ class Space3D : Space {
         this.bowed += (bow - this.bowed) * 0.12
         this.nod = (this.bowed - this.dip * 0.45) * m
         this.wideWas = this.wide
-        float open = a.leapT > 0 ? 10.0 : (a.isSprinting() && pace > 2.2 ? 7.0 : (a.lunge > 0 ? 6.0 : 0.0))
+        float open = a.leapT > 0 ? 10.0 : (a.isSprinting() && pace > 2.2 ? 7.0 : (a.lungeT > 0 ? 6.0 : 0.0))
         if (!stands && a.vy < -4.0) { open = minFloat((0.0 - a.vy - 4.0) * 2.0, 14.0) }
         this.wide += (open * m - this.wide) * 0.07
         float c = world.cosDeg(this.yaw)

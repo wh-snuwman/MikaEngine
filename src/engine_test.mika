@@ -1,6 +1,7 @@
 // 창 없이 실행기, 변환기, 저장을 시험한다.
 //   engine_test.exe                      (엔진 폴더에서)
 //   engine_test.exe --dump 폴더 틱수      상태를 찍는다. 컴파일된 게임과 비교할 때 쓴다 (tests/parity.ps1)
+import MikaEngine
 import json
 import core.model
 import core.blocks
@@ -18,6 +19,7 @@ import editor.ime
 import editor.keymap
 from core.model import Project, Scene, Obj
 from core.runtime import Runner
+from core.world import Actor
 
 class T {
     function init() {
@@ -789,6 +791,31 @@ t.ok("그대로면 다시 시키지 않는다", hum.heard == "")
 hum.tell("hush", "")
 hum.loop("a.wav", 40)
 t.ok("모두 끄면 다시 튼다", hum.heard == "loop a.wav\t40")
+
+print("-- 코드에서 장면의 오브젝트와 마우스 보기")
+MikaEngine.Game coded = MikaEngine.Game(MikaEngine.Settings("시험", 960, 540))
+function thing_(string name, float x) -> MikaEngine.GameObject {
+    MikaEngine.GameObject o = MikaEngine.GameObject(name, "rect")
+    o.x = x
+    return o
+}
+list<Actor> cast_ = [thing_("나", 0.0), thing_("별", 300.0), thing_("별", 100.0), Actor("틀", "rect")]
+for a in cast_ {
+    coded.prepare(a)
+    coded.addActor(a)
+}
+MikaEngine.GameObject me_ = coded.actors[0] as MikaEngine.GameObject
+t.same("장면의 오브젝트", ",".join(me_.sceneObjects().map(function(MikaEngine.GameObject o) -> string { return o.name })), "나,별,별")
+t.ok("이름으로 가장 가까운 것", me_.findGameObject("별").x == 100.0)
+coded.actors[2].dead = true
+t.ok("없어진 것은 건너뛴다", me_.sceneObjects().len() == 2 && me_.findGameObject("별").x == 300.0)
+t.ok("없는 이름은 null", me_.findGameObject("달") == null)
+t.ok("GameObject가 아니면 null", me_.findGameObject("틀") == null)
+coded.input.mouseX = 12.0
+coded.input.mouseY = -7.0
+coded.input.clicked = true
+t.ok("화면의 마우스", me_.screenMouseX() == 12.0 && me_.screenMouseY() == -7.0 && me_.mouseClicked())
+t.ok("창이 없으면 휠과 가운데 단추는 가만히", me_.mouseWheelY() == 0.0 && !me_.middleMouseDown())
 
 print("통과 ${t.pass}, 실패 ${t.fail}")
 os.exit(t.fail == 0 ? 0 : 1)
