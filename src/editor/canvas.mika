@@ -279,7 +279,7 @@ class Canvas {
     function aimed(int owner, int part) -> bool { return this.drag.len() > 0 && this.target != null && this.target.owner == owner && this.target.part == part }
     function stackHeight(list<Block> bs, int owner, int part) -> float {
         float h = 0.0
-        for b in bs { h += this.heightOf(b) + 1.0 }
+        for b in bs { h += this.heightOf(b) }
         if (this.aimed(owner, part)) { h += this.room }
         return maxFloat(h, 20.0)
     }
@@ -915,7 +915,7 @@ class Canvas {
         bool was = this.ghost
         this.ghost = true
         float cy = y
-        for b in this.drag { cy += this.block(b, x, cy, false) + 1.0 }
+        for b in this.drag { cy += this.block(b, x, cy, false) }
         this.ghost = was
         this.shift += cy - y
         return cy - y
@@ -927,7 +927,7 @@ class Canvas {
                 this.slots.push(Slot(x, cy - this.shift, owner, part, bs, i))
                 if (this.aimed(owner, part) && this.target.index == i) { cy += this.hole(x, cy) }
             }
-            if (i < bs.len()) { cy += this.block(bs[i], x, cy, live) + 1.0 }
+            if (i < bs.len()) { cy += this.block(bs[i], x, cy, live) }
         }
         return maxFloat(cy - y, 20.0)
     }
@@ -969,7 +969,7 @@ class Canvas {
                     }
                 }
             }
-            y += h + 1.0
+            y += h
         }
         return false
     }
@@ -1747,13 +1747,13 @@ class Canvas {
                 }
             }
             if (at >= 0.0) { return at }
-            y += this.heightOf(b) + 1.0
+            y += this.heightOf(b)
         }
         return -1.0
     }
     function tall(list<Block> bs) -> float {
-        float h = -1.0
-        for b in bs { h += this.heightOf(b) + 1.0 }
+        float h = 0.0
+        for b in bs { h += this.heightOf(b) }
         return h
     }
     // 묶음마다 놓일 자리를 정한다. 자리를 정한 적이 없으면 위에서부터 차례로 쌓는다
@@ -1899,14 +1899,14 @@ class Canvas {
             float uy = this.viewY + u.y
             // 떼어 둔 묶음의 머리 위에도 붙일 수 있다
             if (u.head.op == "loose" && u.blocks.len() == 1) { this.slots.push(Slot(ux, uy - u.shift, u.head.id, 3, u.head.body, 0)) }
-            for b in u.blocks { uy += this.block(b, ux, uy, live) + 1.0 }
+            for b in u.blocks { uy += this.block(b, ux, uy, live) }
         }
         this.hover = true
         this.firm = false
         if (dragging && this.target != null && this.target.part == 3) {
             this.ghost = true
             float gy = this.target.y - this.reach()
-            for b in this.drag { gy += this.block(b, this.target.x - (this.hats() ? skin.HATINSET() : 0.0), gy, false) + 1.0 }
+            for b in this.drag { gy += this.block(b, this.target.x - (this.hats() ? skin.HATINSET() : 0.0), gy, false) }
             this.ghost = false
         }
         if (list_.len() == 0 && live && this.drag.len() == 0) {
@@ -1944,8 +1944,8 @@ class Canvas {
     // 떼어 둔 묶음 위에 붙일 때, 끌고 있는 것이 차지하는 높이
     function reach() -> float {
         float h = 0.0
-        for b in this.drag { h += this.heightOf(b) + 1.0 }
-        if (this.hats()) { h -= 1.0 + (this.drag[-1].body.len() == 0 ? 20.0 : 0.0) }
+        for b in this.drag { h += this.heightOf(b) }
+        if (this.hats() && this.drag[-1].body.len() == 0) { h -= 20.0 }
         return h
     }
     // 누른 블록과 그 아래에 붙은 블록을 함께 떼어 낸다. Ctrl을 누르고 있으면 하나만
@@ -1983,7 +1983,7 @@ class Canvas {
                     for i in (1..u.blocks.len()) { this.obj.scripts.pop(u.index) }
                     return
                 }
-                above += this.heightOf(one) + 1.0
+                above += this.heightOf(one)
             }
         }
         Place at = this.locate(b.id)
@@ -2105,7 +2105,7 @@ class Canvas {
         // 높이는 벌려 둔 자리를 빼고 재야 한다
         this.target = null
         float room = 0.0
-        for b in this.drag { room += this.heightOf(b) + 1.0 }
+        for b in this.drag { room += this.heightOf(b) }
         this.room = room
         if (trash && !this.heldNew) {
             this.g.rectAlpha(px, y, pw, h, 0.0, this.ui.t.trash, 0.86)
@@ -2113,10 +2113,10 @@ class Canvas {
         }
         this.ghost = true
         float cy = by + 5.0
-        for b in this.drag { cy += this.block(b, bx + 4.0, cy, false) + 1.0 }
+        for b in this.drag { cy += this.block(b, bx + 4.0, cy, false) }
         this.ghost = false
         cy = by
-        for b in this.drag { cy += this.block(b, bx, cy, false) + 1.0 }
+        for b in this.drag { cy += this.block(b, bx, cy, false) }
         if (this.ui.down) {
             this.target = best
             return

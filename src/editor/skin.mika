@@ -1,5 +1,5 @@
 // 블록의 겉모양. 이음매, 안쪽 자리, 머리까지 한 도형으로 그려서 테두리가 끊기지 않는다.
-// 연결 홈과 돌기 위치를 유지하고 머리와 명령 행은 작은 반경으로 정렬한다.
+// 홈과 돌기는 같은 윤곽을 쓰고 블록의 끝 높이에서 맞물린다.
 import graphics
 import core.gfx
 from core.gfx import Gfx, Color
@@ -9,7 +9,7 @@ function HAT() -> float { return 34.0 }          // 머리 블록에서 다음 �
 function FOOT() -> float { return 14.0 }         // 감싸는 블록의 아래 팔
 function INSET() -> float { return 14.0 }        // 안쪽 블록이 들어가는 만큼
 function HATINSET() -> float { return 11.0 }
-function TIP() -> float { return 5.0 }           // 돌기가 튀어나오는 길이
+function TIP() -> float { return 4.0 }           // 돌기가 튀어나오는 길이
 
 class Form {
     function init(float w, float h) {
@@ -52,6 +52,8 @@ uniform vec4 u_line;
 uniform vec4 u_a;
 uniform vec4 u_b;
 uniform vec4 u_c;
+// 일반 이음매의 x, 제어 블록의 들여쓰기, 머리의 들여쓰기, 돌기 깊이
+uniform vec4 u_join;
 uniform vec4 u_mid[128];
 out vec4 o;
 float k;
@@ -61,43 +63,43 @@ float arm(vec2 p, float x, float y, float w, float h) {
     vec2 q = p - vec2(x, y) - c;
     return box(q, c, min(h * 0.5, 4.0 * k));
 }
-// 아래로 뾰족한 V. y는 이음매의 높이이고 위로도 조금 뻗어서 몸통과 겹친다
-float vee(vec2 p, float x, float y) {
+// 경사진 어깨와 평평한 끝. 같은 도형을 더하면 돌기, 빼면 홈이 된다.
+float connector(vec2 p, float x, float y) {
     vec2 q = vec2(abs(p.x - x), p.y - y);
-    float side = (q.x * 5.0 + (q.y - 5.0 * k) * 6.0) / 7.81;
-    return max(side, -q.y - 7.0 * k);
+    float side = (q.x + q.y * 1.25 - 8.0 * k) / 1.6;
+    return max(max(side, q.y - u_join.w), max(q.x - 8.0 * k, -q.y - 4.0 * k));
 }
 void main() {
     k = u_c.y;
     vec2 p = v_p;
-    float in1 = 28.0 * k;
+    float innerJoin = u_join.x + u_join.y;
     float d;
     float bottom = u_a.y;
-    float nx = 14.0 * k;
+    float nx = u_join.x;
     if (u_a.z > 0.5) {
-        d = min(box(p - 18.0 * k, vec2(17.5 * k), 5.0 * k), arm(p, 14.0 * k, 3.0 * k, u_a.x - 14.0 * k, 29.0 * k));
-        bottom = 32.0 * k;
-        nx = 25.0 * k;
+        d = min(arm(p, 0.0, 4.0 * k, u_a.x, bottom - 4.0 * k),
+                arm(p, 0.0, 0.0, 38.0 * k, bottom));
+        nx += u_join.z;
     } else {
         d = arm(p, 0.0, 0.0, u_a.x, u_a.y);
     }
     if (u_b.z > 0.5) {
         bottom = u_b.w + u_c.x;
-        d = min(d, box(p - vec2(7.0 * k, bottom * 0.5), vec2(7.0 * k, bottom * 0.5), 4.0 * k));
-        if (mod(u_b.y, 2.0) < 0.5) { d = min(d, vee(p, in1, u_a.y)); }
+        d = min(d, arm(p, 0.0, 0.0, u_join.y, bottom));
+        if (mod(u_b.y, 2.0) < 0.5) { d = min(d, connector(p, innerJoin, u_a.y)); }
         for (int i = 0; i < int(u_b.x + 0.5); i++) {
             float bar = arm(p, 0.0, u_mid[i].x, u_a.x, u_mid[i].y);
-            if (u_mid[i].z > 0.5) { bar = max(bar, -vee(p, in1, u_mid[i].x)); }
+            if (u_mid[i].z > 0.5) { bar = max(bar, -connector(p, innerJoin, u_mid[i].x)); }
             d = min(d, bar);
-            if (u_mid[i].w > 0.5) { d = min(d, vee(p, in1, u_mid[i].x + u_mid[i].y)); }
+            if (u_mid[i].w > 0.5) { d = min(d, connector(p, innerJoin, u_mid[i].x + u_mid[i].y)); }
         }
         float foot = arm(p, 0.0, u_b.w - u_c.w, u_a.x, u_c.x + u_c.w);
-        if (u_b.y < 1.5) { foot = max(foot, -vee(p, in1, u_b.w)); }
+        if (u_b.y < 1.5) { foot = max(foot, -connector(p, innerJoin, u_b.w)); }
         d = min(d, foot);
     }
     if (u_a.w > 0.5) {
-        if (u_a.z < 0.5) { d = max(d, -vee(p, nx, 0.0)); }
-        d = min(d, vee(p, nx, bottom));
+        if (u_a.z < 0.5) { d = max(d, -connector(p, nx, 0.0)); }
+        d = min(d, connector(p, nx, bottom));
     }
     float a = clamp(0.5 - d, 0.0, 1.0);
     float inner = clamp(0.5 - d - u_c.z, 0.0, 1.0);
@@ -122,10 +124,12 @@ void main() {
     function draw(Form f, float x, float y, Color fill, Color line, float width, float alpha) -> void {
         if (this.g.still) { return }
         float s = this.g.scale
-        float h = (f.bodies > 0 ? f.footY + f.footH : (f.hat ? 36.0 : f.h)) + TIP()
+        float head = f.hat ? HAT() : f.h
+        float h = (f.bodies > 0 ? f.footY + f.footH : head) + TIP()
         int id = this.shader
         graphics.setUniform4f(id, "u_box", (x + f.w / 2.0) * s, (y + h / 2.0) * s, f.w * s / 2.0, h * s / 2.0)
-        graphics.setUniform4f(id, "u_a", f.w * s, f.h * s, f.hat ? 1.0 : 0.0, f.joins ? 1.0 : 0.0)
+        graphics.setUniform4f(id, "u_a", f.w * s, head * s, f.hat ? 1.0 : 0.0, f.joins ? 1.0 : 0.0)
+        graphics.setUniform4f(id, "u_join", INSET() * s, INSET() * s, HATINSET() * s, TIP() * s)
         int mids = minInt(f.midY.len(), 128)
         bool holding = !f.closed
         // 담는 자리가 없는 줄은 앞줄과 한 덩어리로 그린다
