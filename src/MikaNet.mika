@@ -1,0 +1,446 @@
+// 게임에서 쓰는 통신. 사용: import MikaNet
+//
+// 기다리는 일은 모두 뒤에서 한다. 게임은 멈추지 않고, 온 것은 events()로 꺼내 쓴다.
+//
+//   서버                                     손님
+//   var s = MikaNet.host(7777) else return    var c = MikaNet.join("127.0.0.1", 7777) else return
+//   for e in s.events() {                     c.send("인사", "안녕")
+//       if (e.kind == "message") {            for e in c.events() {
+//           s.sendAll(e.name, e.data)             if (e.name == "인사") { this.say(e.data) }
+//       }                                     }
+//   }
+//
+// 남의 게임이 이 모듈을 쓰면 편집기가 "실행하기 전에 확인하세요"라고 알린다.
+
+import net
+import http
+import websocket
+from net import Socket, Listener, UdpSocket
+from http import Request, Response, Server
+from websocket import WebSocket
+
+// 한 번에 주고받는 글의 최대 길이와, 꺼내 가지 않고 쌓아 둘 수 있는 개수
+function longest() -> int { return 65536 }
+function deepest() -> int { return 4096 }
+function mostGuests() -> int { return 64 }
+
+// 온 것 하나. kind는 "join" "message" "leave"
+class Event {
+    function init(string kind, int who, string name, string data) {
+        string this.kind = kind
+        int this.who = who              // 서버에서는 손님 번호, 손님에게는 0
+        string this.name = name         // 보낸 쪽이 붙인 이름
+        string this.data = data
+        string this.host = ""           // UDP로 온 것의 보낸 곳
+        int this.port = 0
+    }
+    // 숫자를 보냈을 때
+    function number() -> float { return float(this.data) else 0.0 }
+}
+
+// 연결 하나. WebSocket과 TCP가 같은 모양이 되게 한다
+class Peer {
+    function init() {}
+    function write(string text) -> bool { return false }
+    function read() -> string { return error("닫힘") }
+    function shut() -> void {}
+}
+class WsPeer : Peer {
+    function init(WebSocket ws) {
+        super.init()
+        WebSocket this.ws = ws
+    }
+    function write(string text) -> bool {
+        var sent = this.ws.send(text)
+        return !(sent is error)
+    }
+    function read() -> string {
+        string text = this.ws.receive() else return
+        return text
+    }
+    function shut() -> void { this.ws.close() }
+}
+class TcpPeer : Peer {
+    function init(Socket socket) {
+        super.init()
+        Socket this.socket = socket
+    }
+    // TCP는 한 줄이 글 하나다
+    function write(string text) -> bool {
+        var sent = this.socket.send(text + "\n")
+        return !(sent is error)
+    }
+    function read() -> string {
+        string text = this.socket.receiveLine() else return
+        return text
+    }
+    function shut() -> void { this.socket.close() }
+}
+
+// WebSocket으로는 "이름 줄바꿈 내용"을 보낸다. TCP는 줄이 나뉘지 않게 이름과 내용의 줄바꿈을 바꿔 적는다
+function pack(string name, string data) -> string { return name.replace("\n", " ") + "\n" + data }
+function unpack(int who, string text) -> Event {
+    int cut = text.indexOf("\n")
+    if (cut < 0) { return Event("message", who, "", text) }
+    return Event("message", who, text[0:cut], text[cut + 1:])
+}
+function flat(string text) -> string { return text.replace("\\", "\\\\").replace("\r", "\\r").replace("\n", "\\n") }
+function round_(string text) -> string {
+    string out = ""
+    int i = 0
+    int from_ = 0
+    while (i + 1 < text.len()) {
+        if (text[i] != "\\") {
+            i += 1
+            continue
+        }
+        string next = text[i + 1]
+        out += text[from_:i] + (next == "n" ? "\n" : (next == "r" ? "\r" : next))
+        i += 2
+        from_ = i
+    }
+    return out + text[from_:]
+}
+
+// 온 것을 쌓아 두는 곳
+class Inbox {
+    function init() {
+        list<Event> this.waiting = []
+    }
+    function put(Event e) -> bool {
+        if (this.waiting.len() >= deepest()) { return false }
+        this.waiting.push(e)
+        return true
+    }
+    function take() -> list<Event> {
+        // 뒤에서 받는 일에 차례를 준다
+        time.sleep(0.0001)
+        list<Event> out = this.waiting
+        this.waiting = []
+        return out
+    }
+}
+
+// ---- 서버 ----
+
+class Host {
+    function init(string kind) {
+        string this.kind = kind                 // "ws" "tcp"
+        int this.port = 0
+        bool this.open = true
+        Inbox this.inbox = Inbox()
+        dict<int:Peer> this.guests = {}
+        int this.last = 0
+        Server this.web = null
+        Listener this.listener = null
+    }
+    function events() -> list<Event> { return this.inbox.take() }
+    function count() -> int { return this.guests.keys().len() }
+    function ids() -> list<int> { return this.guests.keys() }
+    function packed(string name, string data) -> string {
+        return this.kind == "tcp" ? flat(name) + "\t" + flat(data) : pack(name, data)
+    }
+    // 손님 하나에게
+    function send(int id, string name, string data) -> bool {
+        if (!(id in this.guests)) { return false }
+        return this.guests[id].write(this.packed(name, data))
+    }
+    function sendAll(string name, string data) -> void { this.sendOthers(0, name, data) }
+    // 한 손님만 빼고. 채팅에서 말한 사람을 뺄 때
+    function sendOthers(int but, string name, string data) -> void {
+        string text = this.packed(name, data)
+        for id in this.guests.keys() {
+            if (id != but) { this.guests[id].write(text) }
+        }
+    }
+    function kick(int id) -> void {
+        if (id in this.guests) { this.guests[id].shut() }
+    }
+    function close() -> void {
+        this.open = false
+        for id in this.guests.keys() { this.guests[id].shut() }
+        if (this.web != null) { this.web.close() }
+        if (this.listener != null) { this.listener.close() }
+    }
+}
+
+// 손님 하나를 끊길 때까지 받는다
+function serveGuest(Host h, Peer p) -> void {
+    if (!h.open || h.count() >= mostGuests()) {
+        p.shut()
+        return
+    }
+    h.last += 1
+    int id = h.last
+    h.guests[id] = p
+    h.inbox.put(Event("join", id, "", ""))
+    while (h.open) {
+        var got = p.read()
+        if (got is error) { break }
+        string text = got
+        if (text.len() > longest()) { break }
+        Event e = unpack(id, text)
+        if (h.kind == "tcp") {
+            int cut = text.indexOf("\t")
+            e = cut < 0 ? Event("message", id, "", text) : Event("message", id, round_(text[0:cut]), round_(text[cut + 1:]))
+        }
+        if (!h.inbox.put(e)) { break }
+    }
+    p.shut()
+    h.guests.remove(id)
+    h.inbox.put(Event("leave", id, "", ""))
+}
+function runWs(Host h) -> void {
+    websocket.run(h.web, function(WebSocket ws) -> void { serveGuest(h, WsPeer(ws)) })
+}
+function runTcp(Host h) -> void {
+    while (h.open) {
+        var got = h.listener.accept()
+        if (got is error) {
+            time.sleep(0.05)
+            continue
+        }
+        Socket socket = got
+        async serveGuest(h, TcpPeer(socket))
+    }
+}
+function openWs(string address, int port) -> Host {
+    Server web = websocket.listen(address, port) else return
+    Host h = Host("ws")
+    h.web = web
+    h.port = web.port()
+    async runWs(h)
+    return h
+}
+// 이 컴퓨터에서만 접속할 수 있는 서버. port 0은 빈 포트를 고른다
+function host(int port) -> Host {
+    Host h = openWs("127.0.0.1", port) else return
+    return h
+}
+// 다른 컴퓨터도 접속할 수 있는 서버. 윈도우 방화벽이 처음에 허락을 묻는다
+function hostPublic(int port) -> Host {
+    Host h = openWs("0.0.0.0", port) else return
+    return h
+}
+// 줄 단위 TCP 서버. 다른 프로그램과 이야기할 때
+function hostTcp(string address, int port) -> Host {
+    Listener listener = net.listen(address, port) else return
+    Host h = Host("tcp")
+    h.listener = listener
+    h.port = listener.port()
+    async runTcp(h)
+    return h
+}
+
+// ---- 손님 ----
+
+class Link {
+    function init(string kind) {
+        string this.kind = kind
+        bool this.open = false          // 서버와 이어져 있는가
+        bool this.closed = false        // 끝났다. error에 까닭
+        string this.error = ""
+        Inbox this.inbox = Inbox()
+        Peer this.peer = null
+        list<string> this.early = []    // 이어지기 전에 보낸 것
+    }
+    function events() -> list<Event> { return this.inbox.take() }
+    function connected() -> bool {
+        time.sleep(0.0001)
+        return this.open
+    }
+    function send(string name, string data) -> bool {
+        string text = this.kind == "tcp" ? flat(name) + "\t" + flat(data) : pack(name, data)
+        return this.write(text)
+    }
+    // 이름을 붙이지 않은 글 그대로. MikaNet이 아닌 서버에 보낼 때
+    function sendRaw(string text) -> bool { return this.write(text) }
+    function write(string text) -> bool {
+        if (this.closed || text.len() > longest()) { return false }
+        if (!this.open) {
+            if (this.early.len() >= deepest()) { return false }
+            this.early.push(text)
+            return true
+        }
+        return this.peer.write(text)
+    }
+    function close() -> void {
+        this.closed = true
+        this.open = false
+        if (this.peer != null) { this.peer.shut() }
+    }
+}
+
+function follow_(Link link, Peer p) -> void {
+    if (link.closed) {
+        p.shut()
+        return
+    }
+    link.peer = p
+    link.open = true
+    for text in link.early { p.write(text) }
+    link.early = []
+    link.inbox.put(Event("join", 0, "", ""))
+    while (!link.closed) {
+        var got = p.read()
+        if (got is error) {
+            link.error = "연결이 끊겼어요"
+            break
+        }
+        string text = got
+        Event e = unpack(0, text)
+        if (link.kind == "tcp") {
+            int cut = text.indexOf("\t")
+            e = cut < 0 ? Event("message", 0, "", text) : Event("message", 0, round_(text[0:cut]), round_(text[cut + 1:]))
+        }
+        if (text.len() > longest() || !link.inbox.put(e)) { break }
+    }
+    p.shut()
+    link.open = false
+    link.closed = true
+    link.inbox.put(Event("leave", 0, "", ""))
+}
+function failed(Link link, string why) -> void {
+    link.error = why
+    link.closed = true
+    link.inbox.put(Event("leave", 0, "", ""))
+}
+function dialWs(Link link, string url) -> void {
+    var got = websocket.connect(url)
+    if (got is error) {
+        failed(link, got.message)
+        return
+    }
+    WebSocket ws = got
+    follow_(link, WsPeer(ws))
+}
+function dialTcp(Link link, string address, int port) -> void {
+    var got = net.connect(address, port)
+    if (got is error) {
+        failed(link, got.message)
+        return
+    }
+    Socket socket = got
+    follow_(link, TcpPeer(socket))
+}
+// ws:// 나 wss:// 주소에 접속
+function connect(string url) -> Link {
+    Link link = Link("ws")
+    async dialWs(link, url)
+    return link
+}
+// host()로 연 서버에 접속. address는 "127.0.0.1"이나 서버 컴퓨터의 주소
+function join(string address, int port) -> Link { return connect("ws://${address}:${port}/") }
+function joinTcp(string address, int port) -> Link {
+    Link link = Link("tcp")
+    async dialTcp(link, address, port)
+    return link
+}
+
+// ---- UDP: 빠르지만 빠질 수 있다 ----
+
+class Udp {
+    function init(UdpSocket socket) {
+        UdpSocket this.socket = socket
+        int this.port = socket.port()
+        bool this.open = true
+        Inbox this.inbox = Inbox()
+    }
+    function events() -> list<Event> { return this.inbox.take() }
+    function send(string address, int port, string name, string data) -> bool {
+        var sent = this.socket.sendTo(address, port, pack(name, data))
+        return !(sent is error)
+    }
+    function close() -> void {
+        this.open = false
+        this.socket.close()
+    }
+}
+function runUdp(Udp u) -> void {
+    while (u.open) {
+        var got = u.socket.receive()
+        if (got is error) {
+            time.sleep(0.05)
+            continue
+        }
+        string text = got
+        Event e = unpack(0, text)
+        e.host = u.socket.fromHost
+        e.port = u.socket.fromPort
+        u.inbox.put(e)
+    }
+}
+// address "127.0.0.1"은 이 컴퓨터만, "0.0.0.0"은 밖에서도. port 0은 빈 포트
+function udp(string address, int port) -> Udp {
+    UdpSocket socket = net.udp(address, port) else return
+    Udp u = Udp(socket)
+    async runUdp(u)
+    return u
+}
+
+// ---- 웹 요청 (http, https) ----
+
+class Reply {
+    function init() {
+        bool this.ready = false
+        int this.status = 0
+        string this.body = ""
+        string this.error = ""
+        dict<string:string> this.headers = {}
+    }
+    // 답이 왔는가. 실패해도 참이고 error에 까닭이 있다
+    function done() -> bool {
+        time.sleep(0.0001)
+        return this.ready
+    }
+    function ok() -> bool { return this.ready && this.status >= 200 && this.status < 300 }
+}
+function ask_(Reply reply, string method, string url, dict<string:string> headers, string body) -> void {
+    var got = http.request(method, url, headers, body, 30.0)
+    if (got is error) {
+        reply.error = got.message
+    } else {
+        Response r = got
+        reply.status = r.status
+        reply.body = r.body
+        reply.headers = r.headers
+    }
+    reply.ready = true
+}
+function request(string method, string url, dict<string:string> headers, string body) -> Reply {
+    Reply reply = Reply()
+    async ask_(reply, method, url, headers, body)
+    return reply
+}
+function get(string url) -> Reply {
+    dict<string:string> headers = {}
+    return request("GET", url, headers, "")
+}
+function post(string url, string body) -> Reply {
+    dict<string:string> headers = {"Content-Type": "text/plain; charset=utf-8"}
+    return request("POST", url, headers, body)
+}
+function postJson(string url, string body) -> Reply {
+    dict<string:string> headers = {"Content-Type": "application/json"}
+    return request("POST", url, headers, body)
+}
+function encode(string text) -> string { return http.encode(text) }
+function decode(string text) -> string { return http.decode(text) }
+
+// ---- 웹 서버 ----
+
+class Web {
+    function init(Server server) {
+        Server this.server = server
+        int this.port = server.port()
+    }
+    function close() -> void { this.server.close() }
+}
+function runWeb(Server server, function(Request) -> void! handler) -> void { http.run(server, handler) }
+// 요청마다 handler를 부른다. 안에서 req.path, req.query, req.body를 보고 req.respond(200, "글")로 답한다.
+// address "127.0.0.1"은 이 컴퓨터만, "0.0.0.0"은 밖에서도
+function web(string address, int port, function(Request) -> void! handler) -> Web {
+    Server server = http.listen(address, port) else return
+    async runWeb(server, handler)
+    return Web(server)
+}

@@ -103,6 +103,7 @@ class Star : MikaEngine.GameObject {
 - 이기는 조건과 지는 조건을 두고 this.endGame("글")로 끝냅니다. 화면 위 글자는 y 230 근처, 바닥은 y -240 근처가 좋습니다.
 
 # 3D 프로젝트
+온라인 기능(통신 블록): this.netHost(포트), this.netJoin(주소, 포트), this.onNetJoin, this.onNetLeave, this.onNetMessage(이름, 함수), this.netSend/netReply/netOthers(이름, 글), this.netData(), this.netWho(), this.netCount(), this.netGet(url), this.onNetWeb. TCP, UDP, 웹 서버는 import MikaNet. 자세한 것은 docs/ONLINE.md.
 project.mika의 settings()가 MikaEngine.Settings3D("이름", 너비, 높이)를 주면 3D 프로젝트입니다. 만들 때 정해지므로 바꾸지 않습니다. MikaEngine.Settings면 2D이고 아래는 쓰지 않습니다.
 - 좌표: x 오른쪽, y 위, z 보는 사람 쪽(뒤). 앞은 -z입니다. 크기와 빠르기의 단위는 2D와 같습니다(사람 40x60x40, 걷기 5, 점프 15는 약 140 높이).
 - 모양: box, sphere, cylinder(서 있는 원기둥), text(공간에 떠서 카메라를 보는 글), image(세워 둔 그림 판), model(this.image = "소스 이름". glb gltf obj. 먼저 loadSource로 로드합니다). 모델은 w h d에 꼭 맞게 늘어나고 앞면이 +z입니다.

@@ -1,0 +1,111 @@
+// MikaNet 시험. 이 컴퓨터 안에서만 주고받는다
+//   net_test.exe
+import MikaNet
+import json
+from http import Request
+
+class T {
+    function init() {
+        int this.pass = 0
+        int this.fail = 0
+    }
+    function ok(string name, bool cond) -> void {
+        if (cond) { this.pass += 1 } else {
+            this.fail += 1
+            print("실패: ${name}")
+        }
+    }
+}
+// 조건이 될 때까지 온 것을 모은다. 3초까지
+function gather(list<MikaNet.Event> into, function() -> list<MikaNet.Event> take, int want) -> void {
+    float until = time.now() + 3.0
+    while (into.len() < want && time.now() < until) {
+        for e in take() { into.push(e) }
+        time.sleep(0.005)
+    }
+}
+function answered(MikaNet.Reply r) -> bool {
+    float until = time.now() + 5.0
+    while (!r.done() && time.now() < until) { time.sleep(0.005) }
+    return r.done()
+}
+function page(Request req) {
+    if (req.path == "/hello") {
+        req.respond(200, "안녕 ${req.query.get("name", "")} ${req.method} ${req.body}") else return
+    } else {
+        req.respond(404, "없음") else return
+    }
+}
+
+T t = T()
+for kind in ["ws", "tcp"] {
+    // 실패할 수 있는 함수를 ?: 에 넣으면 mika가 메모리를 두 번 놓는다. 나눠 쓴다
+    MikaNet.Host s = null
+    if (kind == "ws") { s = MikaNet.host(0) else null } else { s = MikaNet.hostTcp("127.0.0.1", 0) else null }
+    MikaNet.Link a = kind == "ws" ? MikaNet.join("127.0.0.1", s.port) : MikaNet.joinTcp("127.0.0.1", s.port)
+    a.send("먼저", "이어지기 전")
+    list<MikaNet.Event> at = []
+    list<MikaNet.Event> ae = []
+    gather(at, function() -> list<MikaNet.Event> { return s.events() }, 2)
+    t.ok("${kind} 들어옴과 먼저 보낸 것", at.len() == 2 && at[0].kind == "join" && at[1].name == "먼저" && at[1].data == "이어지기 전")
+    t.ok("${kind} 손님 수", s.count() == 1 && a.connected())
+    MikaNet.Link b = kind == "ws" ? MikaNet.join("127.0.0.1", s.port) : MikaNet.joinTcp("127.0.0.1", s.port)
+    at = []
+    gather(at, function() -> list<MikaNet.Event> { return s.events() }, 1)
+    string odd = "두 줄\n탭\t역슬래시 \\ 끝\r"
+    a.send("말", odd)
+    at = []
+    gather(at, function() -> list<MikaNet.Event> { return s.events() }, 1)
+    t.ok("${kind} 글이 그대로", at.len() == 1 && at[0].data == odd && at[0].who == 1)
+    s.sendOthers(1, "말", "b만")
+    s.send(1, "수", "3.5")
+    list<MikaNet.Event> be = []
+    gather(be, function() -> list<MikaNet.Event> { return b.events() }, 2)
+    gather(ae, function() -> list<MikaNet.Event> { return a.events() }, 2)
+    t.ok("${kind} 골라 보내기", be.len() == 2 && be[1].data == "b만" && ae.len() == 2 && ae[1].name == "수" && ae[1].number() == 3.5)
+    b.close()
+    at = []
+    gather(at, function() -> list<MikaNet.Event> { return s.events() }, 1)
+    t.ok("${kind} 나감", at.len() == 1 && at[0].kind == "leave" && at[0].who == 2 && s.count() == 1)
+    s.close()
+    ae = []
+    gather(ae, function() -> list<MikaNet.Event> { return a.events() }, 1)
+    t.ok("${kind} 서버가 닫히면 안다", ae.len() == 1 && ae[0].kind == "leave" && a.closed && !a.send("x", "y"))
+}
+
+MikaNet.Link nobody = MikaNet.join("127.0.0.1", 1)
+list<MikaNet.Event> ne = []
+float until = time.now() + 35.0
+while (ne.len() == 0 && time.now() < until) {
+    for e in nobody.events() { ne.push(e) }
+    time.sleep(0.01)
+}
+t.ok("없는 서버는 까닭을 알려 준다", ne.len() == 1 && ne[0].kind == "leave" && nobody.error != "")
+
+var udpA = MikaNet.udp("127.0.0.1", 0)
+var udpB = MikaNet.udp("127.0.0.1", 0)
+MikaNet.Udp ua = udpA else null
+MikaNet.Udp ub = udpB else null
+ua.send("127.0.0.1", ub.port, "자리", "1,2")
+list<MikaNet.Event> ue = []
+gather(ue, function() -> list<MikaNet.Event> { return ub.events() }, 1)
+t.ok("UDP", ue.len() == 1 && ue[0].name == "자리" && ue[0].data == "1,2" && ue[0].port == ua.port)
+ua.close()
+ub.close()
+
+var served = MikaNet.web("127.0.0.1", 0, page)
+MikaNet.Web w = served else null
+string base = "http://127.0.0.1:${w.port}"
+MikaNet.Reply g = MikaNet.get("${base}/hello?name=${MikaNet.encode("미 카")}")
+t.ok("GET", answered(g) && g.ok() && g.body == "안녕 미 카 GET ")
+MikaNet.Reply p = MikaNet.post("${base}/hello", "본문")
+t.ok("POST", answered(p) && p.body == "안녕  POST 본문")
+MikaNet.Reply none = MikaNet.get("${base}/nope")
+t.ok("404", answered(none) && none.status == 404 && !none.ok())
+MikaNet.Reply bad = MikaNet.get("주소 아님")
+t.ok("잘못된 주소", answered(bad) && bad.error != "")
+t.ok("주소 글자", MikaNet.decode(MikaNet.encode("a b&c=한")) == "a b&c=한")
+w.close()
+
+print("통신 통과 ${t.pass}, 실패 ${t.fail}")
+os.exit(t.fail == 0 ? 0 : 1)

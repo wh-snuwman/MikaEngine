@@ -1,0 +1,9 @@
+import MikaEngine
+from project import Vars
+import "접속.mika" as o1
+
+// 먼저 쓴 것이 뒤에 그려진다
+function build(MikaEngine.Game game, Vars vars) -> void {
+    game.background = "#1b2030"
+    game.add(function() -> MikaEngine.GameObject { return o1.Client(vars) })
+}

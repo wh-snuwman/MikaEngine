@@ -1,0 +1,30 @@
+import MikaEngine
+from project import Vars
+
+class Client : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("접속", "text")
+        Vars this.vars = vars
+        this.place(0, 60, 60, 30)
+        this.setColor("#ffffff")
+        this.fixed = true
+    }
+
+    function label() -> string {
+        return this.netOnline() ? "접속했어요. 스페이스로 인사" : "접속 안 됨 · 서버를 먼저 켜세요 ${this.netError()}"
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.netJoin("127.0.0.1", 7777)
+        })
+
+        this.onKey("space", function() -> void {
+            this.netSend("인사", "안녕")
+        })
+
+        this.onNetMessage("인사", function() -> void {
+            this.say(this.netData(), 3)
+        })
+    }
+}

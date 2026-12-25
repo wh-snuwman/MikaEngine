@@ -40,7 +40,8 @@ class Names {
         // 괄호 없이 쓰는 값. 코드에서는 this.mouseX() 처럼 부른다
         dict<string:string> this.values = {
             "mouseX": "num", "mouseY": "num", "mouseDown": "bool", "time": "num", "scale": "num",
-            "rightDown": "bool", "onScreen": "bool", "onWall": "bool", "stateName": "str", "stateTime": "num", "animFrame": "num", "received": "num"
+            "rightDown": "bool", "onScreen": "bool", "onWall": "bool", "stateName": "str", "stateTime": "num", "animFrame": "num", "received": "num",
+            "netData": "str", "netWho": "num", "netCount": "num", "netOnline": "bool", "netError": "str", "netStatus": "num"
         }
         // 예전 이름
         dict<string:string> this.old = {

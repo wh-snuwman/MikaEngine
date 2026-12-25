@@ -70,6 +70,8 @@ function joined(string word) -> bool {
     int at = word.indexOf("__")
     return at > 0 && word[at:].replace("_", "") != "" && word[0:at].replace("_", "") != ""
 }
+// 통신 블록 가운데 연결을 시작하는 것
+function onlineNames() -> list<string> { return ["netHost", "netHostPublic", "netJoin", "netGet", "netPost"] }
 function hidden(string word) -> bool {
     if (word in nativeNames() || word in engineNames() || joined(word)) { return true }
     for w in innerNames() { if (word.startsWith(w)) { return true } }
@@ -94,6 +96,7 @@ function risks(string text) -> list<string> {
     for w in nativeNames() { look.push(w) }
     for w in innerNames() { look.push(w) }
     for w in engineNames() { look.push(w) }
+    for w in onlineNames() { look.push(w) }
     look = look.filter(function(string w) -> bool { return w in text })
     for at in (0..lines.len() - 1) {
         bool some = false
@@ -118,7 +121,7 @@ function risksAt(list<string> lines, int at, list<string> out) -> void {
         int end = i
         while (end < s.len() && isWord(s[end])) { end += 1 }
         string word = s[i:end]
-        bool bad = word == "extern" || hidden(word)
+        bool bad = word == "extern" || hidden(word) || word in onlineNames()
         // 게임 폴더를 바꾸면 다른 폴더의 파일을 읽고, 소스 목록은 파일로 쓸 수 있다
         if (word in ["folder", "shelf"] && before == ".") { bad = true }
         // json은 글을 다루는 데 쓰지만 파일을 읽고 쓰는 함수도 있다
@@ -171,7 +174,7 @@ function look(string folder, string at, int deep, list<string> out) -> void {
             if (deep < 8) { look(folder, path + "/", deep + 1, out) } else { out.push("${path}: 폴더가 너무 깊어서 살펴보지 못했어요") }
         } else if (n.lower().endsWith(".mika")) {
             // 게임 폴더에 엔진 모듈과 이름이 같은 파일이 있으면 그것이 대신 쓰인다
-            if (n.lower() in ["mikaengine.mika", "mikamath.mika", "mikaterrain.mika", "json.mika", "graphics.mika", "net.mika", "http.mika", "websocket.mika"]) { out.push("${path}: 엔진 모듈을 바꿔치기해요") }
+            if (n.lower() in ["mikaengine.mika", "mikamath.mika", "mikaterrain.mika", "json.mika", "graphics.mika", "mikanet.mika", "net.mika", "http.mika", "websocket.mika"]) { out.push("${path}: 엔진 모듈을 바꿔치기해요") }
             var text = file.read(folder + "/" + path)
             if (text is error) {
                 // 보이지 않는 글자(NUL)가 든 파일도 여기로 온다. 컴파일러는 그 뒤까지 읽는다

@@ -1,0 +1,35 @@
+import MikaEngine
+from project import Vars
+
+class Server : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("서버", "text")
+        Vars this.vars = vars
+        this.place(0, 60, 60, 30)
+        this.setColor("#ffffff")
+        this.fixed = true
+    }
+
+    function label() -> string {
+        return "서버 · 접속 ${this.text(this.netCount())}명 ${this.netError()}"
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.netHost(7777)
+        })
+
+        this.onNetJoin(function() -> void {
+            this.say("손님이 들어왔어요", 3)
+        })
+
+        this.onNetLeave(function() -> void {
+            this.say("손님이 나갔어요", 3)
+        })
+
+        this.onNetMessage("인사", function() -> void {
+            this.netOthers("인사", this.netData())
+            this.say(this.netData(), 3)
+        })
+    }
+}

@@ -62,6 +62,10 @@ class Star : MikaEngine.GameObject {
 - this.onAnimEnd(function() -> void { ... }): 한 번만 재생하는 애니메이션이 끝나면 실행
 - this.onClipEnd(function() -> void { ... }): 3D. playClipOnce로 한 번 재생한 동작이 끝나면 실행
 - this.onLand(function() -> void { ... }): 3D. 떠 있다가 바닥에 닿는 순간 실행. 떨어진 높이는 fallHeight. 낙하 피해에 쓴다
+- this.onNetJoin(function() -> void { ... }): 서버: 손님이 들어오면. 손님: 서버에 이어지면
+- this.onNetLeave(function() -> void { ... }): 서버: 손님이 나가면. 손님: 서버와 끊기거나 접속하지 못하면
+- this.onNetMessage(string, function() -> void { ... }): 그 이름의 글을 받으면. 내용은 netData, 보낸 손님은 netWho
+- this.onNetWeb(function() -> void { ... }): 내용은 netData, 상태 번호는 netStatus
 
 # 할 수 있는 일
 - this.send(string): 모든 오브젝트에게 보낸다
@@ -227,6 +231,15 @@ class Star : MikaEngine.GameObject {
 - this.setGraphicsQuality(string): 3D. 게임이 정한 그림자, 번짐, 구석 그늘을 사양에 맞게 줄인다. 높음은 모두 그대로
 - this.setTime(float): 3D. 0~24. 해와 달의 자리, 하늘과 안개의 색, 그늘의 밝기를 함께 바꾼다. 조금씩 늘리면 하루가 흐른다
 - this.showShadows(bool): 3D. 움직이는 오브젝트 아래의 둥근 그림자
+- this.netHost(float): 이 컴퓨터에서만 접속할 수 있는 서버를 연다
+- this.netHostPublic(float): 다른 컴퓨터도 접속할 수 있는 서버. 윈도우 방화벽이 허락을 묻는다. 암호화와 로그인은 없다
+- this.netJoin(string, float): 열어 둔 서버에 접속한다
+- this.netSend(string, string): 손님은 서버에게, 서버는 모든 손님에게
+- this.netReply(string, string): 서버에서, 방금 보낸 손님에게만
+- this.netOthers(string, string): 서버에서, 받은 것을 다른 손님에게 전한다
+- this.netClose(): 서버를 닫거나 접속을 끊는다
+- this.netGet(string): 답은 나중에 '웹 답이 오면'으로 온다
+- this.netPost(string, string): POST 요청
 
 속성(읽고 쓰기): this.x y w h angle dir vx vy. 읽기만: this.onGround, this.visible, this.scale(), this.mouseX(), this.mouseY(), this.mouseDown(), this.time(), this.stateName(), this.stateTime(), this.animFrame(), this.received()(sendValue로 받은 값), this.rightDown(), this.onScreen(), this.onWall()
 값을 주는 함수(모두 앞에 this.를 붙입니다. this.max(a, b)처럼): touching(이름) key("left") pressed("space") distance(이름) angleTo(이름) count(이름) ray(각도, 길이) other(이름).x random(a, b) loadData("best", 0) abs round floor ceil sqrt pow sign min max clamp(v, a, b) lerp(a, b, t) sin(도) cos(도) text(숫자) number(글자) pad(숫자, 자릿수) sees(이름) rayHit(각도, 길이) cooldown("이름", 초) chance(퍼센트) approach(값, 목표, 양) angleDiff(a, b) loadText("이름", "기본")
@@ -244,6 +257,7 @@ class Star : MikaEngine.GameObject {
 - 이기는 조건과 지는 조건을 두고 this.endGame("글")로 끝냅니다. 화면 위 글자는 y 230 근처, 바닥은 y -240 근처가 좋습니다.
 
 # 3D 프로젝트
+온라인 기능(통신 블록): this.netHost(포트), this.netJoin(주소, 포트), this.onNetJoin, this.onNetLeave, this.onNetMessage(이름, 함수), this.netSend/netReply/netOthers(이름, 글), this.netData(), this.netWho(), this.netCount(), this.netGet(url), this.onNetWeb. TCP, UDP, 웹 서버는 import MikaNet. 자세한 것은 docs/ONLINE.md.
 project.mika의 settings()가 MikaEngine.Settings3D("이름", 너비, 높이)를 주면 3D 프로젝트입니다. 만들 때 정해지므로 바꾸지 않습니다. MikaEngine.Settings면 2D이고 아래는 쓰지 않습니다.
 - 좌표: x 오른쪽, y 위, z 보는 사람 쪽(뒤). 앞은 -z입니다. 크기와 빠르기의 단위는 2D와 같습니다(사람 40x60x40, 걷기 5, 점프 15는 약 140 높이).
 - 모양: box, sphere, cylinder(서 있는 원기둥), text(공간에 떠서 카메라를 보는 글), image(세워 둔 그림 판), model(this.image = "소스 이름". glb gltf obj. 먼저 loadSource로 로드합니다). 모델은 w h d에 꼭 맞게 늘어나고 앞면이 +z입니다.

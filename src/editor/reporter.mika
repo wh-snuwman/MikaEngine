@@ -44,7 +44,7 @@ function templates() -> dict<string:string> {
     }
 }
 function words() -> dict<string:string> {
-    return {"onGround": "바닥에 닿았는가", "visible": "보이는가", "mouseDown": "마우스를 눌렀는가", "mouseX": "마우스 x", "mouseY": "마우스 y", "time": "타이머", "scale": "배율", "rightDown": "오른쪽을 눌렀는가", "onScreen": "화면 안인가", "onWall": "벽에 붙었는가", "stateName": "상태", "stateTime": "상태 시간", "animFrame": "애니메이션 칸", "received": "받은 값", "clipName": "하고 있는 동작", "isLimp": "쓰러져 있는가", "isOnRope": "밧줄에 매달려 있는가", "isThrown": "던져져 날아가는가", "climbing": "벽을 타고 있는가", "climbStamina": "벽 타는 힘", "fallHeight": "떨어진 높이"}
+    return {"onGround": "바닥에 닿았는가", "visible": "보이는가", "mouseDown": "마우스를 눌렀는가", "mouseX": "마우스 x", "mouseY": "마우스 y", "time": "타이머", "scale": "배율", "rightDown": "오른쪽을 눌렀는가", "onScreen": "화면 안인가", "onWall": "벽에 붙었는가", "stateName": "상태", "stateTime": "상태 시간", "animFrame": "애니메이션 칸", "received": "받은 값", "clipName": "하고 있는 동작", "isLimp": "쓰러져 있는가", "isOnRope": "밧줄에 매달려 있는가", "isThrown": "던져져 날아가는가", "climbing": "벽을 타고 있는가", "climbStamina": "벽 타는 힘", "fallHeight": "떨어진 높이", "netData": "받은 글", "netWho": "보낸 손님", "netCount": "접속한 수", "netOnline": "연결되었는가", "netError": "통신 문제", "netStatus": "웹 상태 번호"}
 }
 
 function isBool(Expr e) -> bool {

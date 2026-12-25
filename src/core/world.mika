@@ -13,6 +13,7 @@ import core.vigor
 import core.camera
 import core.spray
 import core.menu
+import core.online
 import MikaMath
 import MikaTerrain
 from core.solid import Solid, Eye
@@ -55,6 +56,8 @@ class Script {
         bool this.done = false
         float this.until = 0.0          // 이 시각까지 쉰다
         float this.value = a.lastValue  // 깨운 신호가 가져온 값
+        string this.data = null          // 통신으로 깨었으면 받은 글과 보낸 손님
+        int this.who = 0
         bool this.drop = false          // 이번 틱이 끝나면 멈춘다
     }
 }
@@ -1272,6 +1275,33 @@ class Actor {
     function stateName() -> string { return this.stateNow }
     function stateTime() -> float { return this.world.now - this.stateSince }
     function animFrame() -> float { return float(this.frameNow) }
+    // ---- 통신 ----
+    function netHost(float port) -> void {
+        if (!this.world.online.open(int(port), false)) { this.world.note("${this.name}: ${this.world.online.error}") }
+    }
+    function netHostPublic(float port) -> void {
+        if (!this.world.online.open(int(port), true)) { this.world.note("${this.name}: ${this.world.online.error}") }
+    }
+    function netJoin(string address, float port) -> void { this.world.online.join(address, int(port)) }
+    function netSend(string message, string data) -> void { this.world.online.send(0, int(this.netWho()), message, data) }
+    function netReply(string message, string data) -> void { this.world.online.send(1, int(this.netWho()), message, data) }
+    function netOthers(string message, string data) -> void { this.world.online.send(2, int(this.netWho()), message, data) }
+    function netClose() -> void { this.world.online.close() }
+    function netGet(string url) -> void { this.world.online.ask("GET", url, "") }
+    function netPost(string url, string body) -> void { this.world.online.ask("POST", url, body) }
+    function netData() -> string {
+        Script s = this.world.running
+        return s != null && s.a.id == this.id && s.data != null ? s.data : this.world.online.data
+    }
+    function netWho() -> float {
+        Script s = this.world.running
+        return float(s != null && s.a.id == this.id && s.data != null ? s.who : this.world.online.who)
+    }
+    function netCount() -> float { return float(this.world.online.count()) }
+    function netOnline() -> bool { return this.world.online.online() }
+    function netError() -> string { return this.world.online.error }
+    function netStatus() -> float { return float(this.world.online.status) }
+
     function received() -> float {
         Script s = this.world.running
         return s != null && s.a.id == this.id ? s.value : this.lastValue
@@ -1466,6 +1496,7 @@ class World {
         bool this.boxes = false
         Actor this.rayOn = null         // 마지막 ray가 닿은 벽
         dict<string:string> this.savedTexts = {}
+        online.Online this.online = online.Online()
         string this.ended = ""
         float this.endedAt = 0.0
         int this.lastId = 0
@@ -1738,6 +1769,7 @@ class World {
     function stopAll() -> void {
         for s in this.scripts { this.cut(s) }
         this.scripts = []
+        this.online.close()
     }
 
     // 이 이벤트의 코드를 (다시) 시작한다
@@ -1763,6 +1795,30 @@ class World {
         m.carries = true
         m.value = value
         this.letters.push(m)
+    }
+    // 통신으로 온 것. 한 틱에 여럿이 와도 하나도 덮이지 않게, 온 차례대로 바로 실행한다
+    function netStep() -> void {
+        if (!this.online.busy()) { return }
+        for e in this.online.take() {
+            this.online.data = e.data
+            if (e.kind == "web") { this.online.status = e.who } else { this.online.who = e.who }
+            string event = "on_net_" + e.kind
+            int from_ = this.scripts.len()
+            for a in this.actors { this.fire(a, event, e.kind == "message" ? e.name : "") }
+            int end = this.scripts.len()
+            int n = from_
+            while (n < end && n < this.scripts.len() && !this.busy()) {
+                Script s = this.scripts[n]
+                s.data = e.data
+                s.who = e.kind == "web" ? 0 : e.who
+                if (!s.done && !s.drop && !s.a.dead) {
+                    this.running = s
+                    this.resume(s)
+                }
+                n += 1
+            }
+            this.running = null
+        }
     }
     function endWith(string text) -> void {
         this.ended = text == "" ? " " : text
@@ -2878,6 +2934,7 @@ class World {
                 }
             }
         }
+        this.netStep()
         this.tweenTick()
         if (this.space.on) { this.space.physics() } else { this.physics() }
         this.lifeTick()

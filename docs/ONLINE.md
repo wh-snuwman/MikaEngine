@@ -1,0 +1,78 @@
+# 온라인 기능
+
+## 블록 (통신 탭)
+
+`import` 없이 쓴다. 게임 하나에 연결은 하나다.
+
+| 블록 | 코드 |
+| --- | --- |
+| 서버 열기 (이 컴퓨터만 / 모두에게) | `this.netHost(7777)`, `this.netHostPublic(7777)` |
+| 서버에 접속 | `this.netJoin("127.0.0.1", 7777)` |
+| 접속되면, 연결이 끊기면 | `this.onNetJoin(...)`, `this.onNetLeave(...)` |
+| 통신 이름을 받으면 | `this.onNetMessage("인사", ...)` |
+| 보내기, 보낸 손님에게, 보낸 손님 빼고 | `this.netSend`, `netReply`, `netOthers` (이름, 내용) |
+| 통신 끝내기 | `this.netClose()` |
+| 웹에서 가져오기, 보내기, 답이 오면 | `this.netGet(url)`, `netPost(url, 글)`, `onNetWeb(...)` |
+| 값 | 받은 글, 보낸 손님, 접속한 수, 연결되었는가, 통신 문제, 웹 상태 번호 (`netData netWho netCount netOnline netError netStatus`) |
+
+TCP, UDP, 웹 서버는 블록이 없고 아래의 코드로 쓴다.
+
+## 코드 (`import MikaNet`)
+
+코드 블록에서 쓴다. 통신은 뒤에서 하므로 게임이 멈추지 않는다. 온 것은 매 틱 `events()`로 꺼낸다.
+
+## 시작하기
+
+1. 새 프로젝트에서 **서버**를 고르고 실행한다. 7777번 포트에서 손님을 기다린다.
+2. 다른 창에서 **예제에서 시작 > 서버에 접속**을 열고 실행한다. 스페이스를 누르면 서버에 인사가 간다.
+
+같은 컴퓨터가 아니면 서버는 `host`를 `hostPublic`으로 바꾸고, 손님은 `127.0.0.1`을 서버 컴퓨터의 주소로 바꾼다.
+
+## 함수
+
+| 하는 일 | 코드 |
+| --- | --- |
+| 서버 열기 (이 컴퓨터만) | `MikaNet.host(7777) else return` |
+| 서버 열기 (다른 컴퓨터도) | `MikaNet.hostPublic(7777) else return` |
+| 서버에 접속 | `MikaNet.join("127.0.0.1", 7777)` |
+| 웹소켓 주소에 접속 | `MikaNet.connect("wss://...")` |
+| 온 것 꺼내기 | `for e in server.events()` / `for e in link.events()` |
+| 보내기 (손님) | `link.send("이름", "내용")`, 글 그대로 `link.sendRaw("...")` |
+| 보내기 (서버) | `server.send(번호, 이름, 내용)`, `sendAll`, `sendOthers(뺄번호, ...)` |
+| 손님 관리 | `server.count()`, `server.ids()`, `server.kick(번호)` |
+| 상태 | `link.connected()`, `link.closed`, `link.error`, `server.port` |
+| 닫기 | `close()` |
+| 줄 단위 TCP | `MikaNet.hostTcp("127.0.0.1", 포트)`, `MikaNet.joinTcp(주소, 포트)` |
+| UDP | `MikaNet.udp("127.0.0.1", 0)`, `send(주소, 포트, 이름, 내용)`, `events()` |
+| 웹 요청 | `MikaNet.get(url)`, `post(url, 글)`, `postJson(url, 글)`, `request(방법, url, 헤더, 글)` |
+| 웹 서버 | `MikaNet.web("127.0.0.1", 8080, handle) else return` |
+| 주소 글자 | `MikaNet.encode(글)`, `decode(글)` |
+
+`events()`가 주는 것: `kind`(`"join"` `"message"` `"leave"`), `who`(손님 번호), `name`, `data`, `number()`. UDP는 `host`, `port`도 있다.
+
+웹 요청은 바로 답이 오지 않는다.
+
+```
+MikaNet.Reply r = MikaNet.get("https://example.com/")
+while (!r.done()) { this.tick() }
+if (r.ok()) { print(r.body) } else { print(r.status, r.error) }
+```
+
+웹 서버의 처리 함수는 클래스 밖에 둔다.
+
+```
+from http import Request
+function handle(Request req) {
+    req.respond(200, "안녕 ${req.path}") else return
+}
+```
+
+여러 값을 한 번에 보낼 때는 `import json`의 `json.stringify`, `json.parse`를 쓴다.
+
+## 지켜야 할 것
+
+- 손님이 보낸 값은 믿지 않는다. 점수나 위치의 규칙은 서버가 확인한다.
+- 암호화와 로그인은 없다. `hostPublic`과 웹 서버를 인터넷에 열기 전에 따로 준비한다. 서버 쪽 `https`/`wss`는 없다.
+- 글 하나는 65536자까지, 손님은 64명까지, 꺼내지 않고 쌓이는 것은 4096개까지다. 넘으면 그 연결을 끊는다.
+- 남의 게임이 `MikaNet`이나 접속을 시작하는 통신 블록을 쓰면 편집기가 불러올 때 알린다.
+- `var s = 조건 ? MikaNet.host(1) : MikaNet.host(2)`처럼 실패할 수 있는 함수를 `?:`에 넣지 않는다. 지금의 mika는 이때 프로그램이 죽는다.

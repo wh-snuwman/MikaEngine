@@ -1,0 +1,79 @@
+// 통신 블록의 뒤쪽. 연결은 장면이 바뀌어도 남고, 게임을 멈추면 닫힌다
+import MikaNet
+
+class Online {
+    function init() {
+        MikaNet.Host this.server = null
+        MikaNet.Link this.link = null
+        list<MikaNet.Reply> this.asking = []
+        string this.data = ""           // 마지막으로 받은 글. 웹 요청이면 답의 본문
+        int this.who = 0                // 보낸 손님 번호
+        int this.status = 0             // 웹 답의 상태 번호
+        string this.error = ""
+    }
+    function busy() -> bool { return this.server != null || this.link != null || this.asking.len() > 0 }
+
+    // 같은 서버를 다시 열라고 하면 그대로 둔다 (장면을 다시 시작할 때)
+    function open(int port, bool outside) -> bool {
+        if (this.server != null && this.server.open && (port == 0 || this.server.port == port)) { return true }
+        this.close()
+        MikaNet.Host made = null
+        if (outside) { made = MikaNet.hostPublic(port) else null } else { made = MikaNet.host(port) else null }
+        this.server = made
+        this.error = made == null ? "서버를 열지 못했어요. 포트를 다른 게임이 쓰고 있을 수 있어요" : ""
+        return made != null
+    }
+    function join(string address, int port) -> void {
+        if (this.link != null && !this.link.closed) { return }
+        this.close()
+        this.error = ""
+        this.link = MikaNet.join(address, port)
+    }
+    // to: 0 모두(손님은 서버에게), 1 보낸 손님에게, 2 보낸 손님만 빼고
+    function send(int to, int who, string name, string data) -> void {
+        if (this.server != null) {
+            if (to == 1) { this.server.send(who, name, data) } else { this.server.sendOthers(to == 2 ? who : 0, name, data) }
+        } else if (this.link != null) {
+            this.link.send(name, data)
+        }
+    }
+    function count() -> int {
+        if (this.server != null) { return this.server.count() }
+        return this.online() ? 1 : 0
+    }
+    function online() -> bool {
+        if (this.server != null) { return this.server.open }
+        return this.link != null && this.link.connected()
+    }
+    function ask(string method, string url, string body) -> void {
+        if (this.asking.len() >= 8) { return }
+        this.asking.push(method == "GET" ? MikaNet.get(url) : MikaNet.post(url, body))
+    }
+    // 온 것. 웹 답은 kind가 "web"이고 who에 상태 번호
+    function take() -> list<MikaNet.Event> {
+        list<MikaNet.Event> out = []
+        if (this.server != null) { out = this.server.events() }
+        if (this.link != null) {
+            out = this.link.events()
+            if (this.link.error != "") { this.error = this.link.error }
+        }
+        int i = 0
+        while (i < this.asking.len()) {
+            MikaNet.Reply r = this.asking[i]
+            if (!r.done()) {
+                i += 1
+                continue
+            }
+            this.asking.remove(r)
+            if (r.error != "") { this.error = r.error }
+            out.push(MikaNet.Event("web", r.status, "", r.body))
+        }
+        return out
+    }
+    function close() -> void {
+        if (this.server != null) { this.server.close() }
+        if (this.link != null) { this.link.close() }
+        this.server = null
+        this.link = null
+    }
+}

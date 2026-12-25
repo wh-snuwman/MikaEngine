@@ -1,0 +1,28 @@
+# 새 프로젝트에서 서버를 고르면 서버 코드가 든 프로젝트가 만들어진다
+wait 10
+press C+N
+wait 4
+expect popup newProject
+shot server_new
+tap new:서버
+wait 10
+expect name 서버
+expect kind 2d
+expect problems 0
+expect objects 1
+shot server_made
+# 통신 탭과 블록
+pick 서버
+wait 3
+tap 분할
+wait 4
+tap cat:통신
+wait 5
+shot server_blocks
+play
+wait 60
+expect playing yes
+expect problems 0
+shot server_play
+play
+wait 3

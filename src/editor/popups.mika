@@ -52,19 +52,19 @@ function fileMenu(Session app) -> void {
     }
     if (got == 15) { app.quit = true }
 }
-// 새 프로젝트: 2D인지 3D인지 정한다. 나중에 바꿀 수 없다
+// 새 프로젝트: 2D, 3D, 서버 가운데 정한다. 2D와 3D는 나중에 바꿀 수 없다. 서버는 samples/서버를 베낀 2D 프로젝트다
 function newProject(Session app) -> void {
     UI u = app.ui
-    if (!widgets.dialog(app, "새 프로젝트", 560.0, 326.0)) { return }
+    if (!widgets.dialog(app, "새 프로젝트", 720.0, 326.0)) { return }
     float x = app.popX + 18.0
     float y = app.popY + 60.0
-    float w = (app.boxW - 48.0) / 2.0
+    float w = (app.boxW - 60.0) / 3.0
     float h = 206.0
-    list<string> names = ["2D", "3D"]
-    list<string> helps = ["평면에서 움직이는 게임", "공간에서 움직이는 게임"]
-    list<string> more = ["플랫포머, 슈팅, 퍼즐", "카메라와 빛, 3D 모델(glb, gltf, obj)"]
+    list<string> names = ["2D", "3D", "서버"]
+    list<string> helps = ["평면에서 움직이는 게임", "공간에서 움직이는 게임", "온라인 게임의 서버"]
+    list<string> more = ["플랫포머, 슈팅, 퍼즐", "카메라와 빛, 3D 모델", "손님을 받아 말을 전한다"]
     int got = -1
-    for i in (0..1) {
+    for i in (0..2) {
         float cx = x + float(i) * (w + 12.0)
         bool hot = u.over(cx, y, w, h)
         app.g.frame(cx, y, w, h, app.t.round, hot ? app.t.soft : app.t.edit, hot ? app.t.main : app.t.line, hot ? 2.0 : 1.0)
@@ -74,8 +74,13 @@ function newProject(Session app) -> void {
             app.g.rect(mx - 58.0, my + 24.0, 116.0, 6.0, 2.0, app.t.faint)
             app.g.rect(mx - 40.0, my - 16.0, 40.0, 40.0, 4.0, app.t.main)
             app.g.rect(mx + 14.0, my - 18.0, 28.0, 28.0, 14.0, app.t.warn)
-        } else {
+        } else if (i == 1) {
             cube(app, mx, my - 4.0, 30.0)
+        } else {
+            for k in (0..2) {
+                app.g.rect(mx - 34.0, my - 28.0 + float(k) * 20.0, 68.0, 15.0, 3.0, app.t.main)
+                app.g.rect(mx + 20.0, my - 23.0 + float(k) * 20.0, 6.0, 5.0, 2.5, app.t.warn)
+            }
         }
         app.g.textCenter(names[i], cx, y + 118.0, w, 26.0, 19.0, true, app.t.ink)
         app.g.textCenter(helps[i], cx, y + 146.0, w, 20.0, 13.0, false, app.t.ink)
@@ -83,9 +88,14 @@ function newProject(Session app) -> void {
         u.spot("new:" + names[i], cx, y, w, h)
         if (hot && u.pressed) { got = i }
     }
-    app.g.textCenter("만든 뒤에는 바꿀 수 없습니다", app.popX, y + h + 14.0, app.boxW, 18.0, 12.0, false, app.t.dim)
+    app.g.textCenter("2D와 3D는 만든 뒤에 바꿀 수 없습니다", app.popX, y + h + 14.0, app.boxW, 18.0, 12.0, false, app.t.dim)
     if (got < 0) { return }
     app.closePopup()
+    if (got == 2) {
+        project.commit(app)
+        project.create(app, "서버", false)
+        return
+    }
     if (app.untouched && app.undos.len() == 0 && app.p.scenes.len() == 1 && app.scene().objects.len() == 0) {
         // 처음 켤 때 만들어 둔 빈 프로젝트를 그대로 쓴다
         if (got == 1) { project.deepen(app) }

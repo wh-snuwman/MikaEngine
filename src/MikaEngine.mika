@@ -141,6 +141,10 @@ class GameObject : Actor {
         })
     }
     function onMessage(string message, function() -> void run) -> void { this.hook("on_message", message, run) }
+    function onNetJoin(function() -> void run) -> void { this.hook("on_net_join", "", run) }
+    function onNetLeave(function() -> void run) -> void { this.hook("on_net_leave", "", run) }
+    function onNetMessage(string message, function() -> void run) -> void { this.hook("on_net_message", message, run) }
+    function onNetWeb(function() -> void run) -> void { this.hook("on_net_web", "", run) }
     function onClone(function() -> void run) -> void { this.hook("on_clone", "", run) }
 
     // ---- 기다리기와 흐름 (이벤트 코드 안에서만 쓴다) ----

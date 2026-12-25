@@ -234,7 +234,7 @@ class Runner : World {
                     continue
                 }
                 this.lastHook += 1
-                string arg = c.op in ["on_key", "on_key_up", "on_touch", "on_touch_end", "on_message", "on_state"] ? c.args[0].raw : ""
+                string arg = c.op in ["on_key", "on_key_up", "on_touch", "on_touch_end", "on_message", "on_state", "on_net_message"] ? c.args[0].raw : ""
                 hooks.push(BlockHook(this.lastHook, c.op, c.op.startsWith("on_key") ? blocks.keyId(arg) : arg, c))
             }
             this.hookCache[name] = hooks
@@ -415,6 +415,12 @@ class Runner : World {
         if (name == "stateTime") { return vnum(a.stateTime()) }
         if (name == "animFrame") { return vnum(a.animFrame()) }
         if (name == "received") { return vnum(a.received()) }
+        if (name == "netData") { return vtext(a.netData()) }
+        if (name == "netWho") { return vnum(a.netWho()) }
+        if (name == "netCount") { return vnum(a.netCount()) }
+        if (name == "netOnline") { return vbool(a.netOnline()) }
+        if (name == "netError") { return vtext(a.netError()) }
+        if (name == "netStatus") { return vnum(a.netStatus()) }
         if (name == "rightDown") { return vbool(a.rightDown()) }
         if (name == "onScreen") { return vbool(a.onScreen()) }
         if (name == "onWall") { return vbool(a.onWall()) }
@@ -965,6 +971,15 @@ class Runner : World {
         else if (op == "send_value") { a.sendValue(raw, this.num(c, 1, a)) }
         else if (op == "send_value_to") { a.sendValueTo(raw, c.args[1].raw, this.num(c, 2, a)) }
         else if (op == "set_state") { a.enterState(raw) }
+        else if (op == "net_host") { a.netHost(this.num(c, 0, a)) }
+        else if (op == "net_host_public") { a.netHostPublic(this.num(c, 0, a)) }
+        else if (op == "net_join") { a.netJoin(this.str(c, 0, a), this.num(c, 1, a)) }
+        else if (op == "net_send") { a.netSend(raw, this.str(c, 1, a)) }
+        else if (op == "net_reply") { a.netReply(raw, this.str(c, 1, a)) }
+        else if (op == "net_others") { a.netOthers(raw, this.str(c, 1, a)) }
+        else if (op == "net_close") { a.netClose() }
+        else if (op == "net_get") { a.netGet(this.str(c, 0, a)) }
+        else if (op == "net_post") { a.netPost(this.str(c, 0, a), this.str(c, 1, a)) }
         else if (op == "launch") { a.launch(raw, this.num(c, 1, a), this.num(c, 2, a)) }
         else if (op == "place_map") { a.placeMap(this.str(c, 0, a), c.args[1].raw, c.args[2].raw, this.num(c, 3, a)) }
         else if (op == "expire") { a.expireAfter(this.num(c, 0, a)) }

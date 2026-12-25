@@ -675,7 +675,38 @@ for i in (1..10) {
     if (!file.isDir(pit)) { file.mkdir(pit) else false }
 }
 t.ok("너무 깊은 폴더", "너무 깊어서" in "; ".join(guard.risksIn(".mika/odd/deep")))
-for name in file.list("samples") else [] { t.same("예제에는 위험한 코드가 없다: " + name, "; ".join(guard.risksIn("samples/" + name)), "") }
+// 서버 예제 둘은 통신 블록을 쓰므로 그것만 알린다
+for name in file.list("samples") else [] {
+    list<string> found = guard.risksIn("samples/" + name)
+    if (name.startsWith("서버")) {
+        t.ok("통신 블록은 알린다: " + name, found.len() == 1 && ("netHost" in found[0] || "netJoin" in found[0]))
+    } else {
+        t.same("예제에는 위험한 코드가 없다: " + name, "; ".join(found), "")
+    }
+}
+
+// 통신 블록: 서버 게임과 손님 게임이 글을 주고받는다
+Runner sv = open(`[{"name":"s","scripts":[{"op":"on_start","body":[{"op":"net_host","args":[0]}]},{"op":"on_net_join","body":[{"op":"set_var","args":["a","a + 1"]}]},{"op":"on_net_message","args":["hi"],"body":[{"op":"set_var","args":["b","netData"]},{"op":"net_reply","args":["back","\${netData}!"]}]},{"op":"on_net_leave","body":[{"op":"set_var","args":["a","a - 1"]}]}]}]`)
+run(sv, 3)
+int port = sv.online.server == null ? 0 : sv.online.server.port
+Runner cl = open(`[{"name":"c","scripts":[{"op":"on_start","body":[{"op":"net_join","args":["127.0.0.1",PORT]},{"op":"net_send","args":["hi","one"]},{"op":"net_send","args":["hi","two"]}]},{"op":"on_net_message","args":["back"],"body":[{"op":"add_var","args":["b","netData"]}]}]}]`.replace("PORT", string(port)))
+function both(Runner x, Runner y, function() -> bool done) -> void {
+    float until = time.now() + 5.0
+    while (!done() && time.now() < until) {
+        run(x, 1)
+        run(y, 1)
+        time.sleep(0.005)
+    }
+}
+both(sv, cl, function() -> bool { return cl.vars["b"].text().endsWith("two!") })
+t.same("통신 블록: 서버가 받은 글", sv.vars["b"].text(), "two")
+t.ok("통신 블록: 한 틱에 온 것도 모두 ${cl.vars["b"].text()}", "one!two!" in cl.vars["b"].text())
+t.ok("통신 블록: 접속", sv.vars["a"].text() == "1" && sv.online.count() == 1)
+cl.stopAll()
+both(sv, cl, function() -> bool { return sv.vars["a"].text() == "0" })
+t.same("통신 블록: 나감", sv.vars["a"].text(), "0")
+sv.stopAll()
+t.ok("통신 블록: 멈추면 닫힌다", sv.online.server == null)
 
 // 조합 중인 한글 읽기. 스택에 남은 값을 빈 주소 자리로 넘기면 튕긴다
 extern function snprintf(string, int, string, string, string, string, string, string, string, string) -> int
