@@ -426,6 +426,13 @@ class Runner : World {
         if (name == "netAddress") { return vtext(a.netAddress()) }
         if (name == "netPort") { return vnum(a.netPort()) }
         if (name == "termInput") { return vtext(a.termInput()) }
+        if (name == "winWidth") { return vnum(a.winWidth()) }
+        if (name == "winHeight") { return vnum(a.winHeight()) }
+        if (name == "screenWidth") { return vnum(a.screenWidth()) }
+        if (name == "screenHeight") { return vnum(a.screenHeight()) }
+        if (name == "winFocused") { return vbool(a.winFocused()) }
+        if (name == "winMinimized") { return vbool(a.winMinimized()) }
+        if (name == "winIsFull") { return vbool(a.winIsFull()) }
         if (name == "termBusy") { return vbool(a.termBusy()) }
         if (name == "rightDown") { return vbool(a.rightDown()) }
         if (name == "onScreen") { return vbool(a.onScreen()) }
@@ -1002,6 +1009,17 @@ class Runner : World {
         else if (op == "term_spin") { a.termSpin(this.str(c, 0, a), this.num(c, 1, a)) }
         else if (op == "term_blink") { a.termBlink(this.str(c, 0, a), this.num(c, 1, a)) }
         else if (op == "term_rainbow") { a.termRainbow(this.str(c, 0, a)) }
+        else if (op == "win_quit") { a.winQuit() }
+        else if (op == "win_center") { a.winCenter() }
+        else if (op == "win_toggle_full") { a.winToggleFull() }
+        else if (op == "win_top") { a.winTop() }
+        else if (op == "win_not_top") { a.winNotTop() }
+        else if (op == "win_resize_on") { a.winResizeOn() }
+        else if (op == "win_resize_off") { a.winResizeOff() }
+        else if (op == "win_focus") { a.winFocus() }
+        else if (op == "win_flash") { a.winFlash() }
+        else if (op == "win_cursor_hide") { a.winCursorHide() }
+        else if (op == "win_cursor_show") { a.winCursorShow() }
         else if (op == "win_title") { a.winTitle(this.str(c, 0, a)) }
         else if (op == "win_hide_bar") { a.winHideBar() }
         else if (op == "win_show_bar") { a.winShowBar() }

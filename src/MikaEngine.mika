@@ -37,6 +37,8 @@ extern function lstrlenA(string) -> int
 extern function SetConsoleMode(int, int) -> int
 extern function _kbhit() -> int
 extern function _getwch() -> int
+extern function GetSystemMetrics(int) -> int
+extern function IsIconic(int) -> int
 extern function GetWindowLongA(int, int) -> int
 extern function SetWindowPos(int, int, int, int, int, int, int) -> int
 extern function SetLayeredWindowAttributes(int, int, int, int) -> int
@@ -164,6 +166,10 @@ class GameObject : Actor {
     function onNetJoin(function() -> void run) -> void { this.hook("on_net_join", "", run) }
     function onNetLeave(function() -> void run) -> void { this.hook("on_net_leave", "", run) }
     function onNetMessage(string message, function() -> void run) -> void { this.hook("on_net_message", message, run) }
+    function onWinClose(function() -> void run) -> void { this.hook("on_win_close", "", run) }
+    function onWinFocus(function() -> void run) -> void { this.hook("on_win_focus", "", run) }
+    function onWinBlur(function() -> void run) -> void { this.hook("on_win_blur", "", run) }
+    function onWinResize(function() -> void run) -> void { this.hook("on_win_resize", "", run) }
     function onTermInput(function() -> void run) -> void { this.hook("on_term_input", "", run) }
     function onNetRequest(function() -> void run) -> void { this.hook("on_net_request", "", run) }
     function onNetWeb(function() -> void run) -> void { this.hook("on_net_web", "", run) }
@@ -262,6 +268,7 @@ class Game : World {
         string this.logPath = ""
         int this.terminal = 0                   // 실행 창 블록으로 연 터미널
         bool this.ownConsole = false
+        float this.closedAt = -10.0             // 닫기 단추를 가로챈 때
         bool this.awake = false                 // 블록이 창을 내렸다. 게임은 계속 돈다
         bool this.full = false
         bool this.fullBare = false              // 전체 화면 전에 상단바가 없었다
@@ -486,6 +493,29 @@ function fullScreen(Game game, int window, bool on) -> void {
         graphics.setWindowSize(game.fullW, game.fullH)
     }
 }
+// 창의 상태를 채우고, 바뀌었으면 블록에 알린다
+function watch(Game game, int window) -> void {
+    if (window == 0) { return }
+    bool focus = GetForegroundWindow() == window
+    bool small = IsIconic(window) != 0
+    float w = float(graphics.windowWidth())
+    float h = float(graphics.windowHeight())
+    bool first = game.screenW == 0.0
+    bool turned = focus != game.winFocus
+    bool resized = !small && (w != game.winW || h != game.winH)
+    game.screenW = float(GetSystemMetrics(0))
+    game.screenH = float(GetSystemMetrics(1))
+    game.winFocus = focus
+    game.winMin = small
+    game.winFull = game.full
+    if (!small) {
+        game.winW = w
+        game.winH = h
+    }
+    if (first) { return }
+    if (turned) { game.signal(focus ? "on_win_focus" : "on_win_blur") }
+    if (resized) { game.signal("on_win_resize") }
+}
 // 창 블록이 바란 것
 function grant(Game game, int window) -> void {
     for w in game.wishes {
@@ -498,6 +528,23 @@ function grant(Game game, int window) -> void {
             graphics.setWindowIcon(w.text)
         } else if (w.kind == "full") {
             fullScreen(game, window, w.a > 0.5)
+        } else if (w.kind == "toggle") {
+            fullScreen(game, window, !game.full)
+        } else if (w.kind == "center") {
+            if (!game.full) {
+                graphics.setWindowPos((GetSystemMetrics(0) - graphics.windowWidth()) / 2, (GetSystemMetrics(1) - graphics.windowHeight()) / 2)
+            }
+        } else if (w.kind == "top") {
+            graphics.setWindowFloating(w.a > 0.5)
+        } else if (w.kind == "resizable") {
+            graphics.setWindowResizable(w.a > 0.5)
+        } else if (w.kind == "focus") {
+            graphics.focusWindow()
+        } else if (w.kind == "flash") {
+            graphics.requestAttention()
+        } else if (w.kind == "cursor") {
+            game.input.plain = w.a > 0.5 ? 1 : 0
+            if (!game.input.locked) { graphics.setCursorMode(game.input.plain) }
         } else if (w.kind == "size") {
             int wide = maxInt(minInt(int(w.a), 8192), 120)
             int tall = maxInt(minInt(int(w.b), 8192), 90)
@@ -601,8 +648,15 @@ function run(Game game) -> void {
     bool wasDown = false
     bool wasRight = false
     string box = "................................".replace(".", "        ")   // 메시지 하나가 들어갈 자리
-    while (!graphics.shouldClose()) {
+    while (true) {
         if (inside) { pump(box) } else { graphics.pollEvents() }
+        if (graphics.shouldClose()) {
+            // '닫기 단추를 누르면' 블록이 있으면 한 번은 붙잡는다
+            if (!alone || time.now() - game.closedAt < 2.0 || !game.signal("on_win_close")) { break }
+            game.closedAt = time.now()
+            graphics.cancelClose()
+        }
+        if (alone) { watch(game, own) }
         float now = time.now()
         if (inside && (graphics.keyJustPressed(294) || graphics.keyJustPressed(256) && !game.menu.on)) { break }
         if (inside && now - look > 0.5) {

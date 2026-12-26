@@ -1310,6 +1310,24 @@ class Actor {
     function termInput() -> string { return this.world.termLine }
     function termBusy() -> bool { return this.world.termShown && this.world.term.busy() }
     // ---- 게임 창 ----
+    function winQuit() -> void { this.quitGame() }
+    function winCenter() -> void { this.world.wish("center", "", 0.0, 0.0) }
+    function winTop() -> void { this.world.wish("top", "", 1.0, 0.0) }
+    function winNotTop() -> void { this.world.wish("top", "", 0.0, 0.0) }
+    function winResizeOn() -> void { this.world.wish("resizable", "", 1.0, 0.0) }
+    function winResizeOff() -> void { this.world.wish("resizable", "", 0.0, 0.0) }
+    function winToggleFull() -> void { this.world.wish("toggle", "", 0.0, 0.0) }
+    function winFocus() -> void { this.world.wish("focus", "", 0.0, 0.0) }
+    function winFlash() -> void { this.world.wish("flash", "", 0.0, 0.0) }
+    function winCursorHide() -> void { this.world.wish("cursor", "", 1.0, 0.0) }
+    function winCursorShow() -> void { this.world.wish("cursor", "", 0.0, 0.0) }
+    function winWidth() -> float { return this.world.winW }
+    function winHeight() -> float { return this.world.winH }
+    function screenWidth() -> float { return this.world.screenW }
+    function screenHeight() -> float { return this.world.screenH }
+    function winFocused() -> bool { return this.world.winFocus }
+    function winMinimized() -> bool { return this.world.winMin }
+    function winIsFull() -> bool { return this.world.winFull }
     function winTitle(string text) -> void { this.world.wish("title", text, 0.0, 0.0) }
     function winHideBar() -> void { this.world.wish("bar", "", 0.0, 0.0) }
     function winShowBar() -> void { this.world.wish("bar", "", 1.0, 0.0) }
@@ -1628,6 +1646,14 @@ class World {
         bool this.termShown = false             // 터미널이 열려 있다
         string this.termLine = ""               // 마지막으로 입력한 줄
         list<Wish> this.wishes = []             // 창에 바라는 것. exe에서만 한다
+        // 창의 상태. exe에서 게임 루프가 채운다
+        float this.winW = 0.0
+        float this.winH = 0.0
+        float this.screenW = 0.0
+        float this.screenH = 0.0
+        bool this.winFocus = true
+        bool this.winMin = false
+        bool this.winFull = false
         string this.ended = ""
         float this.endedAt = 0.0
         int this.lastId = 0
@@ -2018,8 +2044,12 @@ class World {
     // 터미널에 한 줄이 들어왔다
     function typedLine(string text) -> void {
         this.termLine = text
+        this.signal("on_term_input")
+    }
+    // 바깥에서 온 일을 모두에게 알리고 바로 돌린다. 받는 것이 있으면 참
+    function signal(string event) -> bool {
         int from_ = this.scripts.len()
-        for a in this.actors { this.fire(a, "on_term_input", "") }
+        for a in this.actors { this.fire(a, event, "") }
         int end = this.scripts.len()
         int n = from_
         while (n < end && n < this.scripts.len() && !this.busy()) {
@@ -2031,6 +2061,7 @@ class World {
             n += 1
         }
         this.running = null
+        return end > from_
     }
     function wish(string kind, string text, float a, float b) -> void {
         if (this.wishes.len() < 100) { this.wishes.push(Wish(kind, text, a, b)) }

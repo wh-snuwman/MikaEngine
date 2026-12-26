@@ -97,6 +97,8 @@ function reporters() -> list<Reporter> {
     ] { out.push(Reporter("연산", row[0], row[1])) }
     for row in [["netData", "통신으로 받은 글"], ["netWho", "보낸 손님 번호"], ["netCount", "접속한 손님 수"], ["netOnline", "연결되어 있는지"], ["netError", "통신 문제"], ["netStatus", "웹 답의 상태 번호"]] { out.push(Reporter("통신", row[0], row[1])) }
     for row in [["netField(\"name\")", "받은 묶음의 값"], ["netRoom", "보낸 손님의 방"], ["netRoomCount(\"1\")", "방의 손님 수"], ["netPath", "웹 요청 경로"], ["netQuery(\"name\")", "웹 요청의 값"], ["netAddress", "UDP 보낸 주소"], ["netPort", "UDP 보낸 포트"]] { out.push(Reporter("고급 통신", row[0], row[1])) }
+    for row in [["winWidth", "창 너비"], ["winHeight", "창 높이"], ["screenWidth", "화면 너비"], ["screenHeight", "화면 높이"],
+            ["winFocused", "창을 보고 있는지"], ["winMinimized", "창을 내렸는지"], ["winIsFull", "전체 화면인지"]] { out.push(Reporter("창", row[0], row[1])) }
     for row in [["termInput", "터미널에 입력한 글"], ["termBusy", "터미널 글이 나오는 중인지"]] { out.push(Reporter("터미널", row[0], row[1])) }
     return out
 }
@@ -347,6 +349,9 @@ class Catalog {
         this.family([["net_host", "이 컴퓨터만", "서버 열기({@})  포트 {0}"], ["net_host_public", "모두에게", "서버 열기({@})  포트 {0}"]])
         this.family([["net_send", "보내기", "통신 {@} {0}  내용 {1}"], ["net_reply", "보낸 손님에게", "통신 {@} {0}  내용 {1}"], ["net_others", "보낸 손님 빼고", "통신 {@} {0}  내용 {1}"]])
         this.family([["win_hide_bar", "숨기기", "상단바 {@}"], ["win_show_bar", "보이기", "상단바 {@}"]])
+        this.family([["win_top", "켜기", "항상 위 {@}"], ["win_not_top", "끄기", "항상 위 {@}"]])
+        this.family([["win_resize_on", "허용", "크기 조절 {@}"], ["win_resize_off", "막기", "크기 조절 {@}"]])
+        this.family([["win_cursor_hide", "숨기기", "마우스 커서 {@}"], ["win_cursor_show", "보이기", "마우스 커서 {@}"]])
         this.family([["win_full", "켜기", "전체 화면 {@}"], ["win_windowed", "끄기", "전체 화면 {@}"]])
         this.family([["win_min", "최소화", "창 {@}"], ["win_max", "최대화", "창 {@}"], ["win_restore", "원래대로", "창 {@}"]])
         this.family([["open_game", "게임 창만", "열기: {@}"], ["open_terminal", "터미널만", "열기: {@}"], ["open_both", "게임 창과 터미널", "열기: {@}"]])
@@ -439,7 +444,22 @@ class Catalog {
         this.add("net_udp_public", c, "netUdpPublic", "모두에게 UDP 열기  포트 {0}", [p("num", "7778")], 0, "다른 컴퓨터의 것도 받는다. 암호화와 확인은 없다")
         this.add("net_udp_send", c, "netUdpSend", "UDP {0}:{1} 에 {2} 보내기  내용 {3}", [p("text", "127.0.0.1"), p("num", "7778"), p("word", "hello"), p("text", "안녕")], 0, "받는 쪽은 '통신 이름을 받으면'. 보낸 곳은 netAddress, netPort")
         c = "창"
-        this.add("win_title", c, "winTitle", "창 제목 {0}", [p("text", "내 게임")], 0, "창 블록은 모두 exe로 만든 게임에서만")
+        this.add("win_quit", c, "winQuit", "게임 프로그램 끝내기", [], 0, "창을 닫고 프로그램을 끝낸다. 편집기에서는 실행이 멈춘다")
+        this.add("win_title", c, "winTitle", "창 제목 {0}", [p("text", "내 게임")], 0, "창 블록은 '끝내기' 말고는 exe로 만든 게임에서만")
+        this.add("win_center", c, "winCenter", "창을 화면 가운데로", [], 0, "")
+        this.add("win_toggle_full", c, "winToggleFull", "전체 화면 바꾸기", [], 0, "켜져 있으면 끄고, 꺼져 있으면 켠다")
+        this.add("win_top", c, "winTop", "항상 위 켜기", [], 0, "")
+        this.add("win_not_top", c, "winNotTop", "항상 위 끄기", [], 0, "")
+        this.add("win_resize_on", c, "winResizeOn", "크기 조절 허용", [], 0, "")
+        this.add("win_resize_off", c, "winResizeOff", "크기 조절 막기", [], 0, "")
+        this.add("win_focus", c, "winFocus", "창을 앞으로 가져오기", [], 0, "Windows가 허용하지 않으면 작업 표시줄만 깜빡인다")
+        this.add("win_flash", c, "winFlash", "작업 표시줄 깜빡이기", [], 0, "다른 창을 보고 있을 때 알린다")
+        this.add("win_cursor_hide", c, "winCursorHide", "마우스 커서 숨기기", [], 0, "창 위에서만")
+        this.add("win_cursor_show", c, "winCursorShow", "마우스 커서 보이기", [], 0, "")
+        this.add("on_win_close", c, "onWinClose", "닫기 단추를 누르면", [], 1, "바로 닫지 않고 이 블록을 돌린다. 끝내려면 '게임 프로그램 끝내기'. 2초 안에 한 번 더 누르면 닫힌다")
+        this.add("on_win_focus", c, "onWinFocus", "창을 다시 보면", [], 1, "")
+        this.add("on_win_blur", c, "onWinBlur", "다른 창으로 가면", [], 1, "")
+        this.add("on_win_resize", c, "onWinResize", "창 크기가 바뀌면", [], 1, "크기는 winWidth, winHeight")
         this.add("win_hide_bar", c, "winHideBar", "상단바 숨기기", [], 0, "제목 줄과 테두리를 없앤다. 닫기 단추도 없어지므로 끝낼 방법을 만든다")
         this.add("win_show_bar", c, "winShowBar", "상단바 보이기", [], 0, "")
         this.add("win_icon", c, "winIcon", "창 아이콘 {0}", [p("image", "")], 0, "소스의 그림을 창 아이콘으로")

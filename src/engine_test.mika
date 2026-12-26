@@ -769,6 +769,16 @@ run(te, 2)
 t.same("터미널 블록: 입력", te.vars["b"].text(), "안녕")
 te.stopAll()
 
+// 창 블록: 사건과 끝내기
+string wblocks = `[{"name":"w","scripts":[{"op":"on_win_close","body":[{"op":"set_var","args":["n","winWidth"]},{"op":"win_quit","args":[]}]}]}]`
+Runner we = open(wblocks)
+we.winW = 640.0
+t.ok("창 블록: 받는 블록이 없는 사건", !we.signal("on_win_blur"))
+t.ok("창 블록: 닫기 단추", we.signal("on_win_close"))
+run(we, 2)
+t.ok("창 블록: 끝내기", we.input.quit && we.vars["n"].text() == "640")
+we.stopAll()
+
 // 고급 통신: 웹 서버가 블록의 답을 돌려준다
 Runner ws_ = open(`[{"name":"w","scripts":[{"op":"on_start","body":[{"op":"net_web_open","args":[0]}]},{"op":"on_net_request","body":[{"op":"net_answer","args":[201,"\${netPath} \${netQuery(\\"n\\")}"]}]}]}]`)
 run(ws_, 3)

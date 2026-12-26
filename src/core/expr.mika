@@ -43,7 +43,8 @@ class Names {
             "rightDown": "bool", "onScreen": "bool", "onWall": "bool", "stateName": "str", "stateTime": "num", "animFrame": "num", "received": "num",
             "netData": "str", "netWho": "num", "netCount": "num", "netOnline": "bool", "netError": "str", "netStatus": "num",
             "netRoom": "str", "netPath": "str", "netAddress": "str", "netPort": "num",
-            "termInput": "str", "termBusy": "bool"
+            "termInput": "str", "termBusy": "bool",
+            "winWidth": "num", "winHeight": "num", "screenWidth": "num", "screenHeight": "num", "winFocused": "bool", "winMinimized": "bool", "winIsFull": "bool"
         }
         // 예전 이름
         dict<string:string> this.old = {
