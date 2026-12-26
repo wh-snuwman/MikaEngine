@@ -206,6 +206,7 @@ function runTcp(Host h) -> void {
 }
 function openWs(string address, int port) -> Host {
     Server web = websocket.listen(address, port) else return
+    web.allowPlain = true     // 게임 서버는 내부망에서 평문으로 접속을 받는다
     Host h = Host("ws")
     h.web = web
     h.port = web.port()
@@ -441,6 +442,7 @@ function runWeb(Server server, function(Request) -> void! handler) -> void { htt
 // address "127.0.0.1"은 이 컴퓨터만, "0.0.0.0"은 밖에서도
 function web(string address, int port, function(Request) -> void! handler) -> Web {
     Server server = http.listen(address, port) else return
+    server.allowPlain = true
     async runWeb(server, handler)
     return Web(server)
 }
