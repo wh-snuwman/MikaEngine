@@ -14,6 +14,7 @@ import core.camera
 import core.spray
 import core.menu
 import core.online
+import MikaNet
 import MikaMath
 import MikaTerrain
 from core.solid import Solid, Eye
@@ -1257,6 +1258,9 @@ class Actor {
     function sendValueTo(string name, string message, float value) -> void { this.world.postValue(name, message, value) }
     function saveText(string key, string value) -> void { this.world.storeText(key, value) }
     function saveData(string key, float value) -> void { this.world.store(key, value) }
+    function openGameOnly() -> void { this.world.screens = "game" }
+    function openTerminalOnly() -> void { this.world.screens = "terminal" }
+    function openBoth() -> void { this.world.screens = "both" }
     function log(string text) -> void { this.world.print_(this.name + ": " + text) }
 
     // ---- 식에서 쓰는 함수 ----
@@ -1287,6 +1291,46 @@ class Actor {
     function netReply(string message, string data) -> void { this.world.online.send(1, int(this.netWho()), message, data) }
     function netOthers(string message, string data) -> void { this.world.online.send(2, int(this.netWho()), message, data) }
     function netClose() -> void { this.world.online.close() }
+    // 내 자리를 다른 손님에게. 매 프레임 부른다
+    function netShare() -> void {
+        online.Online on = this.world.online
+        string at = "${this.x},${this.y},${this.z},${this.angle},${this.flipped ? 1 : 0}"
+        if (on.server != null) { on.server.sendAll("@pos", "0," + at) } else if (on.link != null && on.link.connected()) { on.link.send("@pos", at) }
+    }
+    function netGhost(string name) -> void { this.world.ghostAs = name }
+    function netRoomJoin(string room) -> void { this.world.online.move(int(this.netWho()), room) }
+    function netRoomSend(string room, string message, string data) -> void { this.world.online.sendRoom(room, 0, message, data) }
+    function netSendTo(float who, string message, string data) -> void {
+        if (this.world.online.server != null) { this.world.online.server.send(int(who), message, data) }
+    }
+    function netKick(float who) -> void {
+        if (this.world.online.server != null) { this.world.online.server.kick(int(who)) }
+    }
+    function netPut(string key, string value) -> void { this.world.online.put(key, value) }
+    function netSendBag(string message) -> void { this.netSend(message, this.world.online.packBag()) }
+    function netReplyBag(string message) -> void { this.netReply(message, this.world.online.packBag()) }
+    function netHostTcp(float port) -> void {
+        if (!this.world.online.openTcp(int(port))) { this.world.note("${this.name}: ${this.world.online.error}") }
+    }
+    function netJoinTcp(string address, float port) -> void { this.world.online.joinTcp(address, int(port)) }
+    function netUdp(float port) -> void {
+        if (!this.world.online.openUdp(int(port), false)) { this.world.note("${this.name}: ${this.world.online.error}") }
+    }
+    function netUdpPublic(float port) -> void {
+        if (!this.world.online.openUdp(int(port), true)) { this.world.note("${this.name}: ${this.world.online.error}") }
+    }
+    function netUdpSend(string address, float port, string message, string data) -> void { this.world.online.sendUdp(address, int(port), message, data) }
+    function netWebOpen(float port) -> void {
+        if (!this.world.online.openWeb(int(port))) { this.world.note("${this.name}: ${this.world.online.error}") }
+    }
+    function netAnswer(float status, string body) -> void { this.world.online.answer(int(this.netWho()), int(status), body) }
+    function netField(string key) -> string { return this.world.online.field(this.netData(), key) }
+    function netRoom() -> string { return this.world.online.roomOf(int(this.netWho())) }
+    function netRoomCount(string room) -> float { return float(this.world.online.roomCount(room)) }
+    function netAddress() -> string { return this.world.online.address }
+    function netPort() -> float { return float(this.world.online.port) }
+    function netPath() -> string { return this.world.online.path }
+    function netQuery(string name) -> string { return this.world.online.query(int(this.netWho()), name) }
     function netGet(string url) -> void { this.world.online.ask("GET", url, "") }
     function netPost(string url, string body) -> void { this.world.online.ask("POST", url, body) }
     function netData() -> string {
@@ -1497,6 +1541,9 @@ class World {
         Actor this.rayOn = null         // 마지막 ray가 닿은 벽
         dict<string:string> this.savedTexts = {}
         online.Online this.online = online.Online()
+        dict<int:Actor> this.ghosts = {}        // 다른 손님의 모습 (손님 번호, 서버는 0)
+        string this.ghostAs = ""
+        string this.screens = "game"            // exe를 열 때 보일 것: game, terminal, both
         string this.ended = ""
         float this.endedAt = 0.0
         int this.lastId = 0
@@ -1724,6 +1771,7 @@ class World {
         this.camOffY = 0.0
         this.camBox = []
         this.turned = []
+        this.ghosts = {}
         this.shake = 0.0
         this.vigor = vigor.Bar()
         this.vigorOf = null
@@ -1770,6 +1818,8 @@ class World {
         for s in this.scripts { this.cut(s) }
         this.scripts = []
         this.online.close()
+        this.ghosts = {}
+        this.ghostAs = ""
     }
 
     // 이 이벤트의 코드를 (다시) 시작한다
@@ -1800,7 +1850,15 @@ class World {
     function netStep() -> void {
         if (!this.online.busy()) { return }
         for e in this.online.take() {
+            if (e.port == 0 && this.netShared(e)) { continue }
             this.online.data = e.data
+            this.online.address = e.host
+            this.online.port = e.port
+            if (e.kind == "request") {
+                if (!(e.who in this.online.asked)) { continue }
+                this.online.path = this.online.asked[e.who].req.path
+                this.online.data = this.online.asked[e.who].req.body
+            }
             if (e.kind == "web") { this.online.status = e.who } else { this.online.who = e.who }
             string event = "on_net_" + e.kind
             int from_ = this.scripts.len()
@@ -1809,7 +1867,7 @@ class World {
             int n = from_
             while (n < end && n < this.scripts.len() && !this.busy()) {
                 Script s = this.scripts[n]
-                s.data = e.data
+                s.data = this.online.data
                 s.who = e.kind == "web" ? 0 : e.who
                 if (!s.done && !s.drop && !s.a.dead) {
                     this.running = s
@@ -1819,6 +1877,56 @@ class World {
             }
             this.running = null
         }
+    }
+    // 위치 공유에 쓰는 것. 블록의 이벤트로 넘기지 않으면 참
+    function netShared(MikaNet.Event e) -> bool {
+        bool serving = this.online.server != null
+        if (e.kind == "message" && e.name == "@pos") {
+            if (serving) {
+                this.online.sendRoom(this.online.roomOf(e.who), e.who, "@pos", "${e.who},${e.data}")
+                this.ghost(e.who, e.data.split(","))
+            } else {
+                list<string> part = e.data.split(",")
+                if (part.len() > 1) { this.ghost(int(part[0]) else -1, part[1:]) }
+            }
+            return true
+        }
+        if (e.kind == "message" && e.name == "@gone") {
+            if (!serving) { this.unghost(int(e.data) else -1) }
+            return true
+        }
+        if (e.kind == "leave") {
+            if (serving) {
+                this.unghost(e.who)
+                this.online.sendRoom(this.online.roomOf(e.who), e.who, "@gone", "${e.who}")
+                if (e.who in this.online.rooms) { this.online.rooms.remove(e.who) }
+            } else {
+                for id in this.ghosts.keys() { this.unghost(id) }
+            }
+        }
+        return false
+    }
+    // part: x, y, z, angle, flip
+    function ghost(int id, list<string> part) -> void {
+        if (this.ghostAs == "" || id < 0 || part.len() < 5) { return }
+        if (!(id in this.ghosts) || this.ghosts[id].dead) {
+            if (this.ghosts.len() >= 64) { return }
+            Actor made = this.spawnAt(this.ghostAs, 0.0, 0.0)
+            if (made == null) { return }
+            made.physics = "none"
+            this.ghosts[id] = made
+        }
+        Actor a = this.ghosts[id]
+        a.x = float(part[0]) else a.x
+        a.y = float(part[1]) else a.y
+        a.z = float(part[2]) else a.z
+        a.angle = float(part[3]) else a.angle
+        a.flipped = part[4] == "1"
+    }
+    function unghost(int id) -> void {
+        if (!(id in this.ghosts)) { return }
+        this.ghosts[id].dead = true
+        this.ghosts.remove(id)
     }
     function endWith(string text) -> void {
         this.ended = text == "" ? " " : text

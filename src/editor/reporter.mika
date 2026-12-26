@@ -36,7 +36,7 @@ function templates() -> dict<string:string> {
         "floor": "{0} 내림", "ceil": "{0} 올림", "sqrt": "{0} 의 제곱근", "pow": "{0} 의 {1} 제곱", "sign": "{0} 의 부호", "min": "{0} 와 {1} 중 작은 값",
         "max": "{0} 와 {1} 중 큰 값", "clamp": "{0} 을 {1} ~ {2} 로", "lerp": "{0} ~ {1} 사이 {2}", "sin": "sin {0}", "cos": "cos {0}",
         "text": "글자로 {0}", "number": "숫자로 {0}", "loadData": "저장값 {0} 없으면 {1}", "len": "{0} 의 길이",
-        "loadText": "저장한 글 {0} 없으면 {1}", "ailment": "상태 {0} 의 정도", "boneX": "뼈 {0} 의 x", "boneY": "뼈 {0} 의 y", "boneZ": "뼈 {0} 의 z", "cooldown": "{0} 을 {1} 초마다 쓸 수 있는가", "sees": "{0} 이 보이는가", "rayHit": "각도 {0} 길이 {1} 에서 닿는 벽",
+        "loadText": "저장한 글 {0} 없으면 {1}", "ailment": "상태 {0} 의 정도", "boneX": "뼈 {0} 의 x", "boneY": "뼈 {0} 의 y", "boneZ": "뼈 {0} 의 z", "netField": "받은 묶음의 {0}", "netRoomCount": "방 {0} 의 손님 수", "netQuery": "웹 요청의 {0}", "cooldown": "{0} 을 {1} 초마다 쓸 수 있는가", "sees": "{0} 이 보이는가", "rayHit": "각도 {0} 길이 {1} 에서 닿는 벽",
         "chance": "{0} % 확률", "approach": "{0} 을 {1} 쪽으로 {2} 씩", "angleDiff": "각도 {0} 에서 {1} 까지", "pad": "{0} 을 {1} 자리로",
         "upper": "{0} 대문자로", "lower": "{0} 소문자로", "trim": "{0} 앞뒤 빈칸 없애기", "replace": "{0} 에서 {1} 를 {2} 로", "startsWith": "{0} 이 {1} 로 시작하는가",
         "endsWith": "{0} 이 {1} 로 끝나는가", "indexOf": "{0} 에서 {1} 의 자리", "split": "{0} 을 {1} 로 나누기", "join": "{0} 로 {1} 잇기", "index": "{0} 에서 {1} 의 번호",
@@ -44,7 +44,7 @@ function templates() -> dict<string:string> {
     }
 }
 function words() -> dict<string:string> {
-    return {"onGround": "바닥에 닿았는가", "visible": "보이는가", "mouseDown": "마우스를 눌렀는가", "mouseX": "마우스 x", "mouseY": "마우스 y", "time": "타이머", "scale": "배율", "rightDown": "오른쪽을 눌렀는가", "onScreen": "화면 안인가", "onWall": "벽에 붙었는가", "stateName": "상태", "stateTime": "상태 시간", "animFrame": "애니메이션 칸", "received": "받은 값", "clipName": "하고 있는 동작", "isLimp": "쓰러져 있는가", "isOnRope": "밧줄에 매달려 있는가", "isThrown": "던져져 날아가는가", "climbing": "벽을 타고 있는가", "climbStamina": "벽 타는 힘", "fallHeight": "떨어진 높이", "netData": "받은 글", "netWho": "보낸 손님", "netCount": "접속한 수", "netOnline": "연결되었는가", "netError": "통신 문제", "netStatus": "웹 상태 번호"}
+    return {"onGround": "바닥에 닿았는가", "visible": "보이는가", "mouseDown": "마우스를 눌렀는가", "mouseX": "마우스 x", "mouseY": "마우스 y", "time": "타이머", "scale": "배율", "rightDown": "오른쪽을 눌렀는가", "onScreen": "화면 안인가", "onWall": "벽에 붙었는가", "stateName": "상태", "stateTime": "상태 시간", "animFrame": "애니메이션 칸", "received": "받은 값", "clipName": "하고 있는 동작", "isLimp": "쓰러져 있는가", "isOnRope": "밧줄에 매달려 있는가", "isThrown": "던져져 날아가는가", "climbing": "벽을 타고 있는가", "climbStamina": "벽 타는 힘", "fallHeight": "떨어진 높이", "netData": "받은 글", "netWho": "보낸 손님", "netCount": "접속한 수", "netOnline": "연결되었는가", "netError": "통신 문제", "netStatus": "웹 상태 번호", "netRoom": "보낸 손님의 방", "netPath": "웹 경로", "netAddress": "보낸 주소", "netPort": "보낸 포트"}
 }
 
 function isBool(Expr e) -> bool {

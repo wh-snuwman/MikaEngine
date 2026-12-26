@@ -1,6 +1,7 @@
 // 창 없이 실행기, 변환기, 저장을 시험한다.
 //   engine_test.exe                      (엔진 폴더에서)
 //   engine_test.exe --dump 폴더 틱수      상태를 찍는다. 컴파일된 게임과 비교할 때 쓴다 (tests/parity.ps1)
+import MikaNet
 import MikaEngine
 import json
 import core.model
@@ -678,7 +679,7 @@ t.ok("너무 깊은 폴더", "너무 깊어서" in "; ".join(guard.risksIn(".mik
 // 서버 예제 둘은 통신 블록을 쓰므로 그것만 알린다
 for name in file.list("samples") else [] {
     list<string> found = guard.risksIn("samples/" + name)
-    if (name.startsWith("서버")) {
+    if (name.startsWith("서버") || name == "함께 움직이기") {
         t.ok("통신 블록은 알린다: " + name, found.len() == 1 && ("netHost" in found[0] || "netJoin" in found[0]))
     } else {
         t.same("예제에는 위험한 코드가 없다: " + name, "; ".join(found), "")
@@ -707,6 +708,50 @@ both(sv, cl, function() -> bool { return sv.vars["a"].text() == "0" })
 t.same("통신 블록: 나감", sv.vars["a"].text(), "0")
 sv.stopAll()
 t.ok("통신 블록: 멈추면 닫힌다", sv.online.server == null)
+
+// 고급 통신: 방, 묶음, 위치 공유
+string hub = `[{"name":"s","scripts":[{"op":"on_start","body":[{"op":"net_host","args":[0]}]},{"op":"on_net_message","args":["room"],"body":[{"op":"net_room_join","args":["\${netData}"]},{"op":"set_var","args":["a","netRoomCount(\\"1\\")"]}]},{"op":"on_net_message","args":["state"],"body":[{"op":"set_var","args":["b","netField(\\"hp\\") + netRoom"]},{"op":"net_put","args":["ok","yes"]},{"op":"net_reply_bag","args":["back"]}]}]}]`
+Runner hb = open(hub)
+run(hb, 3)
+string guest = `[{"name":"g","scripts":[{"op":"on_start","body":[{"op":"net_ghost","args":["g"]},{"op":"net_join","args":["127.0.0.1",PORT]},{"op":"net_send","args":["room","ROOM"]},{"op":"net_put","args":["hp","7"]},{"op":"net_send_bag","args":["state"]}]},{"op":"on_update","body":[{"op":"net_share","args":[]}]},{"op":"on_net_message","args":["back"],"body":[{"op":"set_var","args":["b","netField(\\"ok\\")"]}]}]}]`
+guest = guest.replace("PORT", string(hb.online.server.port))
+Runner g1 = open(guest.replace("ROOM", "1"))
+Runner g2 = open(guest.replace("ROOM", "1"))
+Runner g3 = open(guest.replace("ROOM", "2"))
+function all_(list<Runner> them, function() -> bool done) -> void {
+    float until = time.now() + 5.0
+    while (!done() && time.now() < until) {
+        for one in them { run(one, 1) }
+        time.sleep(0.005)
+    }
+}
+list<Runner> them = [hb, g1, g2, g3]
+all_(them, function() -> bool { return g1.ghosts.len() == 1 && g2.ghosts.len() == 1 && g3.vars["b"].text() == "yes" })
+all_(them, function() -> bool { return false })
+t.ok("고급 통신: 묶음 ${hb.vars["b"].text()} ${g1.vars["b"].text()}", hb.vars["b"].text().startsWith("7") && g1.vars["b"].text() == "yes")
+t.same("고급 통신: 방의 손님 수", hb.vars["a"].text(), "2")
+t.ok("고급 통신: 같은 방만 보인다 ${g1.ghosts.len()} ${g2.ghosts.len()} ${g3.ghosts.len()}", g1.ghosts.len() == 1 && g2.ghosts.len() == 1 && g3.ghosts.len() == 0)
+g2.stopAll()
+all_([hb, g1], function() -> bool { return g1.ghosts.len() == 0 })
+t.ok("고급 통신: 나가면 모습이 사라진다", g1.ghosts.len() == 0)
+for one in [hb, g1, g3] { one.stopAll() }
+
+// 고급 통신: TCP와 UDP
+Runner th = open(`[{"name":"s","scripts":[{"op":"on_start","body":[{"op":"net_host_tcp","args":[0]},{"op":"net_udp","args":[0]}]},{"op":"on_net_message","args":["hi"],"body":[{"op":"add_var","args":["a","number(netData)"]}]}]}]`)
+run(th, 3)
+Runner tg = open(`[{"name":"g","scripts":[{"op":"on_start","body":[{"op":"net_join_tcp","args":["127.0.0.1",TCP]},{"op":"net_send","args":["hi","1"]},{"op":"net_udp","args":[0]},{"op":"net_udp_send","args":["127.0.0.1",UDP,"hi","10"]}]}]}]`.replace("TCP", string(th.online.server.port)).replace("UDP", string(th.online.socket.port)))
+all_([th, tg], function() -> bool { return th.vars["a"].n == 11.0 })
+t.same("고급 통신: TCP와 UDP", th.vars["a"].text(), "11")
+th.stopAll()
+tg.stopAll()
+
+// 고급 통신: 웹 서버가 블록의 답을 돌려준다
+Runner ws_ = open(`[{"name":"w","scripts":[{"op":"on_start","body":[{"op":"net_web_open","args":[0]}]},{"op":"on_net_request","body":[{"op":"net_answer","args":[201,"\${netPath} \${netQuery(\\"n\\")}"]}]}]}]`)
+run(ws_, 3)
+MikaNet.Reply asked = MikaNet.get("http://127.0.0.1:${ws_.online.web.port}/hi?n=kim")
+all_([ws_], function() -> bool { return asked.done() })
+t.same("고급 통신: 웹 답", "${asked.status} ${asked.body}", "201 /hi kim")
+ws_.stopAll()
 
 // 조합 중인 한글 읽기. 스택에 남은 값을 빈 주소 자리로 넘기면 튕긴다
 extern function snprintf(string, int, string, string, string, string, string, string, string, string) -> int

@@ -3,10 +3,11 @@ import graphics
 import core.store
 from editor.session import Session
 
+// 만든 game.exe는 터미널 없이 게임 창만 열린다. 설정으로 바꾸지 않는다
 function writeBat(Session app) -> void {
     string up = "..\\"
     for part in app.folder.split("/")[1:] { up += "..\\" }
-    file.write(app.folder + "/build.bat", "@echo off\r\nchcp 65001 >nul\r\ncd /d \"%~dp0\"\r\nset NoDefaultCurrentDirectoryInExePath=1\r\nif not defined MIKA_PATH set \"MIKA_PATH=%~dp0${up}src\"\r\nif exist \"%~dp0${up}compiler\\bin\\mika.exe\" set \"PATH=%~dp0${up}compiler\\bin;%PATH%\"\r\nmika build main.mika -o game.exe\r\nif exist main.o del main.o\r\npause\r\n") else false
+    file.write(app.folder + "/build.bat", "@echo off\r\nchcp 65001 >nul\r\ncd /d \"%~dp0\"\r\nset NoDefaultCurrentDirectoryInExePath=1\r\nif not defined MIKA_PATH set \"MIKA_PATH=%~dp0${up}src\"\r\nif exist \"%~dp0${up}compiler\\bin\\mika.exe\" set \"PATH=%~dp0${up}compiler\\bin;%PATH%\"\r\nmika build main.mika -o game.exe\r\nif not errorlevel 1 powershell -NoProfile -Command \"\$p=(Resolve-Path 'game.exe').ProviderPath; \$b=[IO.File]::ReadAllBytes(\$p); \$b[[BitConverter]::ToInt32(\$b,60)+92]=2; [IO.File]::WriteAllBytes(\$p,\$b)\"\r\nif exist main.o del main.o\r\npause\r\n") else false
 }
 function save(Session app) -> void {
     app.saveAt = 0.0

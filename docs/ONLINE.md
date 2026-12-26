@@ -15,7 +15,23 @@
 | 웹에서 가져오기, 보내기, 답이 오면 | `this.netGet(url)`, `netPost(url, 글)`, `onNetWeb(...)` |
 | 값 | 받은 글, 보낸 손님, 접속한 수, 연결되었는가, 통신 문제, 웹 상태 번호 (`netData netWho netCount netOnline netError netStatus`) |
 
-TCP, UDP, 웹 서버는 블록이 없고 아래의 코드로 쓴다.
+## 블록 (고급 통신 탭)
+
+| 블록 | 코드 |
+| --- | --- |
+| 내 위치 나누기 (매 프레임) | `this.netShare()` |
+| 다른 손님을 그 모습으로 보이기 | `this.netGhost("친구")` |
+| 방에 넣기, 방에 보내기 | `this.netRoomJoin("1")`, `this.netRoomSend("1", 이름, 내용)` |
+| 번호로 보내기, 내보내기 | `this.netSendTo(1, 이름, 내용)`, `this.netKick(1)` |
+| 묶음에 담기, 보내기, 읽기 | `this.netPut("hp", "7")`, `this.netSendBag("state")`, `this.netField("hp")` |
+| 웹 서버, 요청이 오면, 답하기 | `this.netWebOpen(8080)`, `this.onNetRequest(...)`, `this.netAnswer(200, 글)` |
+| TCP | `this.netHostTcp(7777)`, `this.netJoinTcp("127.0.0.1", 7777)` |
+| UDP | `this.netUdp(7778)`, `this.netUdpPublic(7778)`, `this.netUdpSend(주소, 포트, 이름, 내용)` |
+| 값 | `netRoom netRoomCount netPath netQuery netAddress netPort` |
+
+**함께 움직이기:** 새 프로젝트 "서버"를 실행하고, 예제 "함께 움직이기"를 exe로 빌드해 두 개 켠다. 서버가 위치를 알아서 전한다. "친구" 오브젝트는 다른 손님의 모습이며 조작 코드를 넣지 않는다. 위치는 손님이 보낸 값 그대로라서 속임수를 막지 못한다.
+
+- 웹 서버는 이 컴퓨터에서만 열리고 5초 안에 답해야 한다. "웹 요청이 오면"에서는 기다리지 말고 바로 답한다.
 
 ## 코드 (`import MikaNet`)
 

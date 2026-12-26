@@ -1,5 +1,34 @@
 // 통신 블록의 뒤쪽. 연결은 장면이 바뀌어도 남고, 게임을 멈추면 닫힌다
 import MikaNet
+import json
+from http import Request
+
+// 블록이 답해 주기를 기다리는 웹 요청 하나
+class Asked {
+    function init(Request req) {
+        Request this.req = req
+        bool this.answered = false
+        int this.status = 200
+        string this.body = ""
+    }
+}
+
+// 웹 요청은 뒤에서 받는다. 게임이 답할 때까지 5초 기다린다
+function serveAsked(Online on, Request req) -> void {
+    if (on.pending.len() >= 64) {
+        req.respond(503, "바빠요") else false
+        return
+    }
+    Asked q = Asked(req)
+    on.lastAsked += 1
+    int id = on.lastAsked
+    on.asked[id] = q
+    on.pending.push(id)
+    float until = time.now() + 5.0
+    while (!q.answered && time.now() < until) { time.sleep(0.005) }
+    if (id in on.asked) { on.asked.remove(id) }
+    req.respond(q.answered ? q.status : 504, q.answered ? q.body : "게임이 답하지 않았어요") else false
+}
 
 class Online {
     function init() {
@@ -10,8 +39,18 @@ class Online {
         int this.who = 0                // 보낸 손님 번호
         int this.status = 0             // 웹 답의 상태 번호
         string this.error = ""
+        MikaNet.Udp this.socket = null
+        MikaNet.Web this.web = null
+        string this.address = ""        // UDP로 온 것의 보낸 곳
+        int this.port = 0
+        string this.path = ""           // 마지막 웹 요청
+        dict<int:string> this.rooms = {}        // 손님 번호 -> 방
+        dict<string:string> this.bag = {}       // 묶어 보낼 값
+        dict<int:Asked> this.asked = {}
+        list<int> this.pending = []
+        int this.lastAsked = 0
     }
-    function busy() -> bool { return this.server != null || this.link != null || this.asking.len() > 0 }
+    function busy() -> bool { return this.server != null || this.link != null || this.socket != null || this.web != null || this.asking.len() > 0 }
 
     // 같은 서버를 다시 열라고 하면 그대로 둔다 (장면을 다시 시작할 때)
     function open(int port, bool outside) -> bool {
@@ -29,6 +68,103 @@ class Online {
         this.error = ""
         this.link = MikaNet.join(address, port)
     }
+    // ---- TCP, UDP, 웹 서버 ----
+    function openTcp(int port) -> bool {
+        if (this.server != null && this.server.open && this.server.kind == "tcp" && (port == 0 || this.server.port == port)) { return true }
+        this.close()
+        this.server = MikaNet.hostTcp("127.0.0.1", port) else null
+        this.error = this.server == null ? "TCP 서버를 열지 못했어요" : ""
+        return this.server != null
+    }
+    function joinTcp(string address, int port) -> void {
+        if (this.link != null && !this.link.closed) { return }
+        this.close()
+        this.error = ""
+        this.link = MikaNet.joinTcp(address, port)
+    }
+    function openUdp(int port, bool outside) -> bool {
+        if (this.socket != null && (port == 0 || this.socket.port == port)) { return true }
+        if (this.socket != null) { this.socket.close() }
+        this.socket = MikaNet.udp(outside ? "0.0.0.0" : "127.0.0.1", port) else null
+        this.error = this.socket == null ? "UDP를 열지 못했어요" : ""
+        return this.socket != null
+    }
+    function sendUdp(string address, int port, string name, string data) -> void {
+        if (this.socket == null && !this.openUdp(0, false)) { return }
+        if (!this.socket.send(address, port, name, data)) { this.error = "UDP로 보내지 못했어요" }
+    }
+    function openWeb(int port) -> bool {
+        if (this.web != null && (port == 0 || this.web.port == port)) { return true }
+        if (this.web != null) { this.web.close() }
+        Online on = this
+        this.web = MikaNet.web("127.0.0.1", port, function(Request req) -> void { serveAsked(on, req) }) else null
+        this.error = this.web == null ? "웹 서버를 열지 못했어요" : ""
+        return this.web != null
+    }
+    function answer(int id, int status, string body) -> void {
+        if (!(id in this.asked)) { return }
+        Asked q = this.asked[id]
+        q.status = status < 100 || status > 599 ? 200 : status
+        q.body = body
+        q.answered = true
+    }
+    function query(int id, string name) -> string {
+        if (!(id in this.asked)) { return "" }
+        return this.asked[id].req.query.get(name, "")
+    }
+
+    // ---- 방 ----
+    function roomOf(int who) -> string { return who in this.rooms ? this.rooms[who] : "" }
+    function roomCount(string room) -> int {
+        if (this.server == null) { return 0 }
+        int n = 0
+        for id in this.server.ids() {
+            if (this.roomOf(id) == room) { n += 1 }
+        }
+        return n
+    }
+    // but은 빼고 그 방의 모두에게
+    function sendRoom(string room, int but, string name, string data) -> void {
+        if (this.server == null) { return }
+        for id in this.server.ids() {
+            if (id != but && this.roomOf(id) == room) { this.server.send(id, name, data) }
+        }
+    }
+    // 방을 옮기면 앞 방과 서로의 모습을 지운다
+    function move(int who, string room) -> void {
+        if (this.server == null || who <= 0) { return }
+        string old = this.roomOf(who)
+        if (old == room) { return }
+        this.sendRoom(old, who, "@gone", "${who}")
+        for id in this.server.ids() {
+            if (id != who && this.roomOf(id) == old) { this.server.send(who, "@gone", "${id}") }
+        }
+        this.rooms[who] = room
+    }
+
+    // ---- 값 묶음 ----
+    function put(string key, string value) -> void {
+        if (this.bag.len() < 64 || key in this.bag) { this.bag[key] = value }
+    }
+    function packBag() -> string {
+        dict<string:any> all = {}
+        for key in this.bag.keys() { all[key] = this.bag[key] }
+        string out = json.stringify(all)
+        this.bag = {}
+        return out
+    }
+    function field(string text, string key) -> string {
+        var got = json.parse(text)
+        if (got is error) { return "" }
+        any v = got
+        if (v == null || v.kind() != "dict") { return "" }
+        dict<string:any> map = v
+        if (!(key in map)) { return "" }
+        any one = map[key]
+        if (one == null || one.kind() == "list" || one.kind() == "dict") { return "" }
+        return "${one}"
+    }
+
     // to: 0 모두(손님은 서버에게), 1 보낸 손님에게, 2 보낸 손님만 빼고
     function send(int to, int who, string name, string data) -> void {
         if (this.server != null) {
@@ -57,6 +193,11 @@ class Online {
             out = this.link.events()
             if (this.link.error != "") { this.error = this.link.error }
         }
+        if (this.socket != null) {
+            for e in this.socket.events() { out.push(e) }
+        }
+        for id in this.pending { out.push(MikaNet.Event("request", id, "", "")) }
+        this.pending = []
         int i = 0
         while (i < this.asking.len()) {
             MikaNet.Reply r = this.asking[i]
@@ -73,7 +214,13 @@ class Online {
     function close() -> void {
         if (this.server != null) { this.server.close() }
         if (this.link != null) { this.link.close() }
+        if (this.socket != null) { this.socket.close() }
+        if (this.web != null) { this.web.close() }
         this.server = null
         this.link = null
+        this.socket = null
+        this.web = null
+        this.rooms = {}
+        this.bag = {}
     }
 }

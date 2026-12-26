@@ -1,0 +1,42 @@
+import MikaEngine
+from project import Vars
+
+class Me : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("나", "circle")
+        Vars this.vars = vars
+        this.place(0, 0, 48, 48)
+        this.setColor("#4dabf7")
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.netGhost("친구")
+            this.netJoin("127.0.0.1", 7777)
+        })
+
+        this.onNetJoin(function() -> void {
+            this.say("접속됨. 방향키로 움직이세요", 3)
+        })
+
+        this.onNetLeave(function() -> void {
+            this.say("서버를 먼저 켜세요", 3)
+        })
+
+        this.onUpdate(function() -> void {
+            if (this.key("right")) {
+                this.moveX(5)
+            }
+            if (this.key("left")) {
+                this.moveX(-5)
+            }
+            if (this.key("up")) {
+                this.moveY(5)
+            }
+            if (this.key("down")) {
+                this.moveY(-5)
+            }
+            this.netShare()
+        })
+    }
+}

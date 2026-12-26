@@ -20,6 +20,19 @@ extern function SetWindowLongA(int, int, int) -> int
 extern function MoveWindow(int, int, int, int, int, int) -> int
 extern function ShowWindow(int, int) -> int
 extern function IsWindow(int) -> int
+extern function FindWindowExA(int, int, string, string) -> int
+extern function GetWindowThreadProcessId(int, int) -> int
+extern function GetCurrentProcessId() -> int
+extern function OpenThread(int, int, int) -> int
+extern function GetProcessIdOfThread(int) -> int
+extern function CloseHandle(int) -> int
+extern function AllocConsole() -> int
+extern function FreeConsole() -> int
+extern function SetConsoleOutputCP(int) -> int
+extern function SetConsoleTitleA(string) -> int
+extern function CreateFileA(string, int, int, int, int, int, int) -> int
+extern function WriteConsoleA(int, string, int, int, int) -> int
+extern function lstrlenA(string) -> int
 extern function PeekMessageW(string, int, int, int, int) -> int
 extern function TranslateMessage(string) -> int
 extern function DispatchMessageW(string) -> int
@@ -144,6 +157,7 @@ class GameObject : Actor {
     function onNetJoin(function() -> void run) -> void { this.hook("on_net_join", "", run) }
     function onNetLeave(function() -> void run) -> void { this.hook("on_net_leave", "", run) }
     function onNetMessage(string message, function() -> void run) -> void { this.hook("on_net_message", message, run) }
+    function onNetRequest(function() -> void run) -> void { this.hook("on_net_request", "", run) }
     function onNetWeb(function() -> void run) -> void { this.hook("on_net_web", "", run) }
     function onClone(function() -> void run) -> void { this.hook("on_clone", "", run) }
 
@@ -238,6 +252,7 @@ class Game : World {
         CodeScript this.current = null
         dict<string:function() -> GameObject> this.makers = {}
         string this.logPath = ""
+        int this.terminal = 0                   // 실행 창 블록으로 연 터미널
     }
     // main.mika가 고쳐 쓴다
     function first() -> string { return "" }
@@ -296,6 +311,7 @@ class Game : World {
     }
     function tell(string line) -> void {
         if (this.logPath != "") { file.append(this.logPath, line + "\n") else false } else { print(line) }
+        if (this.terminal != 0) { write_(this.terminal, line) }
     }
     function note(string text) -> void {
         int n = this.log.len()
@@ -371,6 +387,40 @@ function shortNumber(float v) -> string { return world.numText(v) }
 function shortText(string s) -> string { return "\"" + trial.brief(s) + "\"" }
 // 게임을 시작한다. 인자: --scene 장면  --folder 폴더  --log 파일  --embed 창번호 x y 너비 높이  --dump 틱수
 //   --probe 초  --keys 입력  --shots 초,초  --at 화면 파일 앞부분 (AI가 돌려 볼 때)
+// 이 게임이 만든 창. 같은 제목의 다른 게임 창을 건드리지 않게 프로세스로 고른다
+function ownWindow(string title) -> int {
+    int at = 0
+    for i in (1..64) {
+        at = FindWindowExA(0, at, "GLFW30", title)
+        if (at == 0) { break }
+        int maker = OpenThread(2048, 0, GetWindowThreadProcessId(at, 0))
+        int process = GetProcessIdOfThread(maker)
+        CloseHandle(maker)
+        if (process == GetCurrentProcessId()) { return at }
+    }
+    return 0
+}
+function write_(int console, string line) -> void {
+    string text = line + "\n"
+    WriteConsoleA(console, text, lstrlenA(text), 0, 0)
+}
+// 게임 창과 터미널을 고른 대로 보인다
+function showScreens(Game game, string mode, int window) -> void {
+    if (mode != "game" && game.terminal == 0 && AllocConsole() != 0) {
+        SetConsoleOutputCP(65001)
+        SetConsoleTitleA("Mika Game")
+        // 창 프로그램은 print가 갈 곳이 없으므로 콘솔에 바로 쓴다
+        int out = CreateFileA("CONOUT$", 1073741824, 3, 0, 3, 0, 0)
+        game.terminal = out > 0 ? out : 0
+        if (game.terminal != 0) { write_(game.terminal, game.title) }
+    }
+    if (mode == "game" && game.terminal != 0) {
+        CloseHandle(game.terminal)
+        game.terminal = 0
+        FreeConsole()
+    }
+    if (window != 0) { ShowWindow(window, mode == "terminal" ? 0 : 5) }
+}
 function run(Game game) -> void {
     list<string> args = os.args()
     string scene = ""
@@ -430,6 +480,10 @@ function run(Game game) -> void {
         int front = GetForegroundWindow()
         if (front == parent || GetWindow(front, 4) == parent) { SetFocus(me) }
     }
+    // 실행 창 블록은 따로 켠 게임에만 적용한다. 편집기의 실행(embed, log)은 그대로 둔다
+    bool alone = !inside && game.logPath == ""
+    int own = alone ? ownWindow(title) : 0
+    string shown = "game"
     game.sound = Sound(true)
     game.start(scene)
     float last = time.now()
@@ -470,6 +524,17 @@ function run(Game game) -> void {
         game.input.look()
         game.advance(now - last)
         if (game.input.quit) { break }
+        if (alone && game.screens != shown) {
+            shown = game.screens
+            showScreens(game, shown, own)
+        }
+        if (shown == "terminal") {
+            // 창이 숨어 있으면 그리지 않는다
+            last = now
+            fflush(0)
+            time.sleep(0.008)
+            continue
+        }
         game.input.warp(w / 2.0 * g.scale, h / 2.0 * g.scale, s * g.scale)
         last = now
         g.begin("#10151c")

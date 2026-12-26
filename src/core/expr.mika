@@ -41,7 +41,8 @@ class Names {
         dict<string:string> this.values = {
             "mouseX": "num", "mouseY": "num", "mouseDown": "bool", "time": "num", "scale": "num",
             "rightDown": "bool", "onScreen": "bool", "onWall": "bool", "stateName": "str", "stateTime": "num", "animFrame": "num", "received": "num",
-            "netData": "str", "netWho": "num", "netCount": "num", "netOnline": "bool", "netError": "str", "netStatus": "num"
+            "netData": "str", "netWho": "num", "netCount": "num", "netOnline": "bool", "netError": "str", "netStatus": "num",
+            "netRoom": "str", "netPath": "str", "netAddress": "str", "netPort": "num"
         }
         // 예전 이름
         dict<string:string> this.old = {
@@ -69,6 +70,7 @@ class Names {
             Fn("loadText", "str str", "str", "loadText(이름, 없을 때 글): 저장해 둔 글"),
             Fn("cooldown", "str num", "bool", "cooldown(이름, 초): 쓸 수 있으면 참이고 그때부터 다시 센다"),
             Fn("sees", "near", "bool", "그 오브젝트까지 벽에 가리지 않았는지"), Fn("rayHit", "num num", "str", "rayHit(각도, 길이): 그 방향에서 처음 닿는 벽의 이름"),
+            Fn("netField", "str", "str", "netField(이름): 받은 묶음의 값"), Fn("netRoomCount", "str", "num", "방의 손님 수"), Fn("netQuery", "str", "str", "웹 요청의 ?이름=값"),
             Fn("chance", "num", "bool", "그 퍼센트의 확률로 참"), Fn("approach", "num num num", "num", "approach(값, 목표, 한 번에 바뀌는 양)"),
             Fn("angleDiff", "num num", "num", "a에서 b로 도는 각도 -180~180"), Fn("pad", "num num", "str", "pad(7, 3): 자릿수를 0으로 채운 글 007")
         ] {

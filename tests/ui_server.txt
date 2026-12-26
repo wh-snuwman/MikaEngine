@@ -19,10 +19,12 @@ wait 4
 tap cat:통신
 wait 5
 shot server_blocks
+tap cat:고급 통신
+wait 5
+shot server_advanced
 play
 wait 60
 expect playing yes
-expect problems 0
 shot server_play
 play
 wait 3

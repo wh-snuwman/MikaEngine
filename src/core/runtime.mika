@@ -421,6 +421,10 @@ class Runner : World {
         if (name == "netOnline") { return vbool(a.netOnline()) }
         if (name == "netError") { return vtext(a.netError()) }
         if (name == "netStatus") { return vnum(a.netStatus()) }
+        if (name == "netRoom") { return vtext(a.netRoom()) }
+        if (name == "netPath") { return vtext(a.netPath()) }
+        if (name == "netAddress") { return vtext(a.netAddress()) }
+        if (name == "netPort") { return vnum(a.netPort()) }
         if (name == "rightDown") { return vbool(a.rightDown()) }
         if (name == "onScreen") { return vbool(a.onScreen()) }
         if (name == "onWall") { return vbool(a.onWall()) }
@@ -502,6 +506,9 @@ class Runner : World {
         if (f == "boneY") { return vnum(a.boneY(v.text())) }
         if (f == "boneZ") { return vnum(a.boneZ(v.text())) }
         if (f == "sees") { return vbool(a.sees(v.text())) }
+        if (f == "netField") { return vtext(a.netField(v.text())) }
+        if (f == "netRoomCount") { return vnum(a.netRoomCount(v.text())) }
+        if (f == "netQuery") { return vtext(a.netQuery(v.text())) }
         if (f == "chance") { return vbool(a.chance(v.n)) }
         if (f == "touching") { return vbool(a.touching(v.text())) }
         if (f == "key") { return vbool(a.key(v.text())) }
@@ -978,6 +985,25 @@ class Runner : World {
         else if (op == "net_reply") { a.netReply(raw, this.str(c, 1, a)) }
         else if (op == "net_others") { a.netOthers(raw, this.str(c, 1, a)) }
         else if (op == "net_close") { a.netClose() }
+        else if (op == "open_game") { a.openGameOnly() }
+        else if (op == "open_terminal") { a.openTerminalOnly() }
+        else if (op == "open_both") { a.openBoth() }
+        else if (op == "net_share") { a.netShare() }
+        else if (op == "net_ghost") { a.netGhost(raw) }
+        else if (op == "net_room_join") { a.netRoomJoin(this.str(c, 0, a)) }
+        else if (op == "net_room_send") { a.netRoomSend(this.str(c, 0, a), c.args[1].raw, this.str(c, 2, a)) }
+        else if (op == "net_send_to") { a.netSendTo(this.num(c, 0, a), c.args[1].raw, this.str(c, 2, a)) }
+        else if (op == "net_kick") { a.netKick(this.num(c, 0, a)) }
+        else if (op == "net_put") { a.netPut(this.str(c, 0, a), this.str(c, 1, a)) }
+        else if (op == "net_send_bag") { a.netSendBag(raw) }
+        else if (op == "net_reply_bag") { a.netReplyBag(raw) }
+        else if (op == "net_web_open") { a.netWebOpen(this.num(c, 0, a)) }
+        else if (op == "net_answer") { a.netAnswer(this.num(c, 0, a), this.str(c, 1, a)) }
+        else if (op == "net_host_tcp") { a.netHostTcp(this.num(c, 0, a)) }
+        else if (op == "net_join_tcp") { a.netJoinTcp(this.str(c, 0, a), this.num(c, 1, a)) }
+        else if (op == "net_udp") { a.netUdp(this.num(c, 0, a)) }
+        else if (op == "net_udp_public") { a.netUdpPublic(this.num(c, 0, a)) }
+        else if (op == "net_udp_send") { a.netUdpSend(this.str(c, 0, a), this.num(c, 1, a), c.args[2].raw, this.str(c, 3, a)) }
         else if (op == "net_get") { a.netGet(this.str(c, 0, a)) }
         else if (op == "net_post") { a.netPost(this.str(c, 0, a), this.str(c, 1, a)) }
         else if (op == "launch") { a.launch(raw, this.num(c, 1, a), this.num(c, 2, a)) }

@@ -71,7 +71,7 @@ function joined(string word) -> bool {
     return at > 0 && word[at:].replace("_", "") != "" && word[0:at].replace("_", "") != ""
 }
 // 통신 블록 가운데 연결을 시작하는 것
-function onlineNames() -> list<string> { return ["netHost", "netHostPublic", "netJoin", "netGet", "netPost"] }
+function onlineNames() -> list<string> { return ["netHost", "netHostPublic", "netJoin", "netGet", "netPost", "netHostTcp", "netJoinTcp", "netUdp", "netUdpPublic", "netUdpSend", "netWebOpen"] }
 function hidden(string word) -> bool {
     if (word in nativeNames() || word in engineNames() || joined(word)) { return true }
     for w in innerNames() { if (word.startsWith(w)) { return true } }
