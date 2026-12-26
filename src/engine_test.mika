@@ -747,20 +747,15 @@ th.stopAll()
 tg.stopAll()
 
 // 터미널과 창 블록. 편집기 실행에서는 콘솔에 남고, exe에서는 차례로 내보낸다
-string tblocks = `[{"name":"t","scripts":[{"op":"on_start","body":[{"op":"term_print","args":["hi"]},{"op":"term_type","args":["abc",0.1]},{"op":"term_print","args":["end"]},{"op":"win_title","args":["T"]}]},{"op":"on_term_input","body":[{"op":"set_var","args":["b","termInput"]}]}]}]`
+string tblocks = `[{"name":"t","scripts":[{"op":"on_start","body":[{"op":"term_print","args":["hi"]},{"op":"term_print","args":["end"]},{"op":"win_title","args":["T"]}]},{"op":"on_term_input","body":[{"op":"set_var","args":["b","termInput"]}]}]}]`
 Runner te = open(tblocks)
 run(te, 3)
 t.ok("터미널 블록: 콘솔에 남는다", "hi" in te.printed && "end" in te.printed && te.wishes.len() == 1)
 term.Term tm = term.Term()
 tm.line("x", "#ff0000")
-tm.typing("가나다", 1.0)
-tm.line("뒤", "")
-string tfirst = tm.step(10.0)
-t.ok("터미널: 색", tfirst.startsWith(tm.esc + "[38;2;255;0;0mx" + tm.esc + "[0m\n") && tfirst.endsWith("가"))
-t.ok("터미널: 한 글자씩, 뒤의 글은 기다린다", tm.step(11.5) == "나" && tm.busy())
-t.same("터미널: 끝", tm.step(20.0), "다\n뒤\n")
+t.same("터미널: 색", tm.flush(), tm.esc + "[38;2;255;0;0mx" + tm.esc + "[0m\n")
 tm.line("a" + tm.esc + "[2Jb", "")
-t.same("터미널: 받은 글의 제어 문자를 지운다", tm.step(21.0), "a[2Jb\n")
+t.same("터미널: 받은 글의 제어 문자를 지운다", tm.flush(), "a[2Jb\n")
 for code in [104, 105, 8, 54620] { tm.key(code) }
 t.same("터미널: 입력과 지우기", tm.take(), "h한")
 te.termLive = true

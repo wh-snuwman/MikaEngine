@@ -433,7 +433,6 @@ class Runner : World {
         if (name == "winFocused") { return vbool(a.winFocused()) }
         if (name == "winMinimized") { return vbool(a.winMinimized()) }
         if (name == "winIsFull") { return vbool(a.winIsFull()) }
-        if (name == "termBusy") { return vbool(a.termBusy()) }
         if (name == "rightDown") { return vbool(a.rightDown()) }
         if (name == "onScreen") { return vbool(a.onScreen()) }
         if (name == "onWall") { return vbool(a.onWall()) }
@@ -1000,24 +999,14 @@ class Runner : World {
         else if (op == "term_print") { a.termPrint(this.str(c, 0, a)) }
         else if (op == "term_color") { a.termColor(raw, this.str(c, 1, a)) }
         else if (op == "term_write") { a.termWrite(this.str(c, 0, a)) }
-        else if (op == "term_rewrite") { a.termRewrite(this.str(c, 0, a)) }
         else if (op == "term_clear") { a.termClear() }
-        else if (op == "term_move") { a.termMove(this.num(c, 0, a), this.num(c, 1, a)) }
         else if (op == "term_title") { a.termTitle(this.str(c, 0, a)) }
-        else if (op == "term_type") { a.termType(this.str(c, 0, a), this.num(c, 1, a)) }
-        else if (op == "term_bar") { a.termBar(this.num(c, 0, a), this.str(c, 1, a)) }
-        else if (op == "term_spin") { a.termSpin(this.str(c, 0, a), this.num(c, 1, a)) }
-        else if (op == "term_blink") { a.termBlink(this.str(c, 0, a), this.num(c, 1, a)) }
-        else if (op == "term_rainbow") { a.termRainbow(this.str(c, 0, a)) }
         else if (op == "win_quit") { a.winQuit() }
         else if (op == "win_center") { a.winCenter() }
-        else if (op == "win_toggle_full") { a.winToggleFull() }
         else if (op == "win_top") { a.winTop() }
         else if (op == "win_not_top") { a.winNotTop() }
         else if (op == "win_resize_on") { a.winResizeOn() }
         else if (op == "win_resize_off") { a.winResizeOff() }
-        else if (op == "win_focus") { a.winFocus() }
-        else if (op == "win_flash") { a.winFlash() }
         else if (op == "win_cursor_hide") { a.winCursorHide() }
         else if (op == "win_cursor_show") { a.winCursorShow() }
         else if (op == "win_title") { a.winTitle(this.str(c, 0, a)) }
@@ -1031,7 +1020,6 @@ class Runner : World {
         else if (op == "win_min") { a.winMinimize() }
         else if (op == "win_max") { a.winMaximize() }
         else if (op == "win_restore") { a.winRestore() }
-        else if (op == "win_alpha") { a.winOpacity(this.num(c, 0, a)) }
         else if (op == "net_share") { a.netShare() }
         else if (op == "net_ghost") { a.netGhost(raw) }
         else if (op == "net_room_join") { a.netRoomJoin(this.str(c, 0, a)) }

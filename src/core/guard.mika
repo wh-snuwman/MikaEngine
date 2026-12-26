@@ -61,7 +61,7 @@ function nativeNames() -> list<string> {
         "MoveWindow", "ShowWindow", "IsWindow", "MapWindowPoints", "PeekMessageW", "TranslateMessage", "DispatchMessageW", "GetAsyncKeyState", "GetDpiForSystem", "SetCursorPos",
         "glReadPixels", "glScissor", "glEnable", "glDisable", "glfwInit", "glfwWindowHint",
         "GetWindowThreadProcessId", "GetCurrentThreadId", "GetCurrentProcessId", "OpenThread", "GetProcessIdOfThread", "CloseHandle", "FindWindowExA", "AllocConsole", "FreeConsole",
-        "SetConsoleOutputCP", "SetConsoleTitleA", "CreateFileA", "WriteConsoleA", "lstrlenA", "SetConsoleMode", "_kbhit", "_getwch", "GetWindowLongA", "SetWindowPos", "SetLayeredWindowAttributes",
+        "SetConsoleOutputCP", "SetConsoleTitleA", "CreateFileA", "WriteConsoleA", "lstrlenA", "SetConsoleMode", "_kbhit", "_getwch", "GetWindowLongA", "SetWindowPos",
         "GetSystemMetrics", "IsIconic"]
 }
 // 컴파일러의 기본 모듈이 안에서 쓰는 이름. import 없이도 불리므로 앞부분만 보고 막는다

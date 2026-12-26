@@ -41,7 +41,6 @@ extern function GetSystemMetrics(int) -> int
 extern function IsIconic(int) -> int
 extern function GetWindowLongA(int, int) -> int
 extern function SetWindowPos(int, int, int, int, int, int, int) -> int
-extern function SetLayeredWindowAttributes(int, int, int, int) -> int
 extern function PeekMessageW(string, int, int, int, int) -> int
 extern function TranslateMessage(string) -> int
 extern function DispatchMessageW(string) -> int
@@ -460,7 +459,7 @@ function serveTerminal(Game game) -> void {
             game.typedLine(game.term.take())
         }
     }
-    string out = game.term.step(time.now())
+    string out = game.term.flush()
     if (out != "") { write_(game.terminal, out) }
 }
 // Mika에는 비트 연산이 없어 하나씩 켜고 끈다. 값은 32비트
@@ -528,8 +527,6 @@ function grant(Game game, int window) -> void {
             graphics.setWindowIcon(w.text)
         } else if (w.kind == "full") {
             fullScreen(game, window, w.a > 0.5)
-        } else if (w.kind == "toggle") {
-            fullScreen(game, window, !game.full)
         } else if (w.kind == "center") {
             if (!game.full) {
                 graphics.setWindowPos((GetSystemMetrics(0) - graphics.windowWidth()) / 2, (GetSystemMetrics(1) - graphics.windowHeight()) / 2)
@@ -538,10 +535,6 @@ function grant(Game game, int window) -> void {
             graphics.setWindowFloating(w.a > 0.5)
         } else if (w.kind == "resizable") {
             graphics.setWindowResizable(w.a > 0.5)
-        } else if (w.kind == "focus") {
-            graphics.focusWindow()
-        } else if (w.kind == "flash") {
-            graphics.requestAttention()
         } else if (w.kind == "cursor") {
             game.input.plain = w.a > 0.5 ? 1 : 0
             if (!game.input.locked) { graphics.setCursorMode(game.input.plain) }
@@ -568,10 +561,6 @@ function grant(Game game, int window) -> void {
             int style = GetWindowLongA(window, -16)
             SetWindowLongA(window, -16, withBits(style, [8388608, 4194304, 524288, 262144, 131072, 65536], w.a > 0.5))
             SetWindowPos(window, 0, 0, 0, 0, 0, 39)
-        } else if (window != 0 && w.kind == "alpha") {
-            SetWindowLongA(window, -20, withBits(GetWindowLongA(window, -20), [524288], true))
-            float p = w.a < 10.0 ? 10.0 : (w.a > 100.0 ? 100.0 : w.a)
-            SetLayeredWindowAttributes(window, 0, int(p * 2.55), 2)
         }
     }
     game.wishes = []

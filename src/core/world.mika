@@ -1276,39 +1276,11 @@ class Actor {
         this.termOut(text)
         if (this.world.termLive) { this.world.term.write(text) }
     }
-    function termRewrite(string text) -> void {
-        this.termOut(text)
-        if (this.world.termLive) { this.world.term.rewrite(text) }
-    }
     function termClear() -> void {
         if (this.world.termLive) { this.world.term.clear() }
     }
-    function termMove(float column, float row) -> void {
-        if (this.world.termLive) { this.world.term.moveTo(int(column), int(row)) }
-    }
-    function termType(string text, float gap) -> void {
-        this.termOut(text)
-        if (this.world.termLive) { this.world.term.typing(text, gap) }
-    }
-    function termBar(float percent, string text) -> void {
-        this.termOut("${int(percent)}% ${text}")
-        if (this.world.termLive) { this.world.term.bar(percent, this.world.term.clean(text)) }
-    }
-    function termSpin(string text, float seconds) -> void {
-        this.termOut(text)
-        if (this.world.termLive) { this.world.term.spin(text, seconds) }
-    }
-    function termBlink(string text, float times) -> void {
-        this.termOut(text)
-        if (this.world.termLive) { this.world.term.blink(text, int(times)) }
-    }
-    function termRainbow(string text) -> void {
-        this.termOut(text)
-        if (this.world.termLive) { this.world.term.rainbow(text) }
-    }
     function termTitle(string text) -> void { this.world.wish("termTitle", text, 0.0, 0.0) }
     function termInput() -> string { return this.world.termLine }
-    function termBusy() -> bool { return this.world.termShown && this.world.term.busy() }
     // ---- 게임 창 ----
     function winQuit() -> void { this.quitGame() }
     function winCenter() -> void { this.world.wish("center", "", 0.0, 0.0) }
@@ -1316,9 +1288,6 @@ class Actor {
     function winNotTop() -> void { this.world.wish("top", "", 0.0, 0.0) }
     function winResizeOn() -> void { this.world.wish("resizable", "", 1.0, 0.0) }
     function winResizeOff() -> void { this.world.wish("resizable", "", 0.0, 0.0) }
-    function winToggleFull() -> void { this.world.wish("toggle", "", 0.0, 0.0) }
-    function winFocus() -> void { this.world.wish("focus", "", 0.0, 0.0) }
-    function winFlash() -> void { this.world.wish("flash", "", 0.0, 0.0) }
     function winCursorHide() -> void { this.world.wish("cursor", "", 1.0, 0.0) }
     function winCursorShow() -> void { this.world.wish("cursor", "", 0.0, 0.0) }
     function winWidth() -> float { return this.world.winW }
@@ -1346,7 +1315,6 @@ class Actor {
     function winMinimize() -> void { this.world.wish("min", "", 0.0, 0.0) }
     function winMaximize() -> void { this.world.wish("max", "", 0.0, 0.0) }
     function winRestore() -> void { this.world.wish("restore", "", 0.0, 0.0) }
-    function winOpacity(float percent) -> void { this.world.wish("alpha", "", percent, 0.0) }
     function openTerminalOnly() -> void { this.world.screens = "terminal" }
     function openBoth() -> void { this.world.screens = "both" }
     function log(string text) -> void { this.world.print_(this.name + ": " + text) }
