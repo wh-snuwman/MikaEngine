@@ -14,6 +14,7 @@ import core.camera
 import core.spray
 import core.menu
 import core.online
+import core.term
 import MikaNet
 import MikaMath
 import MikaTerrain
@@ -1259,6 +1260,75 @@ class Actor {
     function saveText(string key, string value) -> void { this.world.storeText(key, value) }
     function saveData(string key, float value) -> void { this.world.store(key, value) }
     function openGameOnly() -> void { this.world.screens = "game" }
+    // ---- 터미널 ----
+    function termOut(string text) -> void {
+        if (!this.world.termLive) { this.world.print_(text) }
+    }
+    function termPrint(string text) -> void {
+        this.termOut(text)
+        if (this.world.termLive) { this.world.term.line(text, "") }
+    }
+    function termColor(string color, string text) -> void {
+        this.termOut(text)
+        if (this.world.termLive) { this.world.term.line(text, color) }
+    }
+    function termWrite(string text) -> void {
+        this.termOut(text)
+        if (this.world.termLive) { this.world.term.write(text) }
+    }
+    function termRewrite(string text) -> void {
+        this.termOut(text)
+        if (this.world.termLive) { this.world.term.rewrite(text) }
+    }
+    function termClear() -> void {
+        if (this.world.termLive) { this.world.term.clear() }
+    }
+    function termMove(float column, float row) -> void {
+        if (this.world.termLive) { this.world.term.moveTo(int(column), int(row)) }
+    }
+    function termType(string text, float gap) -> void {
+        this.termOut(text)
+        if (this.world.termLive) { this.world.term.typing(text, gap) }
+    }
+    function termBar(float percent, string text) -> void {
+        this.termOut("${int(percent)}% ${text}")
+        if (this.world.termLive) { this.world.term.bar(percent, this.world.term.clean(text)) }
+    }
+    function termSpin(string text, float seconds) -> void {
+        this.termOut(text)
+        if (this.world.termLive) { this.world.term.spin(text, seconds) }
+    }
+    function termBlink(string text, float times) -> void {
+        this.termOut(text)
+        if (this.world.termLive) { this.world.term.blink(text, int(times)) }
+    }
+    function termRainbow(string text) -> void {
+        this.termOut(text)
+        if (this.world.termLive) { this.world.term.rainbow(text) }
+    }
+    function termTitle(string text) -> void { this.world.wish("termTitle", text, 0.0, 0.0) }
+    function termInput() -> string { return this.world.termLine }
+    function termBusy() -> bool { return this.world.termShown && this.world.term.busy() }
+    // ---- 게임 창 ----
+    function winTitle(string text) -> void { this.world.wish("title", text, 0.0, 0.0) }
+    function winHideBar() -> void { this.world.wish("bar", "", 0.0, 0.0) }
+    function winShowBar() -> void { this.world.wish("bar", "", 1.0, 0.0) }
+    function winIcon(string name) -> void {
+        sources.Source s = this.world.shelf().find(name)
+        if (s == null) {
+            this.world.note("소스 '${name}'이(가) 없어요")
+            return
+        }
+        this.world.wish("icon", this.world.shelf().path(s), 0.0, 0.0)
+    }
+    function winFullscreen() -> void { this.world.wish("full", "", 1.0, 0.0) }
+    function winWindowed() -> void { this.world.wish("full", "", 0.0, 0.0) }
+    function winSize(float w, float h) -> void { this.world.wish("size", "", w, h) }
+    function winMove(float x, float y) -> void { this.world.wish("move", "", x, y) }
+    function winMinimize() -> void { this.world.wish("min", "", 0.0, 0.0) }
+    function winMaximize() -> void { this.world.wish("max", "", 0.0, 0.0) }
+    function winRestore() -> void { this.world.wish("restore", "", 0.0, 0.0) }
+    function winOpacity(float percent) -> void { this.world.wish("alpha", "", percent, 0.0) }
     function openTerminalOnly() -> void { this.world.screens = "terminal" }
     function openBoth() -> void { this.world.screens = "both" }
     function log(string text) -> void { this.world.print_(this.name + ": " + text) }
@@ -1483,6 +1553,15 @@ class Letter {
     }
 }
 
+class Wish {
+    function init(string kind, string text, float a, float b) {
+        string this.kind = kind
+        string this.text = text
+        float this.a = a
+        float this.b = b
+    }
+}
+
 class World {
     function init(int width, int height, string folder, Sound sound) {
         int this.seed = 1 + random.int(1, 2000000000)
@@ -1544,6 +1623,11 @@ class World {
         dict<int:Actor> this.ghosts = {}        // 다른 손님의 모습 (손님 번호, 서버는 0)
         string this.ghostAs = ""
         string this.screens = "game"            // exe를 열 때 보일 것: game, terminal, both
+        term.Term this.term = term.Term()
+        bool this.termLive = false              // 따로 켠 exe: 터미널 글을 쌓는다. 아니면 콘솔에 남긴다
+        bool this.termShown = false             // 터미널이 열려 있다
+        string this.termLine = ""               // 마지막으로 입력한 줄
+        list<Wish> this.wishes = []             // 창에 바라는 것. exe에서만 한다
         string this.ended = ""
         float this.endedAt = 0.0
         int this.lastId = 0
@@ -1820,6 +1904,9 @@ class World {
         this.online.close()
         this.ghosts = {}
         this.ghostAs = ""
+        this.term = term.Term()
+        this.termLine = ""
+        this.wishes = []
     }
 
     // 이 이벤트의 코드를 (다시) 시작한다
@@ -1927,6 +2014,26 @@ class World {
         if (!(id in this.ghosts)) { return }
         this.ghosts[id].dead = true
         this.ghosts.remove(id)
+    }
+    // 터미널에 한 줄이 들어왔다
+    function typedLine(string text) -> void {
+        this.termLine = text
+        int from_ = this.scripts.len()
+        for a in this.actors { this.fire(a, "on_term_input", "") }
+        int end = this.scripts.len()
+        int n = from_
+        while (n < end && n < this.scripts.len() && !this.busy()) {
+            Script s = this.scripts[n]
+            if (!s.done && !s.drop && !s.a.dead) {
+                this.running = s
+                this.resume(s)
+            }
+            n += 1
+        }
+        this.running = null
+    }
+    function wish(string kind, string text, float a, float b) -> void {
+        if (this.wishes.len() < 100) { this.wishes.push(Wish(kind, text, a, b)) }
     }
     function endWith(string text) -> void {
         this.ended = text == "" ? " " : text

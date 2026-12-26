@@ -2,6 +2,7 @@
 //   class Player : MikaEngine.GameObject { ... }
 // 움직임, 물리, 화면 함수는 core/world.mika의 Actor에 있고, 여기에는 이벤트와 기다리기가 있다.
 import graphics
+import core.term
 import core.gfx
 import core.world
 import core.space
@@ -33,6 +34,12 @@ extern function SetConsoleTitleA(string) -> int
 extern function CreateFileA(string, int, int, int, int, int, int) -> int
 extern function WriteConsoleA(int, string, int, int, int) -> int
 extern function lstrlenA(string) -> int
+extern function SetConsoleMode(int, int) -> int
+extern function _kbhit() -> int
+extern function _getwch() -> int
+extern function GetWindowLongA(int, int) -> int
+extern function SetWindowPos(int, int, int, int, int, int, int) -> int
+extern function SetLayeredWindowAttributes(int, int, int, int) -> int
 extern function PeekMessageW(string, int, int, int, int) -> int
 extern function TranslateMessage(string) -> int
 extern function DispatchMessageW(string) -> int
@@ -157,6 +164,7 @@ class GameObject : Actor {
     function onNetJoin(function() -> void run) -> void { this.hook("on_net_join", "", run) }
     function onNetLeave(function() -> void run) -> void { this.hook("on_net_leave", "", run) }
     function onNetMessage(string message, function() -> void run) -> void { this.hook("on_net_message", message, run) }
+    function onTermInput(function() -> void run) -> void { this.hook("on_term_input", "", run) }
     function onNetRequest(function() -> void run) -> void { this.hook("on_net_request", "", run) }
     function onNetWeb(function() -> void run) -> void { this.hook("on_net_web", "", run) }
     function onClone(function() -> void run) -> void { this.hook("on_clone", "", run) }
@@ -253,6 +261,12 @@ class Game : World {
         dict<string:function() -> GameObject> this.makers = {}
         string this.logPath = ""
         int this.terminal = 0                   // 실행 창 블록으로 연 터미널
+        bool this.ownConsole = false
+        bool this.awake = false                 // 블록이 창을 내렸다. 게임은 계속 돈다
+        bool this.full = false
+        bool this.fullBare = false              // 전체 화면 전에 상단바가 없었다
+        int this.fullW = 0
+        int this.fullH = 0
     }
     // main.mika가 고쳐 쓴다
     function first() -> string { return "" }
@@ -310,8 +324,8 @@ class Game : World {
         return o.label()
     }
     function tell(string line) -> void {
-        if (this.logPath != "") { file.append(this.logPath, line + "\n") else false } else { print(line) }
-        if (this.terminal != 0) { write_(this.terminal, line) }
+        if (this.logPath != "") { file.append(this.logPath, line + "\n") else false } else if (this.terminal == 0) { print(line) }
+        if (this.termLive) { this.term.line(line, "") }
     }
     function note(string text) -> void {
         int n = this.log.len()
@@ -401,25 +415,119 @@ function ownWindow(string title) -> int {
     return 0
 }
 function write_(int console, string line) -> void {
-    string text = line + "\n"
-    WriteConsoleA(console, text, lstrlenA(text), 0, 0)
+    WriteConsoleA(console, line, lstrlenA(line), 0, 0)
 }
 // 게임 창과 터미널을 고른 대로 보인다
 function showScreens(Game game, string mode, int window) -> void {
-    if (mode != "game" && game.terminal == 0 && AllocConsole() != 0) {
+    if (mode != "game" && game.terminal == 0) {
+        // 터미널에서 켠 게임은 이미 콘솔이 있어 새로 만들지 않는다
+        game.ownConsole = AllocConsole() != 0
         SetConsoleOutputCP(65001)
         SetConsoleTitleA("Mika Game")
         // 창 프로그램은 print가 갈 곳이 없으므로 콘솔에 바로 쓴다
         int out = CreateFileA("CONOUT$", 1073741824, 3, 0, 3, 0, 0)
         game.terminal = out > 0 ? out : 0
-        if (game.terminal != 0) { write_(game.terminal, game.title) }
+        if (game.terminal != 0) {
+            SetConsoleMode(game.terminal, 7)    // 색과 커서 옮기기
+            game.termShown = true
+            write_(game.terminal, game.title + "\n")
+        }
     }
     if (mode == "game" && game.terminal != 0) {
         CloseHandle(game.terminal)
         game.terminal = 0
-        FreeConsole()
+        game.termShown = false
+        if (game.ownConsole) { FreeConsole() }
     }
     if (window != 0) { ShowWindow(window, mode == "terminal" ? 0 : 5) }
+}
+// 쌓인 글을 내보내고, 친 키를 읽는다
+function serveTerminal(Game game) -> void {
+    if (game.terminal == 0) { return }
+    for i in (1..200) {
+        if (_kbhit() == 0) { break }
+        int code = _getwch() % 65536
+        if (code == 0 || code == 224) {     // 화살표 같은 특수 키는 버린다
+            _getwch()
+        } else if (game.term.key(code)) {
+            game.typedLine(game.term.take())
+        }
+    }
+    string out = game.term.step(time.now())
+    if (out != "") { write_(game.terminal, out) }
+}
+// Mika에는 비트 연산이 없어 하나씩 켜고 끈다. 값은 32비트
+function withBits(int value, list<int> bits, bool on) -> int {
+    int v = value % 4294967296
+    if (v < 0) { v += 4294967296 }
+    for bit in bits {
+        bool has = v / bit % 2 == 1
+        if (on && !has) { v += bit }
+        if (!on && has) { v -= bit }
+    }
+    return v
+}
+// 전체 화면에서 돌아오면 그래픽 라이브러리는 상단바를 모른다. 크기와 상단바를 기억해 둔다
+function fullScreen(Game game, int window, bool on) -> void {
+    if (on == game.full) { return }
+    game.full = on
+    if (on) {
+        game.fullBare = window != 0 && GetWindowLongA(window, -16) / 4194304 % 2 == 0
+        game.fullW = graphics.windowWidth()
+        game.fullH = graphics.windowHeight()
+        graphics.setFullscreen(true)
+        return
+    }
+    graphics.setFullscreen(false)
+    if (game.fullBare) {
+        SetWindowLongA(window, -16, withBits(GetWindowLongA(window, -16), [8388608, 4194304, 524288, 262144, 131072, 65536], false))
+        SetWindowPos(window, 0, 0, 0, game.fullW, game.fullH, 54)
+    } else {
+        graphics.setWindowSize(game.fullW, game.fullH)
+    }
+}
+// 창 블록이 바란 것
+function grant(Game game, int window) -> void {
+    for w in game.wishes {
+        if (w.kind == "title") {
+            graphics.setWindowTitle(w.text)
+        } else if (w.kind == "termTitle") {
+            // 한글 제목은 콘솔의 UTF-8 글로 보낸다
+            if (game.terminal != 0) { write_(game.terminal, game.term.esc + "]0;" + game.term.clean(w.text) + term.letter(7)) }
+        } else if (w.kind == "icon") {
+            graphics.setWindowIcon(w.text)
+        } else if (w.kind == "full") {
+            fullScreen(game, window, w.a > 0.5)
+        } else if (w.kind == "size") {
+            int wide = maxInt(minInt(int(w.a), 8192), 120)
+            int tall = maxInt(minInt(int(w.b), 8192), 90)
+            if (window != 0 && GetWindowLongA(window, -16) / 4194304 % 2 == 0) {
+                SetWindowPos(window, 0, 0, 0, wide, tall, 22)
+            } else {
+                graphics.setWindowSize(wide, tall)
+            }
+        } else if (w.kind == "move") {
+            graphics.setWindowPos(int(w.a), int(w.b))
+        } else if (w.kind == "min") {
+            graphics.minimizeWindow()
+            game.awake = true
+        } else if (w.kind == "max") {
+            graphics.maximizeWindow()
+        } else if (w.kind == "restore") {
+            graphics.restoreWindow()
+            game.awake = false
+        } else if (window != 0 && w.kind == "bar") {
+            // 제목 줄과 테두리 (WS_CAPTION, WS_THICKFRAME 따위)
+            int style = GetWindowLongA(window, -16)
+            SetWindowLongA(window, -16, withBits(style, [8388608, 4194304, 524288, 262144, 131072, 65536], w.a > 0.5))
+            SetWindowPos(window, 0, 0, 0, 0, 0, 39)
+        } else if (window != 0 && w.kind == "alpha") {
+            SetWindowLongA(window, -20, withBits(GetWindowLongA(window, -20), [524288], true))
+            float p = w.a < 10.0 ? 10.0 : (w.a > 100.0 ? 100.0 : w.a)
+            SetLayeredWindowAttributes(window, 0, int(p * 2.55), 2)
+        }
+    }
+    game.wishes = []
 }
 function run(Game game) -> void {
     list<string> args = os.args()
@@ -485,6 +593,8 @@ function run(Game game) -> void {
     int own = alone ? ownWindow(title) : 0
     string shown = "game"
     game.sound = Sound(true)
+    // 시작할 때의 출력도 터미널이 열리면 보이게 쌓아 둔다
+    game.termLive = alone
     game.start(scene)
     float last = time.now()
     float look = last
@@ -504,6 +614,15 @@ function run(Game game) -> void {
         float h = g.height()
         float s = minFloat(w / float(game.width), h / float(game.height))
         if (s <= 0.0) {
+            // 내려 둔 창. 터미널이 열려 있거나 블록이 내렸으면 게임은 계속 돈다
+            if (alone) {
+                if (game.terminal != 0 || game.awake) {
+                    game.advance(now - last)
+                    if (game.input.quit) { break }
+                }
+                grant(game, own)
+                serveTerminal(game)
+            }
             time.sleep(0.05)
             last = time.now()
             continue
@@ -527,6 +646,12 @@ function run(Game game) -> void {
         if (alone && game.screens != shown) {
             shown = game.screens
             showScreens(game, shown, own)
+        }
+        if (alone) {
+            grant(game, own)
+            serveTerminal(game)
+        } else {
+            game.wishes = []
         }
         if (shown == "terminal") {
             // 창이 숨어 있으면 그리지 않는다

@@ -425,6 +425,8 @@ class Runner : World {
         if (name == "netPath") { return vtext(a.netPath()) }
         if (name == "netAddress") { return vtext(a.netAddress()) }
         if (name == "netPort") { return vnum(a.netPort()) }
+        if (name == "termInput") { return vtext(a.termInput()) }
+        if (name == "termBusy") { return vbool(a.termBusy()) }
         if (name == "rightDown") { return vbool(a.rightDown()) }
         if (name == "onScreen") { return vbool(a.onScreen()) }
         if (name == "onWall") { return vbool(a.onWall()) }
@@ -988,6 +990,30 @@ class Runner : World {
         else if (op == "open_game") { a.openGameOnly() }
         else if (op == "open_terminal") { a.openTerminalOnly() }
         else if (op == "open_both") { a.openBoth() }
+        else if (op == "term_print") { a.termPrint(this.str(c, 0, a)) }
+        else if (op == "term_color") { a.termColor(raw, this.str(c, 1, a)) }
+        else if (op == "term_write") { a.termWrite(this.str(c, 0, a)) }
+        else if (op == "term_rewrite") { a.termRewrite(this.str(c, 0, a)) }
+        else if (op == "term_clear") { a.termClear() }
+        else if (op == "term_move") { a.termMove(this.num(c, 0, a), this.num(c, 1, a)) }
+        else if (op == "term_title") { a.termTitle(this.str(c, 0, a)) }
+        else if (op == "term_type") { a.termType(this.str(c, 0, a), this.num(c, 1, a)) }
+        else if (op == "term_bar") { a.termBar(this.num(c, 0, a), this.str(c, 1, a)) }
+        else if (op == "term_spin") { a.termSpin(this.str(c, 0, a), this.num(c, 1, a)) }
+        else if (op == "term_blink") { a.termBlink(this.str(c, 0, a), this.num(c, 1, a)) }
+        else if (op == "term_rainbow") { a.termRainbow(this.str(c, 0, a)) }
+        else if (op == "win_title") { a.winTitle(this.str(c, 0, a)) }
+        else if (op == "win_hide_bar") { a.winHideBar() }
+        else if (op == "win_show_bar") { a.winShowBar() }
+        else if (op == "win_icon") { a.winIcon(raw) }
+        else if (op == "win_full") { a.winFullscreen() }
+        else if (op == "win_windowed") { a.winWindowed() }
+        else if (op == "win_size") { a.winSize(this.num(c, 0, a), this.num(c, 1, a)) }
+        else if (op == "win_move") { a.winMove(this.num(c, 0, a), this.num(c, 1, a)) }
+        else if (op == "win_min") { a.winMinimize() }
+        else if (op == "win_max") { a.winMaximize() }
+        else if (op == "win_restore") { a.winRestore() }
+        else if (op == "win_alpha") { a.winOpacity(this.num(c, 0, a)) }
         else if (op == "net_share") { a.netShare() }
         else if (op == "net_ghost") { a.netGhost(raw) }
         else if (op == "net_room_join") { a.netRoomJoin(this.str(c, 0, a)) }

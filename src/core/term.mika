@@ -1,0 +1,141 @@
+// 터미널 블록의 뒤쪽. 나갈 글을 차례로 쌓고, 게임을 멈추지 않게 틱마다 조금씩 내놓는다.
+// 여기서는 글만 만든다. 콘솔에 쓰고 키를 읽는 것은 MikaEngine.mika
+import json
+
+// \u 다음의 네 자리로 글자 하나
+function letter(int code) -> string {
+    string digits = "0123456789abcdef"
+    string four = digits[code / 4096 % 16] + digits[code / 256 % 16] + digits[code / 16 % 16] + digits[code % 16]
+    any v = json.parse("\"\\u" + four + "\"") else ""
+    string out = v
+    return out
+}
+
+class Job {
+    function init(string kind, string text, string color, float amount) {
+        string this.kind = kind         // text type spin blink
+        string this.text = text
+        string this.color = color
+        float this.amount = amount      // 간격(초), 걸리는 시간, 횟수
+        float this.from_ = -1.0         // 시작한 때
+        int this.done = 0
+    }
+}
+
+class Term {
+    function init() {
+        string this.esc = letter(27)
+        list<Job> this.queue = []
+        string this.typed = ""          // 입력 중인 줄
+        string this.back = letter(8)
+    }
+    function busy() -> bool { return this.queue.len() > 0 }
+    // 밖에서 온 글이 터미널을 조종하지 못하게 제어 문자의 시작을 지운다
+    function clean(string text) -> string { return text.replace(this.esc, "") }
+    function add(string kind, string text, string color, float amount) -> void {
+        if (this.queue.len() < 500) { this.queue.push(Job(kind, text, color, amount)) }
+    }
+    function raw(string text) -> void { this.add("text", text, "", 0.0) }
+    function paint(string text, string color) -> string {
+        string c = color.trim().lower()
+        if (!c.startsWith("#") || c.len() != 7) { return text }
+        list<int> rgb = []
+        for i in (0..2) {
+            int high = "0123456789abcdef".indexOf(c[1 + i * 2])
+            int low = "0123456789abcdef".indexOf(c[2 + i * 2])
+            if (high < 0 || low < 0) { return text }
+            rgb.push(high * 16 + low)
+        }
+        return "${this.esc}[38;2;${rgb[0]};${rgb[1]};${rgb[2]}m${text}${this.esc}[0m"
+    }
+
+    function line(string text, string color) -> void { this.raw(this.paint(this.clean(text), color) + "\n") }
+    function write(string text) -> void { this.raw(this.clean(text)) }
+    function rewrite(string text) -> void { this.raw("\r${this.esc}[2K" + this.clean(text)) }
+    function clear() -> void { this.raw("${this.esc}[2J${this.esc}[3J${this.esc}[H") }
+    function moveTo(int column, int row) -> void { this.raw("${this.esc}[${maxInt(row, 1)};${maxInt(column, 1)}H") }
+    function typing(string text, float gap) -> void { this.add("type", this.clean(text), "", gap < 0.0 ? 0.0 : gap) }
+    function spin(string text, float seconds) -> void { this.add("spin", this.clean(text), "", seconds) }
+    function blink(string text, int times) -> void { this.add("blink", this.clean(text), "", float(maxInt(minInt(times, 50), 1))) }
+    function bar(float percent, string text) -> void {
+        float p = percent < 0.0 ? 0.0 : (percent > 100.0 ? 100.0 : percent)
+        int full = int(p / 5.0)
+        string body = ""
+        for i in (0..19) { body += i < full ? "█" : "░" }
+        this.rewrite("[${body}] ${int(p)}% ${text}")
+        if (p >= 100.0) { this.raw("\n") }
+    }
+    function rainbow(string text) -> void {
+        list<string> colors = ["#ff6b6b", "#ffa94d", "#ffd43b", "#69db7c", "#4dabf7", "#9775fa"]
+        string out = ""
+        string s = this.clean(text)
+        for i in (0..s.len() - 1) { out += this.paint(s[i], colors[i % 6]) }
+        this.raw(out + "\n")
+    }
+
+    // 지금까지 나갈 글
+    function step(float now) -> string {
+        string out = ""
+        while (this.queue.len() > 0) {
+            Job j = this.queue[0]
+            if (j.kind == "text") {
+                out += j.text
+                this.queue.pop(0)
+                continue
+            }
+            if (j.from_ < 0.0) { j.from_ = now }
+            float past = now - j.from_
+            if (j.kind == "type") {
+                int want = j.amount <= 0.0 ? j.text.len() : minInt(int(past / j.amount) + 1, j.text.len())
+                if (want > j.done) { out += j.text[j.done:want] }
+                j.done = maxInt(j.done, want)
+                if (j.done < j.text.len()) { break }
+                out += "\n"
+            } else if (j.kind == "spin") {
+                int at = int(past / 0.1)
+                if (past < j.amount) {
+                    if (at + 1 != j.done) { out += "\r${this.esc}[2K" + "|/-\\"[at % 4] + " " + j.text }
+                    j.done = at + 1
+                    break
+                }
+                out += "\r${this.esc}[2K" + j.text + "\n"
+            } else {
+                int at = int(past / 0.4)
+                if (at < int(j.amount) * 2) {
+                    if (at + 1 != j.done) { out += "\r${this.esc}[2K" + (at % 2 == 0 ? j.text : "") }
+                    j.done = at + 1
+                    break
+                }
+                out += "\r${this.esc}[2K" + j.text + "\n"
+            }
+            this.queue.pop(0)
+        }
+        return out
+    }
+
+    // 키 하나. 줄이 끝나면 done에 담아 참
+    function key(int code) -> bool {
+        if (code == 13) { return true }
+        if (code == 8) {
+            if (this.typed.len() > 0) {
+                // 한글은 두 칸이다
+                bool wide = this.typed[this.typed.len() - 1:] > "ᄀ"
+                this.typed = this.typed[0:this.typed.len() - 1]
+                string one = this.back + " " + this.back
+                this.raw(wide ? one + one : one)
+            }
+            return false
+        }
+        if (code < 32 || code >= 55296 && code < 57344 || this.typed.len() >= 1000) { return false }
+        string one = letter(code)
+        this.typed += one
+        this.raw(one)
+        return false
+    }
+    function take() -> string {
+        string out = this.typed
+        this.typed = ""
+        this.raw("\n")
+        return out
+    }
+}
