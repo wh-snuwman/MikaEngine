@@ -66,6 +66,8 @@ class Star : MikaEngine.GameObject {
 - this.onNetLeave(function() -> void { ... }): 서버: 손님이 나가면. 손님: 서버와 끊기거나 접속하지 못하면
 - this.onNetMessage(string, function() -> void { ... }): 그 이름의 글을 받으면. 내용은 netData, 보낸 손님은 netWho
 - this.onNetWeb(function() -> void { ... }): 내용은 netData, 상태 번호는 netStatus
+- this.onNetRequest(function() -> void { ... }): 경로는 netPath, 보낸 글은 netData. 기다리지 말고 바로 답한다
+- this.onTermInput(function() -> void { ... }): 터미널에 글을 치고 Enter. 친 글은 termInput
 
 # 할 수 있는 일
 - this.send(string): 모든 오브젝트에게 보낸다
@@ -240,6 +242,49 @@ class Star : MikaEngine.GameObject {
 - this.netClose(): 서버를 닫거나 접속을 끊는다
 - this.netGet(string): 답은 나중에 '웹 답이 오면'으로 온다
 - this.netPost(string, string): POST 요청
+- this.netShare(): '매 프레임'에 넣는다. 다른 손님 화면의 내 모습이 따라 움직인다
+- this.netGhost(이름): 위치를 나누는 손님마다 그 오브젝트를 하나씩 만들어 움직인다. 조작 코드가 없는 오브젝트를 쓴다
+- this.netRoomJoin(string): 서버에서. 위치는 같은 방끼리만 보인다
+- this.netRoomSend(string, string, string): 서버에서, 그 방의 모두에게
+- this.netSendTo(float, string, string): 서버에서
+- this.netKick(float): 서버에서
+- this.netPut(string, string): 여러 값을 한 번에 보낼 때. 받는 쪽은 netField(이름)으로 읽는다
+- this.netSendBag(string): 손님은 서버에게, 서버는 모든 손님에게. 보내면 묶음은 빈다
+- this.netReplyBag(string): 서버에서
+- this.netWebOpen(float): 이 컴퓨터에서만. 브라우저로 http://127.0.0.1:포트/ 를 연다
+- this.netAnswer(float, string): '웹 요청이 오면' 안에서
+- this.netHostTcp(float): 줄 단위 글. 다른 프로그램과 이야기할 때. 이 컴퓨터에서만
+- this.netJoinTcp(string, float): 접속한 뒤에는 통신 탭의 보내기와 받기를 쓴다
+- this.netUdp(float): 빠르지만 빠질 수 있다. 이 컴퓨터에서만. 0은 빈 포트
+- this.netUdpPublic(float): 다른 컴퓨터의 것도 받는다. 암호화와 확인은 없다
+- this.netUdpSend(string, float, string, string): 받는 쪽은 '통신 이름을 받으면'. 보낸 곳은 netAddress, netPort
+- this.winTitle(string): 창 블록은 모두 exe로 만든 게임에서만
+- this.winHideBar(): 제목 줄과 테두리를 없앤다. 닫기 단추도 없어지므로 끝낼 방법을 만든다
+- this.winShowBar(): 
+- this.winIcon(string): 소스의 그림을 창 아이콘으로
+- this.winFullscreen(): 
+- this.winWindowed(): 
+- this.winSize(float, float): 
+- this.winMove(float, float): 화면 왼쪽 위에서부터
+- this.winMinimize(): 
+- this.winMaximize(): 
+- this.winRestore(): 
+- this.winOpacity(float): 10~100
+- this.openGameOnly(): exe로 만든 게임에서. 블록이 없을 때와 같다
+- this.openTerminalOnly(): exe로 만든 게임에서. 게임 창을 숨기고 터미널만 보인다. 서버에 쓴다. 터미널을 닫으면 끝난다
+- this.openBoth(): exe로 만든 게임에서. 둘 다 보인다
+- this.termPrint(string): 한 줄. 터미널을 열지 않았으면 콘솔에 남는다
+- this.termColor(string, string): 
+- this.termWrite(string): 줄을 바꾸지 않는다
+- this.termRewrite(string): 
+- this.termClear(): 
+- this.termMove(float, float): 
+- this.termTitle(string): 
+- this.termType(string, float): 기다리지 않는다. 뒤의 출력은 끝난 뒤에 나온다
+- this.termBar(float, string): 같은 줄에 다시 그린다. 100이면 줄을 바꾼다
+- this.termSpin(string, float): 
+- this.termBlink(string, float): 
+- this.termRainbow(string): 
 
 속성(읽고 쓰기): this.x y w h angle dir vx vy. 읽기만: this.onGround, this.visible, this.scale(), this.mouseX(), this.mouseY(), this.mouseDown(), this.time(), this.stateName(), this.stateTime(), this.animFrame(), this.received()(sendValue로 받은 값), this.rightDown(), this.onScreen(), this.onWall()
 값을 주는 함수(모두 앞에 this.를 붙입니다. this.max(a, b)처럼): touching(이름) key("left") pressed("space") distance(이름) angleTo(이름) count(이름) ray(각도, 길이) other(이름).x random(a, b) loadData("best", 0) abs round floor ceil sqrt pow sign min max clamp(v, a, b) lerp(a, b, t) sin(도) cos(도) text(숫자) number(글자) pad(숫자, 자릿수) sees(이름) rayHit(각도, 길이) cooldown("이름", 초) chance(퍼센트) approach(값, 목표, 양) angleDiff(a, b) loadText("이름", "기본")
@@ -257,7 +302,8 @@ class Star : MikaEngine.GameObject {
 - 이기는 조건과 지는 조건을 두고 this.endGame("글")로 끝냅니다. 화면 위 글자는 y 230 근처, 바닥은 y -240 근처가 좋습니다.
 
 # 3D 프로젝트
-온라인 기능(통신 블록): this.netHost(포트), this.netJoin(주소, 포트), this.onNetJoin, this.onNetLeave, this.onNetMessage(이름, 함수), this.netSend/netReply/netOthers(이름, 글), this.netData(), this.netWho(), this.netCount(), this.netGet(url), this.onNetWeb. TCP, UDP, 웹 서버는 import MikaNet. 자세한 것은 docs/ONLINE.md.
+창(exe에서만): this.winTitle(글), winHideBar(), winShowBar(), winIcon(소스), winFullscreen(), winWindowed(), winSize(w, h), winMove(x, y), winOpacity(%). 터미널: this.openBoth()/openTerminalOnly() 뒤에 termPrint(글), termColor("#rrggbb", 글), termType(글, 초), termBar(%, 글), termSpin(글, 초), termBlink(글, 번), termRainbow(글), termClear(), this.onTermInput(함수), this.termInput().
+온라인 기능(통신 블록): this.netHost(포트), this.netJoin(주소, 포트), this.onNetJoin, this.onNetLeave, this.onNetMessage(이름, 함수), this.netSend/netReply/netOthers(이름, 글), this.netData(), this.netWho(), this.netCount(), this.netGet(url), this.onNetWeb. 고급: this.netShare(), this.netGhost(이름), netRoomJoin/netRoomSend/netSendTo/netKick, netPut/netSendBag/netField, netWebOpen/onNetRequest/netAnswer, netHostTcp/netJoinTcp, netUdp/netUdpSend. 자세한 것은 docs/ONLINE.md.
 project.mika의 settings()가 MikaEngine.Settings3D("이름", 너비, 높이)를 주면 3D 프로젝트입니다. 만들 때 정해지므로 바꾸지 않습니다. MikaEngine.Settings면 2D이고 아래는 쓰지 않습니다.
 - 좌표: x 오른쪽, y 위, z 보는 사람 쪽(뒤). 앞은 -z입니다. 크기와 빠르기의 단위는 2D와 같습니다(사람 40x60x40, 걷기 5, 점프 15는 약 140 높이).
 - 모양: box, sphere, cylinder(서 있는 원기둥), text(공간에 떠서 카메라를 보는 글), image(세워 둔 그림 판), model(this.image = "소스 이름". glb gltf obj. 먼저 loadSource로 로드합니다). 모델은 w h d에 꼭 맞게 늘어나고 앞면이 +z입니다.
