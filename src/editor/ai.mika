@@ -23,7 +23,7 @@ function typeOfKind(string kind) -> string {
 function guide(Catalog cat) -> string {
     string s = `# 프로젝트
 project.mika에 게임 이름, 화면 크기, 모든 오브젝트가 함께 쓰는 변수(Vars)가 있습니다. 변수는 float, string, bool, list<float>, list<string>, dict<string:float>, dict<string:string> 이고 이름은 영문입니다.
-코드에서 게임 변수는 this.vars.score, 오브젝트마다 따로 갖는 변수는 init에서 float this.hp = 3 처럼 만들어 this.hp로 씁니다.
+게임 변수는 this.vars.score = MikaEngine.declare(0) 으로 선언하고 this.vars.score, 오브젝트마다 따로 갖는 변수는 init에서 float this.hp = 3 처럼 만들어 this.hp로 씁니다.
 좌표는 가운데가 (0, 0), 오른쪽이 +x, 위쪽이 +y. 960x540 화면은 x -480~480, y -270~270. 게임은 1초에 60틱입니다.
 
 # 오브젝트 파일의 모양

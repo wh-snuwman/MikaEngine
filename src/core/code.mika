@@ -146,6 +146,8 @@ class Writer {
             this.line(tab, "this.${b.args[0]} = ${this.value("num", b.args[1])}")
         } else if (op == "add_prop") {
             this.add(tab, "this." + b.args[0], b.args[1])
+        } else if (op == "declare_var") {
+            this.line(tab, "${this.varName(b.args[0])} = MikaEngine.declare(${this.value("any", b.args[1])})")
         } else if (op == "set_var") {
             this.line(tab, "${this.varName(b.args[0])} = ${this.value("any", b.args[1])}")
         } else if (op == "add_var") {
@@ -1339,6 +1341,13 @@ class Parser {
             return Block(this.is_(i + 1, "true") ? "show" : "hide")
         }
         Expr to = this.readExpr(a, i) else return
+        // 변수 선언:  this.vars.이름 = MikaEngine.declare(값)
+        if (op == "=" && to.kind == "global" && this.is_(i + 1, "MikaEngine") && this.is_(i + 3, "declare") && this.is_(i + 4, "(") && this.close(i + 4) == b - 1) {
+            Expr first = this.anyExpr(i + 5, b - 1) else return
+            Block d = Block("declare_var")
+            d.args = [this.short(to), this.short(first)]
+            return d
+        }
         Expr v = this.anyExpr(i + 1, b) else return
         if (to.kind == "index") {
             string host = expr.typeOf(to.kids[0], this.scope)

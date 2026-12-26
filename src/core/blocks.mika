@@ -276,6 +276,7 @@ class Catalog {
         this.add("load_source", c, "loadSource", "{0} 소스 로드하기", [p("source", "")], 0, "그 소스를 쓸 수 있게 한다. 이름이나 번호")
 
         c = "데이터"
+        this.add("declare_var", c, "", "변수 선언 {0} = {1}", [p("var", "score"), p("any", "0")], 0, "게임 전체에서 쓰는 변수를 만들고 처음 값을 넣는다. 목록에서 '새 게임 변수'로 이름을 정한다")
         this.add("set_var", c, "", "{0} = {1}", [p("var", "score"), p("any", "0")], 0, "게임 변수(score), 지역 변수, 이 오브젝트의 필드(this.hp)에 넣는다")
         this.add("add_var", c, "", "{0} += {1}", [p("var", "score"), p("any", "1")], 0, "더하기. 빼려면 음수. 글자 변수에는 글자를 잇는다")
         this.add("calc_var", c, "", "{0} {1} {2}", [p("var", "score"), p("mulop", "*="), p("num", "2")], 0, "곱하거나 나눈다")

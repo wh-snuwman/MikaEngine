@@ -252,6 +252,7 @@ class Session {
     }
     function obj() -> Obj { return this.scene().find(this.picked) }
     function changed() -> void {
+        model.syncDeclared(this.p)
         this.touched = true
         this.stale = true
         this.codeStale = true

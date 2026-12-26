@@ -565,6 +565,8 @@ function grant(Game game, int window) -> void {
     }
     game.wishes = []
 }
+// 변수 선언 블록의 코드. 값을 그대로 돌려준다
+function declare<T>(T value) -> T { return value }
 function run(Game game) -> void {
     list<string> args = os.args()
     string scene = ""

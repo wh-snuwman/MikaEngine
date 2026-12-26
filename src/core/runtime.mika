@@ -841,7 +841,7 @@ class Runner : World {
         string op = c.op
         if (op == "local") {
             this.locals[c.args[0].raw] = this.eval(c.args[1].expr, a)
-        } else if (op == "set_var") {
+        } else if (op == "set_var" || op == "declare_var") {
             this.put(a, c.args[0].raw, this.eval(c.args[1].expr, a))
         } else if (op == "add_var") {
             string target = c.args[0].raw

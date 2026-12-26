@@ -774,6 +774,13 @@ run(we, 2)
 t.ok("창 블록: 끝내기", we.input.quit && we.vars["n"].text() == "640")
 we.stopAll()
 
+// 변수 선언 블록: 실행, 코드, 다시 읽기
+string dblocks = `[{"name":"d","scripts":[{"op":"on_start","body":[{"op":"declare_var","args":["n","7"]},{"op":"declare_var","args":["b","\\"글\\""]}]}]}]`
+Runner de = open(dblocks)
+run(de, 2)
+t.ok("변수 선언: 실행", de.vars["n"].text() == "7" && de.vars["b"].text() == "글")
+de.stopAll()
+
 // 고급 통신: 웹 서버가 블록의 답을 돌려준다
 Runner ws_ = open(`[{"name":"w","scripts":[{"op":"on_start","body":[{"op":"net_web_open","args":[0]}]},{"op":"on_net_request","body":[{"op":"net_answer","args":[201,"\${netPath} \${netQuery(\\"n\\")}"]}]}]}]`)
 run(ws_, 3)

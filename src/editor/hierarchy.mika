@@ -253,7 +253,7 @@ function cameraRow(Session app, float x, float y, float w) -> void {
     gamecam.choose(app)
     if (u.double) { navigate.home(app) }
 }
-// 왼쪽: 계층(장면과 그 안의 오브젝트), 게임 변수
+// 왼쪽: 계층(장면과 그 안의 오브젝트). 변수는 블록으로 선언하고 '변수' 창에서 본다
 function explorer(Session app, float x, float y, float w, float h) -> void {
     UI u = app.ui
     stageview.refreshPreview(app)
@@ -278,10 +278,9 @@ function explorer(Session app, float x, float y, float w, float h) -> void {
         cy += 28.0
     }
     int below = last - app.sceneAt
-    float vars = minFloat(34.0 + float(app.p.varNames.len()) * 30.0, h * 0.34)
     cameraRow(app, x + 14.0, cy, w - 14.0)
     cy += 28.0
-    float room = maxFloat(y + h - vars - 8.0 - cy - float(below) * 28.0, 56.0)
+    float room = maxFloat(y + h - 8.0 - cy - float(below) * 28.0, 56.0)
     list<outline.Row> rows = outline.rows(s, app.folded)
     float all = float(rows.len()) * 28.0 + 24.0
     float vh = below > 0 ? minFloat(room, all) : room
@@ -293,31 +292,4 @@ function explorer(Session app, float x, float y, float w, float h) -> void {
         sceneRow(app, app.sceneAt + i, x, cy, w)
         cy += 28.0
     }
-    cy = y + h - vars - 4.0
-    app.g.rect(x + 12.0, cy - 4.0, w - 24.0, 1.0, 0.0, app.t.line)
-    if (widgets.heading(app, "게임 변수", x, cy, w, "변수 추가")) {
-        app.fresh = ""
-        app.editBlock = null
-        app.openPopup("newvar", x + 12.0, cy - 60.0)
-        u.startEdit("fresh", "")
-    }
-    cy += 28.0
-    float at = u.scroll("vars", x, cy, w, vars - 30.0, float(app.p.varNames.len()) * 30.0)
-    app.g.clip(x, cy, w, vars - 30.0)
-    cy -= at
-    for name in app.p.varNames[0:] {
-        app.g.mono(app.g.monoFit(name, 13.0, 94.0), x + 12.0, cy + 6.0, 13.0, app.t.ink)
-        string v = u.field("var:" + name, x + 112.0, cy + 1.0, w - 152.0, 26.0, app.p.vars[name], "0")
-        if (v != app.p.vars[name]) {
-            app.p.vars[name] = v
-            app.changed()
-        }
-        if (u.button(x + w - 34.0, cy + 2.0, 24.0, 24.0, "×", "ghost")) {
-            app.p.removeVar(name)
-            app.changed()
-        }
-        u.hint(x + w - 34.0, cy + 2.0, 24.0, 24.0, "변수 삭제")
-        cy += 30.0
-    }
-    app.g.unclip()
 }
