@@ -18,6 +18,10 @@ class Main : MikaEngine.Game {
             scene2.build(this, this.vars)
         }
     }
+    function watch() -> void {
+        this.vars.score = this.see_number("score", this.vars.score)
+        this.vars.lives = this.see_number("lives", this.vars.lives)
+    }
 }
 
 MikaEngine.run(Main())

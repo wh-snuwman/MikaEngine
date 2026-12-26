@@ -23,7 +23,7 @@ wait 5
 tap cat:제어
 wait 10
 tap field:find
-type 시도
+type 예외
 wait 10
 tap add:m_try
 wait 5

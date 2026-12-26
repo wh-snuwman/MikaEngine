@@ -3,6 +3,7 @@
 // 움직임, 물리, 화면 함수는 core/world.mika의 Actor에 있고, 여기에는 이벤트와 기다리기가 있다.
 import graphics
 import core.term
+import core.watch
 import core.gfx
 import core.world
 import core.space
@@ -267,6 +268,7 @@ class Game : World {
         string this.logPath = ""
         int this.terminal = 0                   // 실행 창 블록으로 연 터미널
         bool this.ownConsole = false
+        watch.Watch this.watcher = watch.Watch()
         float this.closedAt = -10.0             // 닫기 단추를 가로챈 때
         bool this.awake = false                 // 블록이 창을 내렸다. 게임은 계속 돈다
         bool this.full = false
@@ -329,6 +331,17 @@ class Game : World {
         GameObject o = a as GameObject
         return o.label()
     }
+    // 변수 탭: main.mika가 변수를 하나씩 건넨다. 고친 값이 있으면 그것을 돌려받는다
+    function watch() -> void {}
+    function see_owner(string name) -> void { this.watcher.owner = name }
+    function see_names(list<string> names) -> list<string> { return watch.ownerNames(names) }
+    function see_number(string name, float now) -> float { return this.watcher.number(name, now) }
+    function see_text(string name, string now) -> string { return this.watcher.text(name, now) }
+    function see_flag(string name, bool now) -> bool { return this.watcher.flag(name, now) }
+    function see_numbers(string name, list<float> now) -> list<float> { return this.watcher.numbers(name, now) }
+    function see_texts(string name, list<string> now) -> list<string> { return this.watcher.texts(name, now) }
+    function see_table(string name, dict<string:float> now) -> dict<string:float> { return this.watcher.table(name, now) }
+    function see_words(string name, dict<string:string> now) -> dict<string:string> { return this.watcher.words(name, now) }
     function tell(string line) -> void {
         if (this.logPath != "") { file.append(this.logPath, line + "\n") else false } else if (this.terminal == 0) { print(line) }
         if (this.termLive) { this.term.line(line, "") }
@@ -493,7 +506,7 @@ function fullScreen(Game game, int window, bool on) -> void {
     }
 }
 // 창의 상태를 채우고, 바뀌었으면 블록에 알린다
-function watch(Game game, int window) -> void {
+function sense(Game game, int window) -> void {
     if (window == 0) { return }
     bool focus = GetForegroundWindow() == window
     bool small = IsIconic(window) != 0
@@ -567,6 +580,19 @@ function grant(Game game, int window) -> void {
 }
 // 변수 선언 블록의 코드. 값을 그대로 돌려준다
 function declare<T>(T value) -> T { return value }
+// 편집기의 '변수' 탭: 보고 있으면 지금 값을 쓰고, 고친 값을 받아 넣는다
+function serveWatch(Game game, string path) -> void {
+    if (!file.exists(path + ".on")) { return }
+    game.watcher.edits = {}
+    if (file.exists(path + ".set")) {
+        string got = file.read(path + ".set") else ""
+        file.remove(path + ".set") else false
+        game.watcher.edits = watch.readEdits(got)
+    }
+    game.watcher.begin()
+    game.watch()
+    file.write(path + ".out", watch.encode(game.watcher.entries)) else false
+}
 function run(Game game) -> void {
     list<string> args = os.args()
     string scene = ""
@@ -575,6 +601,8 @@ function run(Game game) -> void {
     string keys = ""
     string shots = ""
     string at = ""
+    string watched = ""
+    float peeked = 0.0
     int i = 0
     while (i < args.len()) {
         string value = i + 1 < args.len() ? args[i + 1] : ""
@@ -587,6 +615,7 @@ function run(Game game) -> void {
         if (args[i] == "--probe") { seconds = int(value) else 3 }
         if (args[i] == "--keys") { keys = value }
         if (args[i] == "--shots") { shots = value }
+        if (args[i] == "--watch") { watched = value }
         if (args[i] == "--at") { at = value }
         if (args[i] == "--dump") {
             trial.play(game, int(value) else 60)
@@ -647,7 +676,11 @@ function run(Game game) -> void {
             game.closedAt = time.now()
             graphics.cancelClose()
         }
-        if (alone) { watch(game, own) }
+        if (alone) { sense(game, own) }
+        if (watched != "" && time.now() - peeked > 0.15) {
+            peeked = time.now()
+            serveWatch(game, watched)
+        }
         float now = time.now()
         if (inside && (graphics.keyJustPressed(294) || graphics.keyJustPressed(256) && !game.menu.on)) { break }
         if (inside && now - look > 0.5) {

@@ -878,6 +878,28 @@ function declaredIn(Project p, Names names, list<Block> blocks_) -> void {
         declaredIn(p, names, b.other)
     }
 }
+// 그 이름을 선언한 블록이 있는가. value가 ""가 아니면 그 블록들의 처음 값도 바꾼다
+function declared(Project p, string name, string value) -> bool {
+    bool found = false
+    for s in p.scenes {
+        for o in s.objects {
+            if (declaredAt(o.scripts, name, value)) { found = true }
+        }
+    }
+    return found
+}
+function declaredAt(list<Block> blocks_, string name, string value) -> bool {
+    bool found = false
+    for b in blocks_ {
+        if (b.op == "declare_var" && b.args.len() > 1 && (b.args[0] == name || b.args[0] == "vars." + name)) {
+            found = true
+            if (value != "") { b.args[1] = value }
+        }
+        if (declaredAt(b.body, name, value)) { found = true }
+        if (declaredAt(b.other, name, value)) { found = true }
+    }
+    return found
+}
 function typeOfInit(string value, Names names) -> string {
     dict<string:string> none = {}
     var e = expr.parse(value, names)

@@ -156,6 +156,19 @@ function sceneLine(string line) -> bool {
     for i in (0..tail.len() - 1) { if (tail[i] < "0" || tail[i] > "9") { return false } }
     return tail != "" && plainName(dir) && !("$" in dir)
 }
+// 엔진이 쓴 main.mika가 변수 탭 때문에 오브젝트 파일을 부르는 줄:  import "scenes/장면/이름.mika" as kind1
+// 장면 폴더 바로 안의 파일만이고, 그 파일도 살펴보는 대상이다
+function objectLine(string line) -> bool {
+    string head = "import \"scenes/"
+    int end = line.indexOf(".mika\" as kind")
+    if (!line.startsWith(head) || end < head.len()) { return false }
+    list<string> parts = line[head.len():end].split("/")
+    string tail = line[end + 14:]
+    if (parts.len() != 2 || tail == "") { return false }
+    for i in (0..tail.len() - 1) { if (tail[i] < "0" || tail[i] > "9") { return false } }
+    for p in parts { if (!plainName(p) || "$" in p || p == "." || p == "..") { return false } }
+    return true
+}
 // 게임 폴더의 모든 Mika 파일을 본다
 function risksIn(string folder) -> list<string> {
     list<string> out = []
@@ -187,7 +200,7 @@ function look(string folder, string at, int deep, list<string> out) -> void {
             string code = text
             if (path == "main.mika") {
                 list<string> lines = code.replace("\r", "").split("\n")
-                for i in (0..lines.len() - 1) { if (sceneLine(lines[i])) { lines[i] = "" } }
+                for i in (0..lines.len() - 1) { if (sceneLine(lines[i]) || objectLine(lines[i])) { lines[i] = "" } }
                 code = "\n".join(lines)
             }
             for r in risks(code) { out.push("${path} ${r}") }

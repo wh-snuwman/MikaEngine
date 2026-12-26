@@ -8,9 +8,9 @@ from core.gfx import Rect
 
 extern function MoveFileExA(string, string, int) -> int
 
-function names() -> list<string> { return ["계층", "파일", "장면", "편집", "속성", "콘솔", "문제", "터미널", "AI"] }
+function names() -> list<string> { return ["계층", "파일", "장면", "편집", "속성", "콘솔", "문제", "터미널", "AI", "변수"] }
 // 아래에 모여 있고 접을 수 있는 창
-function isLow(string name) -> bool { return name in ["콘솔", "문제", "터미널", "AI"] }
+function isLow(string name) -> bool { return name in ["콘솔", "문제", "터미널", "AI", "변수"] }
 // 창이 쓸 만한 가장 작은 크기
 function least(string name, bool wide) -> float {
     if (wide) { return name == "편집" ? 340.0 : (name == "속성" ? 240.0 : (name == "계층" ? 180.0 : (name == "파일" ? 150.0 : 200.0))) }
@@ -93,7 +93,7 @@ function split(string kind, list<Node> kids) -> Node {
 }
 // 처음 배치
 function fresh() -> Node {
-    Node low = leaf(["콘솔", "문제", "터미널", "AI"])
+    Node low = leaf(["콘솔", "문제", "터미널", "AI", "변수"])
     low.closed = true
     Node n = split("row", [
         split("col", [leaf(["계층"]), leaf(["파일"])]),
@@ -882,8 +882,12 @@ class Layout {
         for name in names() {
             if (name in used) { continue }
             Node home = null
-            for near in ["계층", "파일", "속성", "콘솔", "문제", "터미널", "AI", "편집"] {
-                if (home == null && near in used && isLow(near) == isLow(name)) { home = leafOf(n, near) }
+            for near in ["계층", "파일", "속성", "콘솔", "문제", "터미널", "AI", "변수", "편집"] {
+                if (home == null && near in used && isLow(near) == isLow(name)) {
+                    home = leafOf(n, near)
+                    // 따로 뗀 창에 가 있으면 거기에 붙인다
+                    for b in all { if (home == null) { home = leafOf(b.root, near) } }
+                }
             }
             if (home == null) { home = lastLeaf(n) }
             home.tabs.push(name)

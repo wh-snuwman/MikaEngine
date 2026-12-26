@@ -2,6 +2,7 @@
 //   engine_test.exe                      (엔진 폴더에서)
 //   engine_test.exe --dump 폴더 틱수      상태를 찍는다. 컴파일된 게임과 비교할 때 쓴다 (tests/parity.ps1)
 import MikaNet
+import core.watch
 import core.term
 import MikaEngine
 import json
@@ -780,6 +781,38 @@ Runner de = open(dblocks)
 run(de, 2)
 t.ok("변수 선언: 실행", de.vars["n"].text() == "7" && de.vars["b"].text() == "글")
 de.stopAll()
+
+t.ok("보안: 엔진이 쓴 오브젝트 import", guard.objectLine("import \"scenes/게임/바다.mika\" as kind2"))
+t.ok("보안: 밖을 가리키는 import는 그대로 막는다", !guard.objectLine("import \"scenes/../x.mika\" as kind1") && !guard.objectLine("import \"scenes/a/b/c.mika\" as kind1") && !guard.objectLine("import \"scenes/a/b.mika\" as kind1; import os"))
+
+// 변수 탭에서 처음 값을 고치면 선언 블록도 바뀐다
+model.Project dp = model.Project("p")
+model.Obj dobj = model.Obj("d", "rect")
+model.Block dstart = model.Block("on_start")
+model.Block dvar = model.Block("declare_var")
+dvar.args = ["level", "1"]
+dstart.body = [dvar]
+dobj.scripts = [dstart]
+dp.scenes = [model.Scene("s")]
+dp.scenes[0].objects = [dobj]
+model.syncDeclared(dp)
+t.ok("변수 선언: 목록에 오른다", dp.vars["level"] == "1")
+t.ok("변수 선언: 블록 값도 바뀐다", model.declared(dp, "level", "9") && dvar.args[1] == "9" && !model.declared(dp, "no", ""))
+
+// 변수 탭: 값 주고받기
+watch.Watch ww = watch.Watch()
+ww.edits = {"\tn": "5", "\tw": `["가", "나"]`, "적\thp": "bad"}
+ww.begin()
+float wn = ww.number("n", 1.0)
+list<string> wt = ww.texts("w", [])
+ww.owner = "적"
+float whp = ww.number("hp", 3.0)
+t.ok("변수 탭: 고친 값", wn == 5.0 && wt.len() == 2 && whp == 3.0 && ww.edits.len() == 0)
+list<watch.Entry> wback = watch.decode(watch.encode([watch.Entry("적", "s", "text", "a\tb\n\\c")])) else []
+t.ok("변수 탭: 주고받는 글", wback.len() == 1 && wback[0].value == "a\tb\n\\c" && wback[0].owner == "적")
+var whalf = watch.decode("a\tb")
+t.ok("변수 탭: 반쪽 글", whalf is error)
+t.ok("변수 탭: 잘못된 값", watch.problem("num", "x") != "" && watch.problem("map", `{"a": 1}`) == "" && watch.problem("nums", "[1, 2]") == "")
 
 // 고급 통신: 웹 서버가 블록의 답을 돌려준다
 Runner ws_ = open(`[{"name":"w","scripts":[{"op":"on_start","body":[{"op":"net_web_open","args":[0]}]},{"op":"on_net_request","body":[{"op":"net_answer","args":[201,"\${netPath} \${netQuery(\\"n\\")}"]}]}]}]`)

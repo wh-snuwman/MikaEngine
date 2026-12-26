@@ -1,19 +1,19 @@
 # 창이 많이 빠진 파일이어도 처음 배치로 연다
 wait 10
-expect layout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI]|속성)
+expect layout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI+변수]|속성)
 expect fits yes
 # 아래 창끼리 나누어도 함께 접히고, 접힌 탭 줄이 모두 보인다
 tap dock:콘솔
 wait 3
 move grip:AI side:콘솔:right
 wait 3
-expect layout ([계층/파일]|[장면/편집/(콘솔+문제+터미널|AI)]|속성)
+expect layout ([계층/파일]|[장면/편집/(콘솔+문제+터미널+변수|AI)]|속성)
 expect fits yes
 move edge:편집:bottom edge:편집:bottom 0 -150
 wait 3
 move grip:문제 side:콘솔:bottom
 wait 3
-expect layout ([계층/파일]|[장면/편집/([콘솔+터미널/문제]|AI)]|속성)
+expect layout ([계층/파일]|[장면/편집/([콘솔+터미널+변수/문제]|AI)]|속성)
 expect fits yes
 tap 하단_표시
 wait 3

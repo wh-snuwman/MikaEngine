@@ -8,6 +8,7 @@ import editor.files
 from core.runtime import Runner
 import editor.saving
 import editor.sync
+import editor.watchview
 from editor.session import Session, Note
 
 function recheck(Session app) -> void {
@@ -225,13 +226,18 @@ function launch(Session app) -> void {
     app.runTurn = (app.runTurn + 1) % 16
     file.write(".mika/play${app.runTurn}.log", "") else false
     app.runLog = 0
+    app.watched = []
+    for kind in ["on", "set", "out"] {
+        string old = watchview.fileOf(app, kind)
+        if (file.exists(old)) { file.remove(old) else false }
+    }
     app.runParent = app.embed ? app.window : 0
     app.runHost = app.runParent
     app.runRect = stageRect(app)
     app.childAway = false
     string embed = app.runParent == 0 ? "" : " --embed ${app.runParent} ${app.runRect}"
     string exe = "\"%~dp0..\\" + app.readyExe.replace("/", "\\") + "\""
-    app.runDone = files.start("run${app.runTurn}", "cd /d \"%~dp0..\"\r\n${exe} --folder \"${files.inBatch(app.folder)}\" --log .mika/play${app.runTurn}.log${embed}${!app.embed ? " --dump 60 > .mika/print${app.runTurn}.log 2>&1" : " > .mika/print${app.runTurn}.log 2>&1"}")
+    app.runDone = files.start("run${app.runTurn}", "cd /d \"%~dp0..\"\r\n${exe} --folder \"${files.inBatch(app.folder)}\" --log .mika/play${app.runTurn}.log --watch .mika/watch${app.runTurn}${embed}${!app.embed ? " --dump 60 > .mika/print${app.runTurn}.log 2>&1" : " > .mika/print${app.runTurn}.log 2>&1"}")
     app.runPrint = 0
 }
 function stageRect(Session app) -> string {
@@ -240,6 +246,8 @@ function stageRect(Session app) -> string {
 }
 function pollRun(Session app) -> void {
     if (app.runDone == "") { return }
+    watchview.ask(app, app.watchSeen)
+    app.watchSeen = false
     string text = file.read(".mika/play${app.runTurn}.log") else ""
     list<string> lines = text.split("\n")
     while (app.runLog < lines.len() - 1) {

@@ -8,6 +8,7 @@
 //   pull 이름 x y (그만큼 끌기) | swing 이름 x y (오른쪽 단추로 끌기)
 //   space on/off (스페이스를 누르고 있기) | aim 이름 (마우스만 올리기)
 //   time 횟수 이름 (한 프레임의 평균 시간) | worst 이름 (앞의 worst 뒤로 가장 오래 걸린 한 프레임. 밀리초를 더 쓰면 넘을 때 실패) | wait 프레임 | wheel x y 양 | shot 이름 | pick 오브젝트 | play | big (크게 보기) | stop | expect 항목 값
+import editor.watchview
 import graphics
 import core.input
 import core.model
@@ -278,6 +279,13 @@ class Script {
         if (what == "folder") { return e.folder }
         if (what == "scene") { return e.scene().name }
         if (what == "vars") { return ",".join(e.p.varNames) }
+        if (what == "watched") {
+            list<string> out = []
+            for one in watchview.entries(e) {
+                if (one.owner == "") { out.push("${one.name}=${one.value}") }
+            }
+            return ",".join(out)
+        }
         if (what == "popup") { return e.popup }
         if (what == "log") { return string(e.problems.len()) }
         if (what == "name") { return e.p.name }

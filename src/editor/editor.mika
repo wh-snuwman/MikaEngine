@@ -148,7 +148,7 @@ class Editor : Session {
                 this.camOn = false
                 if (!(next in this.also)) { this.also = [] }
             }
-            this.bodies(sheets, ["콘솔", "문제", "터미널", "AI", "편집"])
+            this.bodies(sheets, ["콘솔", "문제", "터미널", "AI", "변수", "편집"])
             if (!("편집" in fronts)) {
                 if (u.focus == "code") { u.stopEdit() }
                 workspace.away(this)

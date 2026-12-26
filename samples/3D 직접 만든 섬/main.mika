@@ -1,6 +1,7 @@
 // Mika Engine이 관리하는 파일이라 고쳐도 다시 쓰인다.  빌드: build.bat
 import MikaEngine
 import project
+import "scenes/게임/바다.mika" as kind2
 import "scenes/게임/_scene.mika" as scene1
 
 class Main : MikaEngine.Game {
@@ -13,6 +14,22 @@ class Main : MikaEngine.Game {
     function build(string name) -> void {
         if (name == "게임") {
             scene1.build(this, this.vars)
+        }
+    }
+    function watch() -> void {
+        this.vars.score = this.see_number("score", this.vars.score)
+        list<string> found = []
+        for a in this.actors { if (!a.dead) { found.push(a.name) } }
+        list<string> owners = this.see_names(found)
+        int at = 0
+        for a in this.actors {
+            if (a.dead) { continue }
+            if (a is kind2.Sea) {
+                kind2.Sea one2 = a as kind2.Sea
+                this.see_owner(owners[at])
+                one2.clock = this.see_number("clock", one2.clock)
+            }
+            at += 1
         }
     }
 }

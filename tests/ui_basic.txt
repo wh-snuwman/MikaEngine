@@ -20,7 +20,7 @@ tap add:on_start
 wait 2
 expect blocks on_start()
 tap field:find
-type 계속
+type 무한
 wait 3
 move add:forever in:on_start
 expect blocks on_start(forever[])
@@ -38,7 +38,7 @@ expect synced yes
 shot 3_drag
 tap field:find
 ctrl 65
-type 계속
+type 무한
 key 256
 # 되돌리기, 다시하기
 ctrl 90

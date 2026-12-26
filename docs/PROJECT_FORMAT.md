@@ -1,6 +1,6 @@
 # 프로젝트
 project.mika에 게임 이름, 화면 크기, 모든 오브젝트가 함께 쓰는 변수(Vars)가 있습니다. 변수는 float, string, bool, list<float>, list<string>, dict<string:float>, dict<string:string> 이고 이름은 영문입니다.
-코드에서 게임 변수는 this.vars.score, 오브젝트마다 따로 갖는 변수는 init에서 float this.hp = 3 처럼 만들어 this.hp로 씁니다.
+게임 변수는 this.vars.score = MikaEngine.declare(0) 으로 선언하고 this.vars.score, 오브젝트마다 따로 갖는 변수는 init에서 float this.hp = 3 처럼 만들어 this.hp로 씁니다.
 좌표는 가운데가 (0, 0), 오른쪽이 +x, 위쪽이 +y. 960x540 화면은 x -480~480, y -270~270. 게임은 1초에 60틱입니다.
 
 # 오브젝트 파일의 모양
@@ -170,7 +170,6 @@ class Star : MikaEngine.GameObject {
 - this.loadSource(string): 그 소스를 쓸 수 있게 한다. 이름이나 번호
 - this.saveText(string, string): 식에서 loadText(이름, 기본값)으로 읽는다
 - this.saveData(string, float): 게임을 꺼도 남는다. 식에서 loadData(이름, 기본값)으로 읽는다
-- this.log(string): 편집기 콘솔에 남긴다
 - this.goToXYZ(float, float, float): 3D. y가 높이이고 z는 보는 사람 쪽이 +
 - this.glideXYZ(float, float, float, float): 3D. 도착할 때까지 이 스크립트가 기다린다
 - this.moveZ(float): 3D. 보는 사람 쪽(뒤)이 +, 앞은 -
@@ -264,42 +263,32 @@ class Star : MikaEngine.GameObject {
 - this.netUdpSend(string, float, string, string): 받는 쪽은 '통신 이름을 받으면'. 보낸 곳은 netAddress, netPort
 - this.winQuit(): 창을 닫고 프로그램을 끝낸다. 편집기에서는 실행이 멈춘다
 - this.winTitle(string): 창 블록은 '끝내기' 말고는 exe로 만든 게임에서만
-- this.winCenter(): 
-- this.winToggleFull(): 켜져 있으면 끄고, 꺼져 있으면 켠다
-- this.winTop(): 
-- this.winNotTop(): 
-- this.winResizeOn(): 
-- this.winResizeOff(): 
-- this.winFocus(): Windows가 허용하지 않으면 작업 표시줄만 깜빡인다
-- this.winFlash(): 다른 창을 보고 있을 때 알린다
-- this.winCursorHide(): 창 위에서만
-- this.winCursorShow(): 
-- this.winHideBar(): 제목 줄과 테두리를 없앤다. 닫기 단추도 없어지므로 끝낼 방법을 만든다
-- this.winShowBar(): 
 - this.winIcon(string): 소스의 그림을 창 아이콘으로
-- this.winFullscreen(): 
-- this.winWindowed(): 
 - this.winSize(float, float): 
 - this.winMove(float, float): 화면 왼쪽 위에서부터
+- this.winCenter(): 
 - this.winMinimize(): 
 - this.winMaximize(): 
 - this.winRestore(): 
-- this.winOpacity(float): 10~100
+- this.winFullscreen(): 
+- this.winWindowed(): 
+- this.winHideBar(): 제목 줄과 테두리를 없앤다. 닫기 단추도 없어지므로 끝낼 방법을 만든다
+- this.winShowBar(): 
+- this.winResizeOn(): 
+- this.winResizeOff(): 
+- this.winTop(): 
+- this.winNotTop(): 
+- this.winCursorHide(): 창 위에서만
+- this.winCursorShow(): 
 - this.openGameOnly(): exe로 만든 게임에서. 블록이 없을 때와 같다
 - this.openTerminalOnly(): exe로 만든 게임에서. 게임 창을 숨기고 터미널만 보인다. 서버에 쓴다. 터미널을 닫으면 끝난다
 - this.openBoth(): exe로 만든 게임에서. 둘 다 보인다
+- this.termTitle(string): 
 - this.termPrint(string): 한 줄. 터미널을 열지 않았으면 콘솔에 남는다
 - this.termColor(string, string): 
 - this.termWrite(string): 줄을 바꾸지 않는다
-- this.termRewrite(string): 
 - this.termClear(): 
-- this.termMove(float, float): 
-- this.termTitle(string): 
-- this.termType(string, float): 기다리지 않는다. 뒤의 출력은 끝난 뒤에 나온다
-- this.termBar(float, string): 같은 줄에 다시 그린다. 100이면 줄을 바꾼다
-- this.termSpin(string, float): 
-- this.termBlink(string, float): 
-- this.termRainbow(string): 
+- this.log(string): 편집기 콘솔에 남긴다
 
 속성(읽고 쓰기): this.x y w h angle dir vx vy. 읽기만: this.onGround, this.visible, this.scale(), this.mouseX(), this.mouseY(), this.mouseDown(), this.time(), this.stateName(), this.stateTime(), this.animFrame(), this.received()(sendValue로 받은 값), this.rightDown(), this.onScreen(), this.onWall()
 값을 주는 함수(모두 앞에 this.를 붙입니다. this.max(a, b)처럼): touching(이름) key("left") pressed("space") distance(이름) angleTo(이름) count(이름) ray(각도, 길이) other(이름).x random(a, b) loadData("best", 0) abs round floor ceil sqrt pow sign min max clamp(v, a, b) lerp(a, b, t) sin(도) cos(도) text(숫자) number(글자) pad(숫자, 자릿수) sees(이름) rayHit(각도, 길이) cooldown("이름", 초) chance(퍼센트) approach(값, 목표, 양) angleDiff(a, b) loadText("이름", "기본")
@@ -317,7 +306,7 @@ class Star : MikaEngine.GameObject {
 - 이기는 조건과 지는 조건을 두고 this.endGame("글")로 끝냅니다. 화면 위 글자는 y 230 근처, 바닥은 y -240 근처가 좋습니다.
 
 # 3D 프로젝트
-창(exe에서만): this.winTitle(글), winHideBar(), winShowBar(), winIcon(소스), winFullscreen(), winWindowed(), winSize(w, h), winMove(x, y), winOpacity(%), winQuit(), winCenter(), winToggleFull(), winTop()/winNotTop(), winResizeOff(), winFlash(), winCursorHide(). 사건: onWinClose, onWinFocus, onWinBlur, onWinResize(함수). 값: winWidth(), winHeight(), screenWidth(), screenHeight(), winFocused(). 터미널: this.openBoth()/openTerminalOnly() 뒤에 termPrint(글), termColor("#rrggbb", 글), termType(글, 초), termBar(%, 글), termSpin(글, 초), termBlink(글, 번), termRainbow(글), termClear(), this.onTermInput(함수), this.termInput().
+창(exe에서만): this.winTitle(글), winHideBar(), winShowBar(), winIcon(소스), winFullscreen(), winWindowed(), winSize(w, h), winMove(x, y), winQuit(), winCenter(), winTop()/winNotTop(), winResizeOff(), winCursorHide(). 사건: onWinClose, onWinFocus, onWinBlur, onWinResize(함수). 값: winWidth(), winHeight(), screenWidth(), screenHeight(), winFocused(). 터미널: this.openBoth()/openTerminalOnly() 뒤에 termPrint(글), termColor("#rrggbb", 글), termClear(), this.onTermInput(함수), this.termInput().
 온라인 기능(통신 블록): this.netHost(포트), this.netJoin(주소, 포트), this.onNetJoin, this.onNetLeave, this.onNetMessage(이름, 함수), this.netSend/netReply/netOthers(이름, 글), this.netData(), this.netWho(), this.netCount(), this.netGet(url), this.onNetWeb. 고급: this.netShare(), this.netGhost(이름), netRoomJoin/netRoomSend/netSendTo/netKick, netPut/netSendBag/netField, netWebOpen/onNetRequest/netAnswer, netHostTcp/netJoinTcp, netUdp/netUdpSend. 자세한 것은 docs/ONLINE.md.
 project.mika의 settings()가 MikaEngine.Settings3D("이름", 너비, 높이)를 주면 3D 프로젝트입니다. 만들 때 정해지므로 바꾸지 않습니다. MikaEngine.Settings면 2D이고 아래는 쓰지 않습니다.
 - 좌표: x 오른쪽, y 위, z 보는 사람 쪽(뒤). 앞은 -z입니다. 크기와 빠르기의 단위는 2D와 같습니다(사람 40x60x40, 걷기 5, 점프 15는 약 140 높이).

@@ -317,7 +317,7 @@ function offer(Session app, string anchor, string side, string before, Rect ghos
 // ---- 그리기 ----
 
 function cellOf(string name) -> int {
-    dict<string:int> cells = {"계층": 17, "파일": 0, "장면": 1, "게임": 21, "편집": 6, "속성": 7, "콘솔": 12, "문제": 19, "터미널": 12, "AI": 4}
+    dict<string:int> cells = {"계층": 17, "파일": 0, "장면": 1, "게임": 21, "편집": 6, "속성": 7, "콘솔": 12, "문제": 19, "터미널": 12, "AI": 4, "변수": 4}
     return cells[name]
 }
 // 제목 줄이 따로 있는 창은 혼자 있을 때 탭 줄이 없다

@@ -1,0 +1,236 @@
+// 아래 창의 '변수' 탭. 실행 중이면 게임의 지금 값을 보여 주고 고친 값을 바로 넣는다.
+// 멈춰 있으면 게임 변수의 처음 값을 보여 주고 고친다. 검색은 주인과 이름으로 한다
+from editor.ui import UI
+import core.model
+import core.expr
+import core.watch
+import core.runtime
+from editor.session import Session
+
+// ---- 값을 가져오는 곳 셋: 멈춤(프로젝트), 편집기 안 실행(메모리), exe 실행(파일) ----
+
+function source(Session app) -> string {
+    if (app.world != null) { return "memory" }
+    if (app.runDone != "") { return "process" }
+    return "project"
+}
+function fileOf(Session app, string kind) -> string { return ".mika/watch${app.runTurn}.${kind}" }
+
+function fromProject(Session app) -> list<watch.Entry> {
+    list<watch.Entry> out = []
+    for name in app.p.varNames { out.push(watch.Entry("", name, "init", app.p.vars[name])) }
+    return out
+}
+function kindOf(runtime.Val v) -> string {
+    if (v.k == 1) { return "text" }
+    if (v.k == 2) { return "bool" }
+    if (v.k == 3) { return v.items.len() > 0 && v.items[0].k == 1 ? "texts" : "nums" }
+    if (v.k == 4) {
+        for k in v.map { return v.map[k].k == 1 ? "maps" : "map" }
+        return "map"
+    }
+    return "num"
+}
+function textOf(runtime.Val v) -> string {
+    if (v.k == 1) { return v.s }
+    if (v.k == 2) { return v.n != 0.0 ? "true" : "false" }
+    if (v.k == 3) {
+        list<string> out = []
+        for one in v.items { out.push(one.k == 1 ? watch.quoted(one.s) : textOf(one)) }
+        return "[" + ", ".join(out) + "]"
+    }
+    if (v.k == 4) {
+        list<string> out = []
+        for k in v.map { out.push("${watch.quoted(k)}: ${v.map[k].k == 1 ? watch.quoted(v.map[k].s) : textOf(v.map[k])}") }
+        return "{" + ", ".join(out) + "}"
+    }
+    return watch.numberText(v.n)
+}
+function valueOf(string kind, string text) -> runtime.Val {
+    if (kind == "text") { return runtime.vtext(text) }
+    if (kind == "bool") { return runtime.vbool(text.trim() == "true") }
+    if (kind == "nums") {
+        list<runtime.Val> items = []
+        list<float> got = watch.toNumbers(text) else []
+        for n in got { items.push(runtime.vnum(n)) }
+        return runtime.vlist(items)
+    }
+    if (kind == "texts") {
+        list<string> got = watch.toTexts(text) else []
+        return runtime.vtexts(got)
+    }
+    if (kind == "map" || kind == "maps") {
+        runtime.Val v = runtime.Val(4, 0.0, "")
+        v.map = {}
+        var got = watch.toPairs(text, kind == "map")
+        if (!(got is error)) {
+            for k in got { v.map[k] = kind == "map" ? runtime.vnum(float(got[k]) else 0.0) : runtime.vtext(got[k]) }
+        }
+        return v
+    }
+    return runtime.vnum(float(text.trim()) else 0.0)
+}
+// 편집기 안에서 도는 게임의 오브젝트와 주인 이름
+function actors(Session app) -> list<runtime.Piecewise> {
+    list<runtime.Piecewise> out = []
+    for a in app.world.actors {
+        if (!a.dead && a is runtime.Piecewise) { out.push(a as runtime.Piecewise) }
+    }
+    return out
+}
+function ownersOf(list<runtime.Piecewise> all) -> list<string> {
+    list<string> names = []
+    for a in all { names.push(a.name) }
+    return watch.ownerNames(names)
+}
+function fromMemory(Session app) -> list<watch.Entry> {
+    list<watch.Entry> out = []
+    for name in app.world.vars { out.push(watch.Entry("", name, kindOf(app.world.vars[name]), textOf(app.world.vars[name]))) }
+    list<runtime.Piecewise> all = actors(app)
+    list<string> owners = ownersOf(all)
+    for i in (0..all.len() - 1) {
+        for name in all[i].fields { out.push(watch.Entry(owners[i], name, kindOf(all[i].fields[name]), textOf(all[i].fields[name]))) }
+    }
+    return out
+}
+function fromProcess(Session app) -> list<watch.Entry> {
+    string text = file.read(fileOf(app, "out")) else ""
+    var got = watch.decode(text)
+    if (!(got is error)) { app.watched = got }
+    return app.watched
+}
+function entries(Session app) -> list<watch.Entry> {
+    string from_ = source(app)
+    if (from_ == "memory") { return fromMemory(app) }
+    if (from_ == "process") { return fromProcess(app) }
+    return fromProject(app)
+}
+// 고친 값을 넣는다. 못 넣으면 까닭
+function apply(Session app, watch.Entry e, string value) -> string {
+    if (value == e.value) { return "" }
+    if (e.kind == "init") {
+        if (model.typeOfInit(value, expr.namesOf(app.p.space)) == "?") { return "처음 값은 수, \"글\", true, [목록] 가운데 하나여야 합니다" }
+        // 선언 블록이 있으면 블록의 값이 처음 값이다
+        model.declared(app.p, e.name, value)
+        app.p.setVar(e.name, value)
+        app.changed()
+        return ""
+    }
+    string why = watch.problem(e.kind, value)
+    if (why != "") { return why }
+    if (source(app) == "process") {
+        file.append(fileOf(app, "set"), watch.editLine(e, value)) else false
+        return ""
+    }
+    if (e.owner == "") {
+        app.world.vars[e.name] = valueOf(e.kind, value)
+        return ""
+    }
+    list<runtime.Piecewise> all = actors(app)
+    list<string> owners = ownersOf(all)
+    for i in (0..all.len() - 1) {
+        if (owners[i] == e.owner) {
+            all[i].fields[e.name] = valueOf(e.kind, value)
+            return ""
+        }
+    }
+    return "그 오브젝트가 사라졌습니다"
+}
+// 실행 중인 exe에게 값을 보내라고 알린다. 탭이 안 보이면 보내지 않는다
+function ask(Session app, bool on) -> void {
+    if (app.runDone == "") { return }
+    string flag = fileOf(app, "on")
+    if (on && !file.exists(flag)) { file.write(flag, "") else false }
+    if (!on && file.exists(flag)) { file.remove(flag) else false }
+}
+
+function commit(Session app) -> void {
+    UI u = app.ui
+    if (app.watchKey == "") { return }
+    for e in entries(app) {
+        if (e.key() == app.watchKey) {
+            string why = apply(app, e, u.buffer)
+            if (why != "") { app.say("${e.name}: ${why}") }
+            break
+        }
+    }
+    app.watchKey = ""
+}
+
+function draw(Session app, float x, float y, float w, float h) -> void {
+    UI u = app.ui
+    app.g.rect(x, y, w, h, 0.0, app.t.bg)
+    string from_ = source(app)
+    app.watchFind = u.field("watch.find", x + 8.0, y + 5.0, minFloat(260.0, w - 16.0), 26.0, app.watchFind, "이름 검색")
+    if (w > 420.0) {
+        app.g.text(from_ == "project" ? "멈춤: 게임 변수의 처음 값" : "실행 중: 고치면 바로 적용", x + 280.0, y + 10.0, 12.0, app.t.faint)
+    }
+    string word = app.watchFind.trim().lower()
+    // 주인마다 제목 줄, 그 아래 변수. 검색하면 맞는 것만
+    list<watch.Entry> shown = []
+    for e in entries(app) {
+        if (word == "" || word in e.name.lower() || word in e.owner.lower()) { shown.push(e) }
+    }
+    float top = y + 36.0
+    float vh = h - 36.0
+    int heads = 0
+    string last = "\n"
+    for e in shown {
+        if (e.owner != last) { heads += 1 }
+        last = e.owner
+    }
+    float content = float(shown.len()) * 28.0 + float(heads) * 22.0 + 8.0
+    if (shown.len() == 0) {
+        app.g.text(word != "" ? "검색 결과 없음" : (from_ == "process" ? "게임의 값을 기다리는 중" : "변수 없음: '변수 선언' 블록으로 만듭니다"), x + 18.0, top + 4.0, 13.0, app.t.faint)
+        return
+    }
+    float at = u.scroll("watch", x, top, w, vh, content)
+    app.g.clip(x, top, w, vh)
+    float nameW = minFloat(220.0, w * 0.34)
+    float cy = top - at
+    last = "\n"
+    bool editing = false
+    for e in shown {
+        if (e.owner != last) {
+            if (cy > top - 22.0 && cy < top + vh) { app.g.text(e.owner == "" ? "게임 변수" : e.owner, x + 12.0, cy + 4.0, 12.0, app.t.dim) }
+            cy += 22.0
+            last = e.owner
+        }
+        string id = "watch:" + e.owner + "." + e.name
+        bool mine = u.focus == id
+        // 안 보이는 줄은 그리지 않는다
+        if (cy > top - 28.0 && cy < top + vh) {
+            app.g.mono(app.g.monoFit(e.name, 13.0, nameW - 20.0), x + 24.0, cy + 6.0, 13.0, app.t.ink)
+            float room = w - nameW - 44.0 - (from_ == "project" ? 30.0 : 0.0)
+            string shownValue = app.g.monoFit(e.value.replace("\n", "  "), 13.0, room - 16.0)
+            string got = u.field(id, x + nameW + 24.0, cy + 1.0, room, 26.0, mine ? e.value : shownValue, "")
+            if (u.focus == id) {
+                // 처음 잡았을 때는 줄인 글이 아니라 온전한 값을 고친다
+                if (app.watchKey != e.key()) {
+                    commit(app)
+                    app.watchKey = e.key()
+                    u.startEdit(id, e.value)
+                }
+                editing = true
+                if (u.submitted) {
+                    commit(app)
+                    u.dropEdit()
+                }
+            }
+            // 선언 블록이 있는 변수는 블록을 지워야 없어진다
+            if (from_ == "project" && !model.declared(app.p, e.name, "") && u.button(x + w - 36.0, cy + 2.0, 24.0, 24.0, "×", "ghost")) {
+                app.p.removeVar(e.name)
+                app.changed()
+            }
+        } else if (mine) {
+            editing = true
+        }
+        cy += 28.0
+    }
+    app.g.unclip()
+    // 다른 곳을 눌러 손을 뗐으면 넣는다. Esc는 버린다
+    if (!editing && app.watchKey != "") {
+        if (u.key(256)) { app.watchKey = "" } else { commit(app) }
+    }
+    u.scrollBar("watch", x + w - 8.0, top, vh, at, content)
+}

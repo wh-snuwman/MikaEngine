@@ -2,6 +2,7 @@
 from editor.ui import UI
 import editor.player
 import editor.termview
+import editor.watchview
 from editor.session import Session, Note
 
 function title(Session app, string name) -> string { return name == "문제" && app.problems.len() > 0 ? "문제 ${app.problems.len()}" : name }
@@ -35,6 +36,11 @@ function body(Session app, string name, float x, float y, float w, float h) -> v
     UI u = app.ui
     if (termview.isTerm(name)) {
         termview.draw(app, name, x, y, w, h)
+        return
+    }
+    if (name == "변수") {
+        app.watchSeen = true
+        watchview.draw(app, x, y, w, h)
         return
     }
     app.g.rect(x, y, w, h, 0.0, app.t.bg)

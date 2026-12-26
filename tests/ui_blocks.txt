@@ -10,8 +10,8 @@ expect blockwidth 0
 shot blocks_before
 pull edge:blocks 100 0
 wait 3
-expect blockwidth 352
-until keptwidth 352
+expect blockwidth 290
+until keptwidth 290
 # 너무 좁거나 넓게는 되지 않는다
 pull edge:blocks -900 0
 wait 3

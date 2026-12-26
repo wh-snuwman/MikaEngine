@@ -28,9 +28,30 @@ shot server_window
 tap cat:터미널
 wait 5
 shot server_terminal
+# 변수 탭: 멈춰 있으면 처음 값을 고친다
+tap dock:변수
+wait 4
+expect watched score=0
+tap field:watch:.score
+wait 2
+type 77
+key 257
+wait 3
+expect watched score=77
+shot vars_stopped
 play
 wait 60
 expect playing yes
+# 실행 중에 고친 값은 게임에 들어가고, 멈추면 처음 값은 그대로다
+expect watched score=77
+tap field:watch:.score
+wait 2
+type 5
+key 257
+wait 20
+expect watched score=5
+shot vars_playing
 shot server_play
 play
-wait 3
+wait 5
+expect watched score=77

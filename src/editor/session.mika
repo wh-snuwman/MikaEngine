@@ -1,4 +1,5 @@
 // 편집기의 상태와, 어느 화면에서나 쓰는 작은 동작
+import core.watch
 import graphics
 import core.doll
 import core.model
@@ -183,7 +184,12 @@ class Session {
         Pane this.shellPane = Pane("shell")
         list<string> this.asks = []     // AI 탭이 켜지면 넣을 명령
         layout.Layout this.layout = layout.Layout("layout.json")
-        string this.dock = "콘솔"       // 마지막으로 연 아래 창: 콘솔 문제 터미널 AI
+        string this.dock = "콘솔"       // 마지막으로 연 아래 창: 콘솔 문제 터미널 AI 변수
+        // 변수 탭
+        list<watch.Entry> this.watched = []     // exe가 마지막으로 보낸 값
+        string this.watchFind = ""
+        string this.watchKey = ""               // 고치고 있는 줄
+        bool this.watchSeen = false             // 이번에 탭을 그렸다
         bool this.childKeys = false     // 숨기기 전에 키를 받고 있었나
         bool this.childAway = false     // 끼운 게임 창을 잠깐 숨겼나
         string this.lastScript = ""
@@ -226,7 +232,7 @@ class Session {
         list<string> this.shelfCats = []
         string this.shelfCat = "전체"
         this.view = int(this.set.text("view")) else 1
-        for name in ["콘솔", "문제", "터미널", "AI"] {
+        for name in ["콘솔", "문제", "터미널", "AI", "변수"] {
             if (this.layout.seen(name)) { this.dock = name }
         }
         this.apply()
