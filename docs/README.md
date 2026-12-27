@@ -1,4 +1,4 @@
-# 📚 Mika Engine 문서
+# Mika Engine 문서
 
 처음이라면 [시작하기](guide/getting-started.md)부터 읽으세요. 한눈에 보는 소개는 [README](../README.md)에 있습니다.
 
