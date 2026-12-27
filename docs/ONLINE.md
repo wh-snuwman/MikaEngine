@@ -8,6 +8,9 @@
 | --- | --- |
 | 서버 열기 (이 컴퓨터만 / 모두에게) | `this.netHost(7777)`, `this.netHostPublic(7777)` |
 | 서버에 접속 | `this.netJoin("127.0.0.1", 7777)` |
+| **암호화** 서버 열기, 접속 | `this.netHostSecure(7777)`, `this.netJoinSecure(주소, 7777, 코드)` |
+| 접속 코드 (서버에서) | `netCode` |
+| 공인 인증서 서버, 접속 | `this.netHostDomain(443, "example.com")`, `this.netJoin("wss://example.com", 443)` |
 | 접속되면, 연결이 끊기면 | `this.onNetJoin(...)`, `this.onNetLeave(...)` |
 | 통신 이름을 받으면 | `this.onNetMessage("인사", ...)` |
 | 보내기, 보낸 손님에게, 보낸 손님 빼고 | `this.netSend`, `netReply`, `netOthers` (이름, 내용) |
@@ -88,7 +91,10 @@ function handle(Request req) {
 ## 지켜야 할 것
 
 - 손님이 보낸 값은 믿지 않는다. 점수나 위치의 규칙은 서버가 확인한다.
-- 암호화와 로그인은 없다. `hostPublic`과 웹 서버를 인터넷에 열기 전에 따로 준비한다. 서버 쪽 `https`/`wss`는 없다.
+- 다른 컴퓨터와는 **암호화 서버**를 쓴다. 서버가 열릴 때마다 새 접속 코드가 생기고, 손님은 그 코드의 서버에만 접속한다.
+  코드는 서버를 확인하는 것이지 손님을 가리는 암호가 아니다. 주소를 아는 누구나 접속할 수 있다.
+- `netHost`, `netHostPublic`, `netJoin`(wss:// 제외), TCP, UDP, 웹 서버는 암호화하지 않는다. 믿는 내부망에서만 쓴다.
+- 로그인은 없다. 코드 `import MikaNet`에서는 `hostSecure(포트)`, `server.code`, `joinSecure(주소, 포트, 코드)`, `hostDomain(포트, 도메인)`.
 - 글 하나는 65536자까지, 손님은 64명까지, 꺼내지 않고 쌓이는 것은 4096개까지다. 넘으면 그 연결을 끊는다.
 - 남의 게임이 `MikaNet`이나 접속을 시작하는 통신 블록을 쓰면 편집기가 불러올 때 알린다.
 - `var s = 조건 ? MikaNet.host(1) : MikaNet.host(2)`처럼 `?:`에 넣은 실패는 `s`에 담기지 않고 그 줄에서 바로 오류가 된다. 실패를 처리하려면 `if`로 나눠 쓴다.

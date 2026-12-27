@@ -1343,6 +1343,14 @@ class Actor {
         if (!this.world.online.open(int(port), true)) { this.world.note("${this.name}: ${this.world.online.error}") }
     }
     function netJoin(string address, float port) -> void { this.world.online.join(address, int(port)) }
+    function netHostSecure(float port) -> void {
+        if (!this.world.online.openSecure(int(port))) { this.world.note("${this.name}: ${this.world.online.error}") }
+    }
+    function netHostDomain(float port, string domain) -> void {
+        if (!this.world.online.openDomain(int(port), domain)) { this.world.note("${this.name}: ${this.world.online.error}") }
+    }
+    function netJoinSecure(string address, float port, string code) -> void { this.world.online.joinSecure(address, int(port), code) }
+    function netCode() -> string { return this.world.online.code() }
     function netSend(string message, string data) -> void { this.world.online.send(0, int(this.netWho()), message, data) }
     function netReply(string message, string data) -> void { this.world.online.send(1, int(this.netWho()), message, data) }
     function netOthers(string message, string data) -> void { this.world.online.send(2, int(this.netWho()), message, data) }
