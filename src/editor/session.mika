@@ -183,7 +183,7 @@ class Session {
         Pane this.aiPane = Pane("ai")
         Pane this.shellPane = Pane("shell")
         list<string> this.asks = []     // AI 탭이 켜지면 넣을 명령
-        layout.Layout this.layout = layout.Layout("layout.json")
+        layout.Layout this.layout = layout.Layout("data/layout.json")
         string this.dock = "콘솔"       // 마지막으로 연 아래 창: 콘솔 문제 터미널 AI 변수
         // 변수 탭
         list<watch.Entry> this.watched = []     // exe가 마지막으로 보낸 값
@@ -211,7 +211,7 @@ class Session {
         list<string> this.held = []     // 자동 시험이 누르고 있는 키
         bool this.quit = false
 
-        settings.Settings this.set = settings.Settings("settings.json")
+        settings.Settings this.set = settings.Settings("data/settings.json")
         string this.setTab = "일반"
         string this.keyWait = ""        // 새 단축키를 기다리는 동작
         bool this.unsaved = false       // 자동 저장을 껐을 때 아직 저장하지 않은 것이 있다

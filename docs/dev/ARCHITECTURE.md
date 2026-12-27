@@ -6,13 +6,13 @@
 ## 구성요소
 | 구성요소 | 경로 | 역할 | 기술 | 실행·빌드 |
 |---|---|---|---|---|
-| 편집기 | `src/main.mika`, `src/editor` | 계층, 무대, 속성, 블록, 코드, 콘솔 화면 | Mika, OpenGL | `build.ps1` -> `Mika Engine.exe` |
+| 편집기 | `src/main.mika`, `src/editor` | 계층, 무대, 속성, 블록, 코드, 콘솔 화면 | Mika, OpenGL | `tools\build.ps1` -> `Mika Engine.exe` |
 | 핵심 | `src/core` | 그리기, 블록 목록, 블록과 코드 변환, 저장, 즉시 실행, 물리 | Mika | 편집기와 게임에 포함 |
 | 게임 모듈 | `src/MikaEngine.mika` | 게임이 `import MikaEngine`으로 쓰는 공개 API | Mika | 게임 빌드에 포함 |
 | 3D 수학과 메시 | `src/MikaMath.mika` | 벡터, 회전, 행렬, 광선, 잡음, 직접 만드는 메시. `docs/3d/MESH_AND_MATH.md` | Mika | 엔진과 게임 빌드에 포함 |
 | 3D 지형 | `src/MikaTerrain.mika` | 시드 지형, 조각과 세밀함, 심기, 길 찾기. `docs/3d/TERRAIN.md` | Mika | 엔진과 게임 빌드에 함께 들어감 |
-| CLI | `tools/cli` | 터미널에서 AI와 게임 만들기 | C#/.NET 10 | `mikaengine.exe` |
-| 시험 도구 | `tools/tester`, `tests` | 숨은 데스크톱에서 화면 시험 | C#/.NET 10 | `build.ps1 -Test` |
+| CLI | `tools/cli` | 터미널에서 AI와 게임 만들기 | C#/.NET 10 | `Mika Engine CLI.exe` |
+| 시험 도구 | `tools/tester`, `tests` | 숨은 데스크톱에서 화면 시험 | C#/.NET 10 | `tools\build.ps1 -Test` |
 
 ## 주요 기능과 위치
 - 편집기는 세 층이고, import는 아래에서 위로만 합니다(이 언어는 순환 import가 안 됩니다)
@@ -44,7 +44,7 @@
 게임은 `projects/<게임>`(커밋 안 함), 형식은 `docs/PROJECT_FORMAT.md`, 편집기 설정은 `settings.json`, 창 배치는 `layout.json`(둘 다 커밋 안 함). 배치 파일을 지우면 처음 배치로 열립니다.
 
 ## 시험
-빠른 검사는 `mika --check src/main.mika`, 화면 시험은 `bin/tester/mikatest.exe --cli <이름>`, 전체는 `build.ps1 -Test`.
+빠른 검사는 `mika --check src/main.mika`, 화면 시험은 `bin/tester/mikatest.exe --cli <이름>`, 전체는 `tools\build.ps1 -Test`.
 
 ## 한계와 위험
 - 소리 파일(wav, mp3)은 `src/mikasound.mika`로 만든 `mikasound.exe`가 틉니다. 게임이 처음 소리 파일을 쓸 때 켜고 내부 포트로 시킵니다. AI가 만드는 소리는 `tools/cli/Synth.cs`가 설계도를 wav로 바꿉니다.

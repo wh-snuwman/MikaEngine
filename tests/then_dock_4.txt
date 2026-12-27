@@ -34,4 +34,4 @@ move grip:계층 side:파일:tab
 wait 3
 expect layout (속성+파일+계층|[장면/편집/콘솔+문제+터미널+AI+변수])
 expect fits yes
-put layout.json {"layout":{"row":[{"tabs":["장면"]},{"tabs":["계층"]}]}}
+put data/layout.json {"layout":{"row":[{"tabs":["장면"]},{"tabs":["계층"]}]}}

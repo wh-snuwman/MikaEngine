@@ -31,4 +31,4 @@ expect keptlayout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI+변
 tap dock:문제
 wait 4
 expect seen:문제 yes
-put layout.json {"layout":{"row":[{"tabs":["장면","없는 창","장면"],"part":"x"},{"col":[{"tabs":["편집","속성"],"front":"없는 창"},{"tabs":[]},7,{"tabs":["계층","파일","콘솔","문제","AI"],"part":-3}]}]},"size":{"right":"abc","side":-5},"open":3}
+put data/layout.json {"layout":{"row":[{"tabs":["장면","없는 창","장면"],"part":"x"},{"col":[{"tabs":["편집","속성"],"front":"없는 창"},{"tabs":[]},7,{"tabs":["계층","파일","콘솔","문제","AI"],"part":-3}]}]},"size":{"right":"abc","side":-5},"open":3}

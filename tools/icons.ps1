@@ -1,4 +1,4 @@
-﻿# 아이콘을 바꿀 때: src\assets의 engine.png(엔진)나 cli.png(CLI)를 새 그림으로 갈아 끼우고 이것을 한 번 돌린 뒤 build.ps1을 돌린다.
+﻿# 아이콘을 바꿀 때: src\assets의 engine.png(엔진)나 cli.png(CLI)를 새 그림으로 갈아 끼우고 이것을 한 번 돌린 뒤 tools\build.ps1을 돌린다.
 #   powershell -ExecutionPolicy Bypass -File tools\icons.ps1     (windres 필요)
 $ErrorActionPreference = "Stop"
 Set-Location "$PSScriptRoot\..\src\assets"

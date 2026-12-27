@@ -1,4 +1,4 @@
-// 엔진 설정. 표에 한 줄을 더하면 설정 화면에 나오고 settings.json에 저장된다.
+// 엔진 설정. 표에 한 줄을 더하면 설정 화면에 나오고 data/settings.json에 저장된다.
 import json
 import core.model
 

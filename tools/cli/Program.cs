@@ -5,8 +5,8 @@ using System.Text.Json.Nodes;
 namespace MikaEngine.Cli;
 
 /// 터미널에서 AI와 대화하며 게임을 만든다.
-///   mikaengine [게임 이름이나 폴더] [-c]    대화. -c는 지난 대화 이어 가기
-///   mikaengine [게임] -p "부탁"             한 번만 시키고 끝낸다
+///   \"Mika Engine CLI\" [게임 이름이나 폴더] [-c]    대화. -c는 지난 대화 이어 가기
+///   \"Mika Engine CLI\" [게임] -p "부탁"             한 번만 시키고 끝낸다
 ///   --ai claude|codex|gemini   --model 이름   --effort low|medium|high|xhigh|max   --boost
 static class Program
 {
@@ -193,7 +193,7 @@ static class Program
     }
     static void Usage()
     {
-        Screen.Line("mikaengine [게임 이름이나 폴더]   대화하며 게임 만들기\nmikaengine [게임] -c             지난 대화 이어 가기\nmikaengine [게임] -p \"부탁\"      한 번만 시키기");
+        Screen.Line("\"Mika Engine CLI\" [게임 이름이나 폴더]   대화하며 게임 만들기\n\"Mika Engine CLI\" [게임] -c             지난 대화 이어 가기\n\"Mika Engine CLI\" [게임] -p \"부탁\"      한 번만 시키기");
         Screen.Line("  --ai claude|codex|gemini\n  --model 이름   (예: sonnet, sol, flash)\n  --effort low|medium|high|xhigh|max   --boost");
     }
     static string Where => work.Folder.StartsWith(engine.Root) ? Path.GetRelativePath(engine.Root, work.Folder) : work.Folder;

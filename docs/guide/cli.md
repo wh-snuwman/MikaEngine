@@ -3,10 +3,10 @@
 터미널에서 AI와 이야기하며 게임을 만듭니다. AI는 열려 있는 게임의 파일만 읽고 쓰며, 스스로 검사하고 모의 실행하고 화면을 봅니다. AI는 Claude(Claude Code), ChatGPT(Codex CLI), Gemini(Gemini CLI) 가운데 고릅니다. 설치된 공식 프로그램으로 연결하므로 로그인과 키는 그 프로그램의 것을 그대로 씁니다. Gemini CLI는 `GEMINI_API_KEY` 환경 변수가 필요합니다.
 
 ```powershell
-.\mikaengine.exe                       # 게임을 골라 대화하기
-.\mikaengine.exe "내 게임" -c           # 지난 대화 이어 가기
-.\mikaengine.exe "내 게임" -p "점수판을 크게 해 줘"
-.\mikaengine.exe "내 게임" --ai codex --model sol
+.\"Mika Engine CLI.exe"                       # 게임을 골라 대화하기
+.\"Mika Engine CLI.exe" "내 게임" -c           # 지난 대화 이어 가기
+.\"Mika Engine CLI.exe" "내 게임" -p "점수판을 크게 해 줘"
+.\"Mika Engine CLI.exe" "내 게임" --ai codex --model sol
 ```
 
 `/`를 치면 명령이 나오고 위아래 화살표로 고릅니다. 모든 명령은 한글로도 씁니다: `/실행`, `/되돌리기`, `/인공지능`, `/모델`, `/화면`, `/상태` 등. Shift+Tab은 파일을 고치지 않는 계획 모드를 켜고 끕니다. 편집기에서 같은 게임을 열어 두면 바뀐 것이 바로 보입니다.
@@ -26,4 +26,4 @@
 - 웹 검색: Claude나 ChatGPT와 이야기할 때 필요하면 스스로 찾고, `/검색 찾을 것`으로 시킬 수도 있습니다.
 - `/메모`(늘 지킬 것), `/요약`(긴 대화 줄이기), `/점검`(코드 살펴보기), `/복사`(마지막 답)도 있습니다.
 
-처음 화면의 아이콘과 주요 색은 `src/assets/cli.png`에서 뽑습니다. 엔진 아이콘은 `src/assets/engine.png`다. 그림을 바꾼 뒤 `tools/icons.ps1`과 `build.ps1`을 돌리면 창과 실행 파일의 아이콘도 바뀝니다.
+처음 화면의 아이콘과 주요 색은 `src/assets/cli.png`에서 뽑습니다. 엔진 아이콘은 `src/assets/engine.png`다. 그림을 바꾼 뒤 `tools/icons.ps1`과 `tools\build.ps1`을 돌리면 창과 실행 파일의 아이콘도 바뀝니다.

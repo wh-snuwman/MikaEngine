@@ -181,7 +181,7 @@ function listen(Session app, sources.Source src) -> void {
     app.sound.tell("hush", "")
     if (src != null && !app.sound.tell("play", app.srcs.path(src))) {
         app.listening = ""
-        app.say("mikasound.exe가 없어요. build.ps1로 만들어 주세요")
+        app.say("mikasound.exe가 없어요. tools\\build.ps1로 만들어 주세요")
     }
 }
 // 프로젝트에서 뺀다. 파일은 .mika/trash 에 남는다

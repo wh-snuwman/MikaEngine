@@ -154,7 +154,7 @@ sealed class Runner(string root)
         File.Copy(Path.Combine(root, @"bin\editor.exe"), Path.Combine(folder, @"bin\editor.exe"));
         // 엔진 안의 터미널이 쓴다
         string cli = Path.Combine(root, @"bin\cli\mikaengine.exe");
-        if (File.Exists(cli)) File.Copy(cli, Path.Combine(folder, "mikaengine.exe"));
+        if (File.Exists(cli)) File.Copy(cli, Path.Combine(folder, "Mika Engine CLI.exe"));
     }
     static void Copy(string from, string to)
     {

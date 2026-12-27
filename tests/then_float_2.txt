@@ -27,4 +27,4 @@ wait 5
 expect layout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI+변수]|속성)
 expect floats 0
 # 다음 번에는 화면 밖에 있던 것으로 저장된 파일을 연다
-put layout.json {"version":1,"right":true,"layout":{"row":[{"tabs":["계층"]},{"col":[{"tabs":["장면"]},{"tabs":["편집"]}]}]},"windows":[{"x":-29000,"y":-29000,"w":500,"h":400,"layout":{"tabs":["속성","모르는 창","파일"]}},{"x":"글","y":300,"w":1,"h":null,"layout":{"tabs":["콘솔","속성","문제","터미널","AI","변수"],"front":"문제"}},{"x":1,"layout":{"tabs":["콘솔"]}},7]}
+put data/layout.json {"version":1,"right":true,"layout":{"row":[{"tabs":["계층"]},{"col":[{"tabs":["장면"]},{"tabs":["편집"]}]}]},"windows":[{"x":-29000,"y":-29000,"w":500,"h":400,"layout":{"tabs":["속성","모르는 창","파일"]}},{"x":"글","y":300,"w":1,"h":null,"layout":{"tabs":["콘솔","속성","문제","터미널","AI","변수"],"front":"문제"}},{"x":1,"layout":{"tabs":["콘솔"]}},7]}

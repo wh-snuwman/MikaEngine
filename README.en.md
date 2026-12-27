@@ -38,14 +38,14 @@ The detailed guides in `docs/` are written in Korean.
 You need Windows and the [`mika` compiler](https://github.com/wh-snuwman/Mika) on your PATH.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File build.ps1
+powershell -ExecutionPolicy Bypass -File tools\build.ps1
 & ".\Mika Engine.exe"
 ```
 
 To build games by talking to an AI in the terminal, run the CLI.
 
 ```powershell
-.\mikaengine.exe
+.\"Mika Engine CLI.exe"
 ```
 
 ## Documentation

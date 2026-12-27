@@ -141,7 +141,7 @@ sealed class MainWindow : Window
         if (stop != null || runs.Count == 0) return;
         if (!File.Exists(Path.Combine(root, @"bin\engine_test.exe")) || !File.Exists(Path.Combine(root, @"bin\editor.exe")))
         {
-            MessageBox.Show(this, "먼저 build.ps1 -Test 로 편집기를 만들어 주세요.", Title);
+            MessageBox.Show(this, "먼저 tools\\build.ps1 -Test 로 편집기를 만들어 주세요.", Title);
             return;
         }
         stop = new();
