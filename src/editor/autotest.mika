@@ -627,7 +627,8 @@ store.Files want = store.filesOf(e.p, e.cat)
         } else if (op == "minimize") {
             e.minimize(w[1] == "on")
         } else if (op == "resize") {
-            e.resize(int(w[1]) else 1000, int(w[2]) else 800)
+            // 모니터 배율이 달라도 배치에 쓰이는 폭이 같게 한다
+            e.resize(int((float(w[1]) else 1000.0) * e.g.full), int((float(w[2]) else 800.0) * e.g.full))
         } else if (op == "childkey") {
             e.childKey(int(w[1]) else 0, int(w[2]) else 0)
         } else if (op == "childfocus") {
