@@ -6,12 +6,12 @@ Mika Engine을 빌드하고 처음 실행하는 방법을 설명합니다. 한�
 
 - Windows. 편집기의 실행과 빌드는 Windows에서만 동작합니다.
 - `mika` 컴파일러. [Mika 언어](https://github.com/wh-snuwman/Mika)를 받아 빌드한 뒤 PATH에 두거나, 이 저장소 옆의 `..\mika\build\mika.exe` 자리에 둡니다. 엔진을 빌드할 때만 필요하고, 엔진으로 만든 게임에는 필요하지 않습니다.
-- .NET SDK (선택). 설치되어 있으면 CLI인 `mikaengine.exe`도 함께 만들어집니다.
+- .NET SDK (선택). 설치되어 있으면 CLI인 `Mika Engine CLI.exe`도 함께 만들어집니다.
 
 ## 빌드
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File build.ps1
+powershell -ExecutionPolicy Bypass -File tools\build.ps1
 ```
 
 빌드가 끝나면 저장소 폴더에 편집기인 `Mika Engine.exe`가 만들어집니다.
@@ -39,7 +39,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 ## 시험
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File build.ps1 -Test
+powershell -ExecutionPolicy Bypass -File tools\build.ps1 -Test
 ```
 
 ## 알려진 한계

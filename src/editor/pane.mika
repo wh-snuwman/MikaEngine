@@ -1,4 +1,4 @@
-// 엔진 안 터미널의 연결. 프로그램을 돌리고 화면을 기억하는 일은 mikaengine.exe가 하고(tools/cli/Pane.cs),
+// 엔진 안 터미널의 연결. 프로그램을 돌리고 화면을 기억하는 일은 Mika Engine CLI가 하고(tools/cli/Pane.cs),
 // 여기서는 바뀐 줄을 받아 두고 키를 보낸다. 주고받는 말의 뜻은 Pane.cs의 머리말에 있다.
 import net
 import editor.files
@@ -13,7 +13,7 @@ function unpack(string s) -> string {
 // 엔진 CLI. 개발 중에는 bin/cli의 것이 더 새것이다
 function program() -> string {
     if (file.exists("bin/cli/mikaengine.exe")) { return "bin/cli/mikaengine.exe" }
-    return file.exists("mikaengine.exe") ? "./mikaengine.exe" : ""
+    return file.exists("Mika Engine CLI.exe") ? "./Mika Engine CLI.exe" : ""
 }
 
 class Pane {
@@ -62,7 +62,7 @@ class Pane {
         this.unpick()
         string exe = program()
         if (exe == "") {
-            this.fail("mikaengine.exe가 없어요. build.ps1로 만들어 주세요")
+            this.fail("Mika Engine CLI.exe가 없어요. tools\\build.ps1로 만들어 주세요")
             return
         }
         this.state = "start"

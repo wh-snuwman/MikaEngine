@@ -24,7 +24,7 @@ git log -1 --oneline codex/design
 ```powershell
 git merge --no-ff codex/design
 mika --check src/main.mika
-powershell -ExecutionPolicy Bypass -File build.ps1 -Test
+powershell -ExecutionPolicy Bypass -File tools\build.ps1 -Test
 git status --short --branch
 ```
 
@@ -33,7 +33,7 @@ git status --short --branch
 - `src/editor/workspace.mika`에서 Claude의 `store.sceneDir(app.p, app.scene())` 경로 계산과 디자인의 현재·직전 파일 탭 및 모드 전환을 함께 확인합니다.
 - `src/editor/stageview.mika`에서 Claude의 최신 무대 동작과 디자인의 실행·정지·확대 버튼 및 새 레이아웃을 함께 확인합니다.
 
-`build.ps1`은 `docs/PROJECT_FORMAT.md`를 다시 생성하므로 빌드 후 문서 diff도 확인합니다. 사용자 확인 후 `main` 통합은 Claude가 진행합니다. 푸시는 사용자 요청 시 진행합니다.
+`tools\build.ps1`은 `docs/PROJECT_FORMAT.md`를 다시 생성하므로 빌드 후 문서 diff도 확인합니다. 사용자 확인 후 `main` 통합은 Claude가 진행합니다. 푸시는 사용자 요청 시 진행합니다.
 
 ## 구현 범위
 

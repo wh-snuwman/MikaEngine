@@ -10,7 +10,7 @@
 
 ## 파일 나누기
 - Codex: `src/editor/theme.mika`(색), `skin.mika`(블록 모양), `src/assets`, `ui.mika`의 부품 모양, `docs/design`
-- Claude: `src/core`, `src/MikaEngine.mika`, `tools`, `tests`, `build.ps1`, 편집기의 동작
+- Claude: `src/core`, `src/MikaEngine.mika`, `tools`, `tests`, `tools\build.ps1`, 편집기의 동작
 - 함께 쓰는 파일: 화면 파일(`topbar`, `hierarchy`, `stageview`, `inspector`, `workspace`, `dockview`, 창과 메뉴), `editor.mika`의 배치, `canvas.mika`, `ui.mika`. Codex는 그리는 부분(색, 간격, 크기, 배치)만, Claude는 동작만 고칩니다. 함수를 옮기거나 이름을 바꾸는 일은 Claude만 합니다.
 - 새 색이 필요하면 `theme.mika`에 이름을 더해서 씁니다.
 
@@ -21,5 +21,5 @@
 
 ## 병합
 1. 각자 `mika --check src/main.mika`와 관련 화면 시험을 통과시킵니다.
-2. Claude가 `codex/design`을 `claude/tech`에 합치고 `build.ps1 -Test`를 돌립니다.
+2. Claude가 `codex/design`을 `claude/tech`에 합치고 `tools\build.ps1 -Test`를 돌립니다.
 3. 사용자가 확인하면 `main`에 합칩니다. 푸시는 사용자가 말할 때만 합니다.

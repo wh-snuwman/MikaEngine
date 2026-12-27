@@ -36,14 +36,14 @@ Mika Engine은 활발히 개발 중입니다. 아직 내려받아 쓸 수 있는
 Windows와 PATH에 등록된 [`mika` 컴파일러](https://github.com/wh-snuwman/Mika)가 필요합니다.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File build.ps1
+powershell -ExecutionPolicy Bypass -File tools\build.ps1
 & ".\Mika Engine.exe"
 ```
 
 터미널에서 AI와 이야기하며 만들려면 CLI를 실행합니다.
 
 ```powershell
-.\mikaengine.exe
+.\"Mika Engine CLI.exe"
 ```
 
 자세한 내용은 [시작하기](docs/guide/getting-started.md)를 참고하세요.

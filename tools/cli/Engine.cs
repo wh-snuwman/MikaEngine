@@ -15,7 +15,7 @@ sealed class Engine
     {
         // 개발 중에는 bin\editor.exe가 더 새것일 수 있다
         exe = new[] { "Mika Engine.exe", @"bin\editor.exe" }.Select(f => Path.Combine(Root, f)).Where(File.Exists).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault()
-            ?? throw new InvalidOperationException("Mika Engine.exe가 없어요. build.ps1로 먼저 만들어 주세요.");
+            ?? throw new InvalidOperationException("Mika Engine.exe가 없어요. tools\\build.ps1로 먼저 만들어 주세요.");
         Directory.CreateDirectory(Work);
         foreach (string old in Directory.GetFiles(Work, "play-*.exe")) try { File.Delete(old); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }

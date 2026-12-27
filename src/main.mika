@@ -14,6 +14,7 @@ import editor.outside
 import editor.autotest
 import editor.view
 import editor.idle
+extern function SetFileAttributesA(string, int) -> int
 
 list<string> args = os.args()
 if (args.len() > 0 && args[0] == "--guide") {
@@ -71,6 +72,15 @@ while (i < args.len()) {
     i += 1
 }
 
+// 설정과 창 배치는 data 폴더에 둔다. 예전 자리에 있으면 옮긴다
+if (!file.exists("data")) { file.mkdir("data") else false }
+for name in ["settings.json", "layout.json"] {
+    if (file.exists(name) && !file.exists("data/" + name)) { MoveFileExA(name, "data/" + name, 0) }
+}
+// 쓰는 사람이 볼 일 없는 것은 탐색기에서 숨긴다(2 = 숨김). 없는 이름은 그냥 넘어간다
+for name in ["data", "bin", "compiler", "src", "tests", "tools", ".claude", ".mika", ".gitignore", "AGENTS.md"] {
+    SetFileAttributesA(name, 2)
+}
 var app = editor.Editor(script != "")
 if (!app.g.ok) {
     print("창을 열 수 없어요. 그래픽 드라이버(OpenGL 3.3)를 확인해 주세요.")

@@ -18,7 +18,7 @@
 |---|---|
 | [온라인](ONLINE.md) | 서버와 접속, 통신 블록, 코드의 `MikaNet` |
 | [DB](DATABASE.md) | 서버에 표, 열, 행을 저장하고 찾는 DB 블록 |
-| [프로젝트 형식](PROJECT_FORMAT.md) | 게임 파일 구조와 블록 전체 목록. `build.ps1`이 만들어 내므로 직접 고치지 않습니다 |
+| [프로젝트 형식](PROJECT_FORMAT.md) | 게임 파일 구조와 블록 전체 목록. `tools\build.ps1`이 만들어 내므로 직접 고치지 않습니다 |
 
 ### 3D
 

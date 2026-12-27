@@ -122,9 +122,9 @@ class Script {
         // 창 배치: 구조, 저장된 구조, 앞에 나와 있나, remember 뒤로 바뀐 폭과 높이, 겹치거나 너무 작은 창이 없나
         if (what == "layout") { return layout.shapes(e.layout.boards) }
         if (what == "blockwidth") { return string(int(e.layout.size["blocks"])) }
-        if (what == "keptwidth") { return string(int(layout.Layout("layout.json").size["blocks"])) }
+        if (what == "keptwidth") { return string(int(layout.Layout("data/layout.json").size["blocks"])) }
         if (what == "cutblocks") { return e.canvas.paletteWidth() * e.zoneOf("블록 목록") > e.layout.size["blocks"] + 1.0 ? "yes" : "no" }
-        if (what == "keptlayout") { return layout.shapes(layout.Layout("layout.json").boards) }
+        if (what == "keptlayout") { return layout.shapes(layout.Layout("data/layout.json").boards) }
         if (what == "carrying") { return e.layout.carry ? e.layout.grab : "" }
         if (what == "target") { return e.layout.plan.len() > 0 ? "yes" : "no" }
         if (what.startsWith("seen:")) { return e.seen(what[5:]) ? "yes" : "no" }
@@ -266,7 +266,7 @@ class Script {
             return "none"
         }
         if (what.startsWith("set:")) { return e.set.text(what[4:]) }
-        if (what.startsWith("kept:")) { return settings.Settings("settings.json").text(what[5:]) }
+        if (what.startsWith("kept:")) { return settings.Settings("data/settings.json").text(what[5:]) }
         if (what == "bg") { return e.t.bg }
         if (what == "zoom") { return string(int(e.g.zoom * 100.0 + 0.5)) }
         if (what == "unsaved") { return e.unsaved ? "yes" : "no" }

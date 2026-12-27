@@ -15,4 +15,4 @@ expect layout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI+변수]
 expect floats 0
 expect fits yes
 # 본 창의 배치가 없으면 처음 배치다
-put layout.json {"version":1,"windows":[{"x":100,"y":100,"w":500,"h":400,"layout":{"tabs":["장면","편집","속성","계층","파일","콘솔","문제","터미널","AI","변수"]}}]}
+put data/layout.json {"version":1,"windows":[{"x":100,"y":100,"w":500,"h":400,"layout":{"tabs":["장면","편집","속성","계층","파일","콘솔","문제","터미널","AI","변수"]}}]}
