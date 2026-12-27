@@ -32,8 +32,9 @@ function runButton(Session app, float x, float y, float w) -> void {
         if (run) { player.stop(app) } else { player.play(app, false) }
     }
 }
-// 무대 아래 줄: 왼쪽에 실행, 가운데에 마우스 좌표, 오른쪽에 크게 보기
+// 무대 아래 줄: 실행 상태와 실행 중에 자주 쓰는 창
 function footer(Session app, float x, float y, float w) -> void {
+    UI u = app.ui
     app.g.rect(x, y, w, footH(), 0.0, app.t.panel)
     app.g.rect(x, y, w, 1.0, 0.0, app.t.line)
     float rw = w < 190.0 ? 32.0 : 104.0
@@ -41,6 +42,26 @@ function footer(Session app, float x, float y, float w) -> void {
     if (w > rw + 56.0 && chrome.tool(app, app.big ? 11 : 10, app.big ? "작게 보기" : "크게 보기", x + w - 40.0, y + 6.0, app.big)) {
         if (!app.running()) { player.play(app, false) }
         app.big = !app.big
+    }
+    if (app.running()) {
+        float left = x + 16.0 + rw
+        bool building = app.buildFor == "play"
+        if (w >= rw + 139.0) {
+            if (u.button(left, y + 6.0, 42.0, 32.0, "변수", app.seen("변수") ? "pick" : "ghost")) {
+                app.big = false
+                app.reveal("변수")
+            }
+            if (u.button(left + 44.0, y + 6.0, 42.0, 32.0, "콘솔", app.seen("콘솔") ? "pick" : "ghost")) {
+                app.big = false
+                app.reveal("콘솔")
+            }
+            u.spot("run:variables", left, y + 6.0, 42.0, 32.0)
+            u.spot("run:console", left + 44.0, y + 6.0, 42.0, 32.0)
+            left += 98.0
+        }
+        if (w >= rw + 230.0) {
+            app.g.textCenter(building ? "빌드 중" : "실행 중", left, y + 6.0, 56.0, 32.0, 13.0, true, app.t.ink)
+        }
     }
     string at = app.running() ? "" : pointing(app)
     float tw = app.g.monoWidth(at, 12.0)
