@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <Product>Mika Engine CLI</Product>
+    <AssemblyTitle>Mika Engine CLI</AssemblyTitle>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <AssemblyName>mikaengine</AssemblyName>

@@ -73,6 +73,37 @@ for kind in ["ws", "tcp"] {
     t.ok("${kind} 서버가 닫히면 안다", ae.len() == 1 && ae[0].kind == "leave" && a.closed && !a.send("x", "y"))
 }
 
+// 암호화 서버: 코드가 맞아야 이어진다
+MikaNet.Host safe = MikaNet.hostSecure(0) else return
+t.ok("접속 코드 모양", safe.code.len() == 29)
+MikaNet.Link friend = MikaNet.joinSecure("127.0.0.1", safe.port, safe.code)
+friend.send("비밀", "안녕 암호화")
+list<MikaNet.Event> se = []
+gather(se, function() -> list<MikaNet.Event> { return safe.events() }, 2)
+t.ok("암호화 들어옴과 글", se.len() == 2 && se[0].kind == "join" && se[1].data == "안녕 암호화")
+safe.sendAll("답", "두 줄\n답")
+list<MikaNet.Event> fe = []
+gather(fe, function() -> list<MikaNet.Event> { return friend.events() }, 2)
+t.ok("암호화 답", fe.len() == 2 && fe[1].data == "두 줄\n답")
+MikaNet.Link wrong = MikaNet.joinSecure("127.0.0.1", safe.port, "0000-0000-0000-0000-0000-0000")
+list<MikaNet.Event> we = []
+gather(we, function() -> list<MikaNet.Event> { return wrong.events() }, 1)
+t.ok("틀린 코드는 거절", we.len() == 1 && we[0].kind == "leave" && !wrong.open && safe.count() == 1)
+MikaNet.Link bare = MikaNet.join("127.0.0.1", safe.port)
+list<MikaNet.Event> be2 = []
+float limit = time.now() + 15.0
+while (be2.len() == 0 && time.now() < limit) {
+    for e in bare.events() { be2.push(e) }
+    time.sleep(0.01)
+}
+t.ok("평문 접속은 거절", be2.len() == 1 && be2[0].kind == "leave" && safe.count() == 1)
+friend.close()
+string cer = safe.certFile
+safe.close()
+t.ok("닫으면 인증서를 지운다", !file.exists(cer))
+var missing = MikaNet.hostDomain(0, "nothing.invalid")
+t.ok("없는 도메인 인증서", missing is error)
+
 MikaNet.Link nobody = MikaNet.join("127.0.0.1", 1)
 list<MikaNet.Event> ne = []
 float until = time.now() + 35.0

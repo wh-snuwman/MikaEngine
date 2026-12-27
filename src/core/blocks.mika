@@ -95,7 +95,7 @@ function reporters() -> list<Reporter> {
         ["[3, 1, 2][0]", "목록의 값"], ["[3, 1, 2].index(1)", "목록에서 값의 번호"], ["[3, 1, 1].count(1)", "목록에서 값의 개수"],
         ["{\"a\": 1}.get(\"a\", 0)", "사전에서 꺼내기"], ["{\"a\": 1}.keys()", "사전의 이름들"], ["{\"a\": 1}.values()", "사전의 값들"], ["mika(1 + 2)", "Mika 식 그대로. 컴파일해서 실행한다"]
     ] { out.push(Reporter("연산", row[0], row[1])) }
-    for row in [["netData", "통신으로 받은 글"], ["netWho", "보낸 손님 번호"], ["netCount", "접속한 손님 수"], ["netOnline", "연결되어 있는지"], ["netError", "통신 문제"], ["netStatus", "웹 답의 상태 번호"]] { out.push(Reporter("통신", row[0], row[1])) }
+    for row in [["netData", "통신으로 받은 글"], ["netWho", "보낸 손님 번호"], ["netCount", "접속한 손님 수"], ["netCode", "접속 코드"], ["netOnline", "연결되어 있는지"], ["netError", "통신 문제"], ["netStatus", "웹 답의 상태 번호"]] { out.push(Reporter("통신", row[0], row[1])) }
     for row in [["netField(\"name\")", "받은 묶음의 값"], ["netRoom", "보낸 손님의 방"], ["netRoomCount(\"1\")", "방의 손님 수"], ["netPath", "웹 요청 경로"], ["netQuery(\"name\")", "웹 요청의 값"], ["netAddress", "UDP 보낸 주소"], ["netPort", "UDP 보낸 포트"]] { out.push(Reporter("고급 통신", row[0], row[1])) }
     for row in [["dbFound", "찾은 행이 몇 개인지"], ["dbGet(1, \"이름\")", "찾은 행의 값. 1이 첫 번째 행"], ["dbNumber(1, \"점수\")", "찾은 행의 값을 숫자로"], ["dbRow(1)", "찾은 행 전체. 메시지로 보내면 받는 쪽이 netField로 읽는다"],
             ["dbRows(\"플레이어\")", "표의 행이 모두 몇 개인지"], ["dbSum(\"점수\")", "찾은 행들의 합계"], ["dbAverage(\"점수\")", "찾은 행들의 평균"], ["dbMax(\"점수\")", "찾은 행들 가운데 가장 큰 값"], ["dbMin(\"점수\")", "찾은 행들 가운데 가장 작은 값"],
@@ -416,8 +416,11 @@ class Catalog {
     function fillNet() -> void {
         string c = "통신"
         this.add("net_host", c, "netHost", "서버 시작  포트 {0}", [p("num", "7777")], 0, "이 컴퓨터에서만 접속할 수 있는 서버를 연다")
-        this.add("net_host_public", c, "netHostPublic", "외부 서버 시작  포트 {0}", [p("num", "7777")], 0, "다른 컴퓨터도 접속할 수 있는 서버. 윈도우 방화벽이 허락을 묻는다. 암호화와 로그인은 없다")
-        this.add("net_join", c, "netJoin", "서버 연결  주소 {0} 포트 {1}", [p("text", "127.0.0.1"), p("num", "7777")], 0, "열어 둔 서버에 접속한다")
+        this.add("net_host_public", c, "netHostPublic", "외부 서버 시작  포트 {0}", [p("num", "7777")], 0, "다른 컴퓨터도 접속할 수 있는 서버. 암호화와 로그인이 없다. 믿는 내부망에서만")
+        this.add("net_join", c, "netJoin", "서버 연결  주소 {0} 포트 {1}", [p("text", "127.0.0.1"), p("num", "7777")], 0, "열어 둔 서버에 접속한다. 암호화 없음. 'wss://도메인'이면 암호화")
+        this.add("net_host_secure", c, "netHostSecure", "암호화 서버 시작  포트 {0}", [p("num", "7777")], 0, "다른 컴퓨터도 접속. 통신이 암호화된다. 손님에게 '접속 코드' 값을 알려 준다")
+        this.add("net_join_secure", c, "netJoinSecure", "암호화 서버 연결  주소 {0} 포트 {1} 코드 {2}", [p("text", "127.0.0.1"), p("num", "7777"), p("text", "")], 0, "서버가 알려 준 접속 코드가 있어야 한다")
+        this.add("net_host_domain", c, "netHostDomain", "인증서 서버 시작  포트 {0} 도메인 {1}", [p("num", "443"), p("text", "example.com")], 0, "Windows에 설치된 공인 인증서를 쓴다. 손님은 '서버 연결'에 wss://도메인")
         this.add("on_net_join", c, "onNetJoin", "연결 성립 시", [], 1, "서버: 손님이 들어오면. 손님: 서버에 이어지면")
         this.add("on_net_leave", c, "onNetLeave", "연결 해제 시", [], 1, "서버: 손님이 나가면. 손님: 서버와 끊기거나 접속하지 못하면")
         this.add("on_net_message", c, "onNetMessage", "메시지 {0} 수신 시", [p("word", "hello")], 1, "그 이름의 글을 받으면. 내용은 netData, 보낸 손님은 netWho")

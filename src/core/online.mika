@@ -54,7 +54,7 @@ class Online {
 
     // 같은 서버를 다시 열라고 하면 그대로 둔다 (장면을 다시 시작할 때)
     function open(int port, bool outside) -> bool {
-        if (this.server != null && this.server.open && (port == 0 || this.server.port == port)) { return true }
+        if (this.server != null && this.server.open && this.server.kind == "ws" && this.server.mode == "" && (port == 0 || this.server.port == port)) { return true }
         this.close()
         MikaNet.Host made = null
         if (outside) { made = MikaNet.hostPublic(port) else null } else { made = MikaNet.host(port) else null }
@@ -68,6 +68,28 @@ class Online {
         this.error = ""
         this.link = MikaNet.join(address, port)
     }
+    // ---- 암호화 ----
+    function openSecure(int port) -> bool {
+        if (this.server != null && this.server.open && this.server.mode == "code" && (port == 0 || this.server.port == port)) { return true }
+        this.close()
+        this.server = MikaNet.hostSecure(port) else null
+        this.error = this.server == null ? "암호화 서버를 열지 못했어요" : ""
+        return this.server != null
+    }
+    function openDomain(int port, string domain) -> bool {
+        if (this.server != null && this.server.open && this.server.mode == "domain" && (port == 0 || this.server.port == port)) { return true }
+        this.close()
+        this.server = MikaNet.hostDomain(port, domain) else null
+        this.error = this.server == null ? "서버를 열지 못했어요. ${domain}의 인증서가 Windows에 있는지 확인해 주세요" : ""
+        return this.server != null
+    }
+    function joinSecure(string address, int port, string code) -> void {
+        if (this.link != null && !this.link.closed) { return }
+        this.close()
+        this.error = ""
+        this.link = MikaNet.joinSecure(address, port, code)
+    }
+    function code() -> string { return this.server == null ? "" : this.server.code }
     // ---- TCP, UDP, 웹 서버 ----
     function openTcp(int port) -> bool {
         if (this.server != null && this.server.open && this.server.kind == "tcp" && (port == 0 || this.server.port == port)) { return true }

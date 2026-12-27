@@ -237,8 +237,11 @@ class Star : MikaEngine.GameObject {
 - this.setTime(float): 3D. 0~24. 해와 달의 자리, 하늘과 안개의 색, 그늘의 밝기를 함께 바꾼다. 조금씩 늘리면 하루가 흐른다
 - this.showShadows(bool): 3D. 움직이는 오브젝트 아래의 둥근 그림자
 - this.netHost(float): 이 컴퓨터에서만 접속할 수 있는 서버를 연다
-- this.netHostPublic(float): 다른 컴퓨터도 접속할 수 있는 서버. 윈도우 방화벽이 허락을 묻는다. 암호화와 로그인은 없다
-- this.netJoin(string, float): 열어 둔 서버에 접속한다
+- this.netHostPublic(float): 다른 컴퓨터도 접속할 수 있는 서버. 암호화와 로그인이 없다. 믿는 내부망에서만
+- this.netJoin(string, float): 열어 둔 서버에 접속한다. 암호화 없음. 'wss://도메인'이면 암호화
+- this.netHostSecure(float): 다른 컴퓨터도 접속. 통신이 암호화된다. 손님에게 '접속 코드' 값을 알려 준다
+- this.netJoinSecure(string, float, string): 서버가 알려 준 접속 코드가 있어야 한다
+- this.netHostDomain(float, string): Windows에 설치된 공인 인증서를 쓴다. 손님은 '서버 연결'에 wss://도메인
 - this.netSend(string, string): 손님은 서버에게, 서버는 모든 손님에게
 - this.netReply(string, string): 서버에서, 방금 보낸 손님에게만
 - this.netOthers(string, string): 서버에서, 받은 것을 다른 손님에게 전한다
@@ -324,7 +327,7 @@ class Star : MikaEngine.GameObject {
 
 # 3D 프로젝트
 창(exe에서만): this.winTitle(글), winHideBar(), winShowBar(), winIcon(소스), winFullscreen(), winWindowed(), winSize(w, h), winMove(x, y), winQuit(), winCenter(), winTop()/winNotTop(), winResizeOff(), winCursorHide(). 사건: onWinClose, onWinFocus, onWinBlur, onWinResize(함수). 값: winWidth(), winHeight(), screenWidth(), screenHeight(), winFocused(). 터미널: this.openBoth()/openTerminalOnly() 뒤에 termPrint(글), termColor("#rrggbb", 글), termClear(), this.onTermInput(함수), this.termInput().
-온라인 기능(통신 블록): this.netHost(포트), this.netJoin(주소, 포트), this.onNetJoin, this.onNetLeave, this.onNetMessage(이름, 함수), this.netSend/netReply/netOthers(이름, 글), this.netData(), this.netWho(), this.netCount(), this.netGet(url), this.onNetWeb. 고급: this.netShare(), this.netGhost(이름), netRoomJoin/netRoomSend/netSendTo/netKick, netPut/netSendBag/netField, netWebOpen/onNetRequest/netAnswer, netHostTcp/netJoinTcp, netUdp/netUdpSend. 자세한 것은 docs/ONLINE.md.
+온라인 기능(통신 블록): this.netHost(포트), this.netJoin(주소, 포트), 암호화: this.netHostSecure(포트), this.netCode(), this.netJoinSecure(주소, 포트, 코드), this.netHostDomain(포트, 도메인), this.onNetJoin, this.onNetLeave, this.onNetMessage(이름, 함수), this.netSend/netReply/netOthers(이름, 글), this.netData(), this.netWho(), this.netCount(), this.netGet(url), this.onNetWeb. 고급: this.netShare(), this.netGhost(이름), netRoomJoin/netRoomSend/netSendTo/netKick, netPut/netSendBag/netField, netWebOpen/onNetRequest/netAnswer, netHostTcp/netJoinTcp, netUdp/netUdpSend. 자세한 것은 docs/ONLINE.md.
 DB(서버 게임의 저장소): this.dbTable("표"), this.dbColumn("표", "열", "text"나 "num")을 onStart에서 만들고, 넣기는 this.dbPut("열", "글") 여러 번 뒤에 this.dbInsert("표"). 찾기는 this.dbFind("표", "열", "=" "!=" ">" "<" ">=" "<=" "contains" "starts", "글")이나 this.dbAll("표") 다음에 dbAnd, dbOr("열", 비교, "글"), dbSort("열", "desc"나 "asc"), dbLimit(수). 찾은 행은 this.dbFound()개이고 this.dbGet(1부터, "열")은 글, this.dbNumber(1부터, "열")은 수, this.dbRow(번호)는 netField로 읽는 묶음. 찾은 행 모두 고치기는 dbSet("열", "글")와 dbAdd("열", 수), 지우기는 dbDelete(). 열 "id"는 행 번호. dbSum, dbAverage, dbMin, dbMax("열"), dbRows("표"), dbLast(), dbError(). 값은 모두 글로 넘깁니다. 자세한 것은 docs/DATABASE.md.
 project.mika의 settings()가 MikaEngine.Settings3D("이름", 너비, 높이)를 주면 3D 프로젝트입니다. 만들 때 정해지므로 바꾸지 않습니다. MikaEngine.Settings면 2D이고 아래는 쓰지 않습니다.
 - 좌표: x 오른쪽, y 위, z 보는 사람 쪽(뒤). 앞은 -z입니다. 크기와 빠르기의 단위는 2D와 같습니다(사람 40x60x40, 걷기 5, 점프 15는 약 140 높이).

@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <Product>Mika Engine Test</Product>
+    <AssemblyTitle>Mika Engine Test</AssemblyTitle>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <AssemblyName>mikatest</AssemblyName>

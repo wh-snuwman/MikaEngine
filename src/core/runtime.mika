@@ -418,6 +418,7 @@ class Runner : World {
         if (name == "netData") { return vtext(a.netData()) }
         if (name == "netWho") { return vnum(a.netWho()) }
         if (name == "netCount") { return vnum(a.netCount()) }
+        if (name == "netCode") { return vtext(a.netCode()) }
         if (name == "netOnline") { return vbool(a.netOnline()) }
         if (name == "netError") { return vtext(a.netError()) }
         if (name == "netStatus") { return vnum(a.netStatus()) }
@@ -1000,6 +1001,9 @@ class Runner : World {
         else if (op == "net_host") { a.netHost(this.num(c, 0, a)) }
         else if (op == "net_host_public") { a.netHostPublic(this.num(c, 0, a)) }
         else if (op == "net_join") { a.netJoin(this.str(c, 0, a), this.num(c, 1, a)) }
+        else if (op == "net_host_secure") { a.netHostSecure(this.num(c, 0, a)) }
+        else if (op == "net_join_secure") { a.netJoinSecure(this.str(c, 0, a), this.num(c, 1, a), this.str(c, 2, a)) }
+        else if (op == "net_host_domain") { a.netHostDomain(this.num(c, 0, a), this.str(c, 1, a)) }
         else if (op == "net_send") { a.netSend(raw, this.str(c, 1, a)) }
         else if (op == "net_reply") { a.netReply(raw, this.str(c, 1, a)) }
         else if (op == "net_others") { a.netOthers(raw, this.str(c, 1, a)) }

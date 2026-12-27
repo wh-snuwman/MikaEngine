@@ -41,7 +41,7 @@ class Names {
         dict<string:string> this.values = {
             "mouseX": "num", "mouseY": "num", "mouseDown": "bool", "time": "num", "scale": "num",
             "rightDown": "bool", "onScreen": "bool", "onWall": "bool", "stateName": "str", "stateTime": "num", "animFrame": "num", "received": "num",
-            "netData": "str", "netWho": "num", "netCount": "num", "netOnline": "bool", "netError": "str", "netStatus": "num",
+            "netData": "str", "netWho": "num", "netCount": "num", "netCode": "str", "netOnline": "bool", "netError": "str", "netStatus": "num",
             "netRoom": "str", "netPath": "str", "netAddress": "str", "netPort": "num",
             "termInput": "str",
             "dbFound": "num", "dbLast": "num", "dbError": "str",
