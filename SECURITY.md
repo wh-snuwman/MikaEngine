@@ -17,7 +17,7 @@
    - 재현하는 방법 (해롭지 않은 예제로)
    - 쓴 엔진의 커밋과 Windows 버전
 
-제보는 재현해 본 뒤 고치고, 고친 내용을 [보안 점검 기록](docs/security/AUDIT.md)에 남깁니다. 제보한 분의 이름은 원하시면 함께 적습니다.
+제보는 확인하는 대로 살펴봅니다. 개인이 운영하는 프로젝트라 답하는 시기와 고치는 시기는 약속드리지 못합니다. 고친 문제는 [보안 점검 기록](docs/security/AUDIT.md)에 남기는 것을 원칙으로 합니다.
 
 ## 무엇을 믿고 무엇을 믿지 않는가
 
@@ -61,7 +61,7 @@ Please **do not open a public issue**. Report it privately through GitHub:
 2. Click **Report a vulnerability**.
 3. Describe the problem, how to reproduce it with a harmless example, and the engine commit and Windows version you used.
 
-Reports are reproduced and fixed, and the fix is recorded in the [audit record](docs/security/AUDIT.md) (written in Korean).
+Reports are looked at as soon as possible. This is a personally run project, so there is no promise on response or fix times. Fixes are normally recorded in the [audit record](docs/security/AUDIT.md) (written in Korean).
 
 ## Trust model
 
