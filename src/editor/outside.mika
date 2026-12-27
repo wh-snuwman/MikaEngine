@@ -86,6 +86,7 @@ function run(string folder, int seconds, string input) -> bool {
     if (input_.bad != "") { return error(input_.bad) }
     var w = runtime.Runner(p, folder, cat, sound.Sound(false))
     w.savePath = ""     // 시험 삼아 돌린 것이 사용자의 저장을 읽거나 바꾸지 않게 한다
+    w.tables.dbHome = ""
     w.start("")
     print(watch.state(w, 0, varsOf(w)))
     for i in (1..seconds * 60) {

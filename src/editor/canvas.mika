@@ -354,6 +354,9 @@ class Canvas {
         if (k == "ailment") { return vigor.label(v) }
         if (k == "spray") { return spray.label(v) }
         if (k == "sprayvalue") { return spray.valueLabel(v) }
+        if (k == "dbop") { return blocks.tableOpLabel(v) }
+        if (k == "dborder") { return v == "asc" ? "작은 것부터" : "큰 것부터" }
+        if (k == "dbkind") { return v == "num" ? "숫자" : "글자" }
         if (k == "quality") { return v == "low" ? "낮음" : (v == "high" ? "높음" : "보통") }
         if (k == "plant") { return v == "pine" ? "바늘잎나무" : (v == "tree" ? "넓은잎나무" : (v == "rock" ? "바위" : "풀")) }
         if (k == "flip") { return v == "left" ? "왼쪽" : "오른쪽" }

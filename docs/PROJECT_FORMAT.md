@@ -289,6 +289,23 @@ class Star : MikaEngine.GameObject {
 - this.termWrite(string): 줄을 바꾸지 않는다
 - this.termClear(): 
 - this.log(string): 편집기 콘솔에 남긴다
+- this.dbTable(string): 이미 있으면 그대로 둔다. '시작 시'에 넣는다
+- this.dbColumn(string, string, string): 이미 있으면 그대로 둔다. 행 번호 id는 만들지 않아도 있다
+- this.dbPut(string, string): 열마다 하나씩 담고 '행 추가'를 하면 들어간다
+- this.dbInsert(string): 담은 값으로 새 행을 만든다. 담지 않은 열은 빈 글이나 0. 번호는 dbLast
+- this.dbFind(string, string, string, string): 맞는 행을 모두 찾는다. 수는 dbFound, 값은 dbGet으로 읽는다
+- this.dbAll(string): 순위표처럼 전부 볼 때. 이어서 정렬하고 앞에서 몇 개만 남긴다
+- this.dbAnd(string, string, string): 찾은 행 가운데 이것도 맞는 것만 남긴다
+- this.dbOr(string, string, string): 찾은 행에 이것이 맞는 행도 더한다
+- this.dbSort(string, string): 숫자 열은 크기로, 글자 열은 글자 차례로
+- this.dbLimit(float): 나머지는 찾은 행에서 뺀다. 표에서 지우지는 않는다
+- this.dbSet(string, string): 찾은 행을 모두 고친다
+- this.dbAdd(string, float): 숫자 열에 더한다. 빼려면 음수
+- this.dbDelete(): 표에서 지운다. 되돌릴 수 없다
+- this.dbDropColumn(string, string): 그 열의 값도 모두 지워진다
+- this.dbDropTable(string): 행도 모두 지워진다. 되돌릴 수 없다
+- this.dbOpen(string): DB를 여러 개 쓸 때만. 열지 않고 쓰면 main이 열린다
+- this.dbClose(): 저장하고 닫는다. 게임이 끝날 때는 저절로 닫힌다
 
 속성(읽고 쓰기): this.x y w h angle dir vx vy. 읽기만: this.onGround, this.visible, this.scale(), this.mouseX(), this.mouseY(), this.mouseDown(), this.time(), this.stateName(), this.stateTime(), this.animFrame(), this.received()(sendValue로 받은 값), this.rightDown(), this.onScreen(), this.onWall()
 값을 주는 함수(모두 앞에 this.를 붙입니다. this.max(a, b)처럼): touching(이름) key("left") pressed("space") distance(이름) angleTo(이름) count(이름) ray(각도, 길이) other(이름).x random(a, b) loadData("best", 0) abs round floor ceil sqrt pow sign min max clamp(v, a, b) lerp(a, b, t) sin(도) cos(도) text(숫자) number(글자) pad(숫자, 자릿수) sees(이름) rayHit(각도, 길이) cooldown("이름", 초) chance(퍼센트) approach(값, 목표, 양) angleDiff(a, b) loadText("이름", "기본")
@@ -308,6 +325,7 @@ class Star : MikaEngine.GameObject {
 # 3D 프로젝트
 창(exe에서만): this.winTitle(글), winHideBar(), winShowBar(), winIcon(소스), winFullscreen(), winWindowed(), winSize(w, h), winMove(x, y), winQuit(), winCenter(), winTop()/winNotTop(), winResizeOff(), winCursorHide(). 사건: onWinClose, onWinFocus, onWinBlur, onWinResize(함수). 값: winWidth(), winHeight(), screenWidth(), screenHeight(), winFocused(). 터미널: this.openBoth()/openTerminalOnly() 뒤에 termPrint(글), termColor("#rrggbb", 글), termClear(), this.onTermInput(함수), this.termInput().
 온라인 기능(통신 블록): this.netHost(포트), this.netJoin(주소, 포트), this.onNetJoin, this.onNetLeave, this.onNetMessage(이름, 함수), this.netSend/netReply/netOthers(이름, 글), this.netData(), this.netWho(), this.netCount(), this.netGet(url), this.onNetWeb. 고급: this.netShare(), this.netGhost(이름), netRoomJoin/netRoomSend/netSendTo/netKick, netPut/netSendBag/netField, netWebOpen/onNetRequest/netAnswer, netHostTcp/netJoinTcp, netUdp/netUdpSend. 자세한 것은 docs/ONLINE.md.
+DB(서버 게임의 저장소): this.dbTable("표"), this.dbColumn("표", "열", "text"나 "num")을 onStart에서 만들고, 넣기는 this.dbPut("열", "글") 여러 번 뒤에 this.dbInsert("표"). 찾기는 this.dbFind("표", "열", "=" "!=" ">" "<" ">=" "<=" "contains" "starts", "글")이나 this.dbAll("표") 다음에 dbAnd, dbOr("열", 비교, "글"), dbSort("열", "desc"나 "asc"), dbLimit(수). 찾은 행은 this.dbFound()개이고 this.dbGet(1부터, "열")은 글, this.dbNumber(1부터, "열")은 수, this.dbRow(번호)는 netField로 읽는 묶음. 찾은 행 모두 고치기는 dbSet("열", "글")와 dbAdd("열", 수), 지우기는 dbDelete(). 열 "id"는 행 번호. dbSum, dbAverage, dbMin, dbMax("열"), dbRows("표"), dbLast(), dbError(). 값은 모두 글로 넘깁니다. 자세한 것은 docs/DATABASE.md.
 project.mika의 settings()가 MikaEngine.Settings3D("이름", 너비, 높이)를 주면 3D 프로젝트입니다. 만들 때 정해지므로 바꾸지 않습니다. MikaEngine.Settings면 2D이고 아래는 쓰지 않습니다.
 - 좌표: x 오른쪽, y 위, z 보는 사람 쪽(뒤). 앞은 -z입니다. 크기와 빠르기의 단위는 2D와 같습니다(사람 40x60x40, 걷기 5, 점프 15는 약 140 높이).
 - 모양: box, sphere, cylinder(서 있는 원기둥), text(공간에 떠서 카메라를 보는 글), image(세워 둔 그림 판), model(this.image = "소스 이름". glb gltf obj. 먼저 loadSource로 로드합니다). 모델은 w h d에 꼭 맞게 늘어나고 앞면이 +z입니다.

@@ -189,12 +189,13 @@ sealed class Engine
         var (text, shots) = await Probe(w, (int)Math.Ceiling(seconds), input, [seconds], stop);
         return shots.Count > 0 ? shots[0] : throw new ToolError("화면이 나오지 않았어요\n" + text);
     }
-    static void Copy(string from, string to)
+    /// 게임 폴더의 db는 서버의 진짜 저장소라서 사본에 넣지 않는다. 켜져 있으면 잠겨 있기도 하다
+    static void Copy(string from, string to, bool top = true)
     {
         Directory.CreateDirectory(to);
         // 바깥으로 이어진 바로 가기는 따라가지 않는다. 제 폴더를 가리키면 끝나지도 않는다
         foreach (string f in Directory.GetFiles(from)) if (!Workspace.Linked(f)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)));
-        foreach (string d in Directory.GetDirectories(from)) if (!Workspace.Linked(d)) Copy(d, Path.Combine(to, Path.GetFileName(d)));
+        foreach (string d in Directory.GetDirectories(from)) if (!Workspace.Linked(d) && !(top && Path.GetFileName(d).Equals("db", StringComparison.OrdinalIgnoreCase))) Copy(d, Path.Combine(to, Path.GetFileName(d)), false);
     }
     /// 아래 줄부터 BGRA로 온 화면을 PNG로. 큰 모니터의 배율로 커진 것은 줄인다
     byte[] Png(byte[] raw, int width, int height)

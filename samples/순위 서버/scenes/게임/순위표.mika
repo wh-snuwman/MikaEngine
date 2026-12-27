@@ -1,0 +1,16 @@
+import MikaEngine
+from project import Vars
+
+class Board : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("순위표", "text")
+        Vars this.vars = vars
+        this.place(0, 0, 60, 24)
+        this.setColor("#e1b353")
+        this.fixed = true
+    }
+
+    function label() -> string {
+        return "${this.vars.board}"
+    }
+}

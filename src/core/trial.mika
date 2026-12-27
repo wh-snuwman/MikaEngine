@@ -15,6 +15,7 @@ function stateOf(World w, int i) -> string {
 }
 function play(World w, int ticks) -> void {
     w.seed = 7
+    w.tables.dbHome = ""     // 두 실행을 견줄 때 앞 실행이 남긴 DB가 섞이지 않게 한다
     w.start("")
     for i in (1..ticks) {
         w.input.held["right"] = i % 200 > 20 && i % 200 < 120

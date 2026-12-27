@@ -1,0 +1,606 @@
+// DB 블록의 뒤쪽. 표에는 열이 있고, 행마다 열의 값이 있다. 이 프로그램이 도는 컴퓨터에만 있고, 손님은 서버의 메시지로만 닿는다 (world.mika의 tables)
+// 읽고 쓰는 일은 메모리에서 바로 하고, 바뀐 행을 모아 0.5초마다 게임 폴더의 db/<이름>에 적는다
+import db
+import json
+import core.guard
+import core.blocks
+
+function mostTables() -> int { return 99 }          // 표의 목록도 저장소의 테이블 하나를 쓴다
+function mostColumns() -> int { return 64 }
+function mostRows() -> int { return 100000 }
+function mostText() -> int { return 10000 }         // 값 하나의 글자 수
+function mostRow() -> int { return 150000 }         // 행 하나의 글자 수
+function mostAll() -> int { return 40000000 }       // DB 하나의 글자 수
+
+// 숫자 열에 넣는 글. 1.0은 1로 적는다. 숫자가 아니면 ""
+function numeral(string text) -> string {
+    var got = float(text.trim())
+    if (got is error) { return "" }
+    float v = got
+    if (v - v != 0.0) { return "" }
+    float size = v < 0.0 ? 0.0 - v : v
+    return size < 1000000000000000.0 && v == float(int(v)) ? string(int(v)) : string(v)
+}
+
+class Column {
+    function init(string name, string kind) {
+        string this.name = name
+        string this.kind = kind         // text num
+    }
+}
+class Sheet {
+    function init(string id, string name) {
+        string this.id = id             // 저장소의 테이블 이름. 표 이름에는 한글을 쓸 수 있어서 따로 둔다
+        string this.name = name
+        list<Column> this.columns = []
+        dict<int:dict<string:string>> this.rows = {}
+        int this.next = 1               // 지운 행의 번호는 다시 쓰지 않는다
+        dict<int:bool> this.dirty = {}  // 적어야 할 행. 지운 행도 들어간다
+        bool this.whole = false         // 통째로 다시 적는다
+    }
+    function column(string name) -> Column {
+        for c in this.columns {
+            if (c.name == name) { return c }
+        }
+        return null
+    }
+    function numbers(string name) -> bool {
+        if (name == "id") { return true }
+        Column c = this.column(name)
+        return c != null && c.kind == "num"
+    }
+    function cell(int id, string column) -> string {
+        if (!(id in this.rows)) { return "" }
+        return column == "id" ? string(id) : this.rows[id].get(column, "")
+    }
+    function touch(int id) -> void { this.dirty[id] = true }
+    function encode(int id) -> string {
+        dict<string:any> d = {}
+        dict<string:string> row = this.rows[id]
+        for k in row { d[k] = row[k] }
+        return json.stringify(d)
+    }
+}
+
+function sizeOf(dict<string:string> row) -> int {
+    int n = 0
+    for k in row { n += row[k].len() }
+    return n
+}
+// 파일에서 읽은 것은 모양이 틀릴 수 있다
+function wordsOf(string body) -> dict<string:string> {
+    dict<string:string> out = {}
+    var got = json.parse(body)
+    if (got is error) { return out }
+    any v = got
+    if (v == null || v.kind() != "dict") { return out }
+    dict<string:any> d = v
+    for k in d {
+        any one = d[k]
+        if (one != null && one.kind() == "string") {
+            string word = one
+            out[k] = word
+        }
+    }
+    return out
+}
+// keys가 작은 것부터. 같으면 원래 차례를 지킨다
+function ordered(list<int> ids, dict<int:string> words, dict<int:float> numbers, bool numeric) -> list<int> {
+    if (ids.len() < 2) { return ids }
+    int half = ids.len() / 2
+    list<int> a = ordered(ids[0:half], words, numbers, numeric)
+    list<int> b = ordered(ids[half:], words, numbers, numeric)
+    list<int> out = []
+    int i = 0
+    int j = 0
+    while (i < a.len() && j < b.len()) {
+        bool second = numeric ? numbers[b[j]] < numbers[a[i]] : words[b[j]] < words[a[i]]
+        if (second) {
+            out.push(b[j])
+            j += 1
+        } else {
+            out.push(a[i])
+            i += 1
+        }
+    }
+    while (i < a.len()) {
+        out.push(a[i])
+        i += 1
+    }
+    while (j < b.len()) {
+        out.push(b[j])
+        j += 1
+    }
+    return out
+}
+// 디스크에 적는 일들. 메서드 결과의 오류 글은 일반 함수에서 받아야 꺼낼 수 있다
+function writeAll(TableBase b) -> bool {
+    if (b.listDirty) {
+        db.Table names = b.dbStore.table("tables") else return
+        for id in b.gone { names.remove(id) else return }
+        for s in b.sheets {
+            list<any> columns = []
+            for c in s.columns { columns.push([c.name, c.kind]) }
+            dict<string:any> d = {"name": s.name, "next": s.next, "columns": columns}
+            string body = json.stringify(d) else return
+            if (names.has(s.id)) {
+                string old = names.getText(s.id) else ""
+                if (old == body) { continue }
+            }
+            names.putText(s.id, body) else return
+        }
+        // 목록에서 뺀 표는 그다음에 비운다. 거꾸로면 꺼졌을 때 빈 표가 남는다
+        for id in b.gone {
+            db.Table t = b.dbStore.table(id) else return
+            wipe(t) else return
+        }
+        b.gone = []
+        b.listDirty = false
+    }
+    for s in b.sheets { writeSheet(b, s) else return }
+    return true
+}
+function wipe(db.Table t) -> bool {
+    t.rows = {}
+    t.compact() else return
+    return true
+}
+function writeSheet(TableBase b, Sheet s) -> bool {
+    if (!s.whole && s.dirty.len() == 0) { return true }
+    db.Table t = b.dbStore.table(s.id) else return
+    // 여럿이면 하나씩 적는 것보다 파일을 새로 쓰는 편이 빠르다
+    if (s.whole || s.dirty.len() > 4 + s.rows.len() / 5000) {
+        dict<string:string> fresh = {}
+        for id in s.rows { fresh["${id}"] = s.encode(id) }
+        t.rows = fresh
+        t.compact() else return
+        s.whole = false
+        s.dirty = {}
+        return true
+    }
+    for id in s.dirty.keys() {
+        if (id in s.rows) {
+            t.putText("${id}", s.encode(id)) else return
+        } else {
+            t.remove("${id}") else return
+        }
+        s.dirty.remove(id)
+    }
+    return true
+}
+function readAll(TableBase b) -> bool {
+    db.Table names = b.dbStore.table("tables") else return
+    for id in names.keys() {
+        string body = names.getText(id) else return
+        any v = json.parse(body) else return
+        if (v == null || v.kind() != "dict" || !id.startsWith("t")) { continue }
+        dict<string:any> d = v
+        any name = d.get("name", null)
+        any columns = d.get("columns", null)
+        if (name == null || name.kind() != "string" || columns == null || columns.kind() != "list") { continue }
+        string title = name
+        Sheet s = Sheet(id, title)
+        for i in (0..columns.len() - 1) {
+            any one = columns.at(i)
+            if (one == null || one.kind() != "list" || one.len() != 2 || one.at(0).kind() != "string" || one.at(1).kind() != "string") { continue }
+            string word = one.at(0)
+            string kind = one.at(1)
+            if (s.columns.len() < mostColumns()) { s.columns.push(Column(word, kind == "num" ? "num" : "text")) }
+        }
+        any next = d.get("next", null)
+        if (next != null && next.kind() == "int") { s.next = next }
+        db.Table t = b.dbStore.table(id) else return
+        for key in t.rows.keys() {
+            int row = int(key) else 0
+            if (row <= 0) { continue }
+            dict<string:string> words = wordsOf(t.rows[key])
+            dict<string:string> kept = {}
+            for c in s.columns { kept[c.name] = c.kind == "num" ? numeral(words.get(c.name, "0")) : words.get(c.name, "") }
+            s.rows[row] = kept
+            s.next = maxInt(s.next, row + 1)
+            b.used += sizeOf(kept)
+        }
+        b.sheets.push(s)
+    }
+    return true
+}
+
+class TableBase {
+    function init(string home) {
+        string this.dbHome = home           // db 폴더. 비어 있으면 디스크에 적지 않는다 (시험 삼아 돌릴 때)
+        db.Store this.dbStore = null
+        string this.name = ""               // 열어 둔 DB. 비어 있으면 닫혀 있다
+        list<Sheet> this.sheets = []
+        list<string> this.gone = []         // 지운 표
+        bool this.listDirty = false
+        dict<string:string> this.bag = {}   // 새 행에 넣으려고 담아 둔 값
+        Sheet this.from_ = null             // 마지막으로 찾은 표와 행들
+        list<int> this.hits = []
+        int this.last = 0                   // 마지막으로 넣은 행의 번호
+        int this.used = 0
+        string this.error = ""
+        float this.writeAt = 0.0
+    }
+    function bad(string text) -> bool {
+        this.error = text
+        return false
+    }
+    function fine() -> bool {
+        this.error = ""
+        return true
+    }
+
+    // ---- 열고 닫기 ----
+
+    function open(string name) -> bool {
+        string clean = name.trim()
+        if (this.name == clean && clean != "") { return this.fine() }
+        if (!guard.plainName(clean) || clean.len() > 60 || clean.endsWith(".")) { return this.bad("DB 이름으로 쓸 수 없어요: ${name}") }
+        if (!this.close()) { return false }
+        if (this.dbHome != "") {
+            if (!file.isDir(this.dbHome)) { file.mkdir(this.dbHome) else false }
+            var got = db.open(this.dbHome + "/" + clean)
+            if (got is error) {
+                return this.bad("folder is in use" in got.message ? "DB '${clean}'을(를) 다른 게임이 쓰고 있어요. 그 게임을 끄고 다시 해 주세요" : "DB를 열지 못했어요: " + got.message)
+            }
+            this.dbStore = got
+            this.dbStore.limits.totalBytes = 2000000000     // 크기는 mostAll로 따로 센다
+            var read = readAll(this)
+            if (read is error) {
+                this.dbStore.close()
+                this.dbStore = null
+                this.forget()
+                return this.bad("DB 파일을 읽지 못했어요: " + read.message)
+            }
+        }
+        this.name = clean
+        return this.fine()
+    }
+    // 열지 않고 쓰면 기본 DB를 연다
+    function ready() -> bool { return this.name != "" || this.open("main") }
+    function forget() -> void {
+        this.name = ""
+        this.sheets = []
+        this.gone = []
+        this.listDirty = false
+        this.bag = {}
+        this.from_ = null
+        this.hits = []
+        this.last = 0
+        this.used = 0
+    }
+    // 적지 못하면 닫지 않고 거짓
+    function flush() -> bool {
+        if (this.dbStore == null) { return true }
+        this.writeAt = time.now() + 0.5
+        var done = writeAll(this)
+        if (done is error) {
+            this.writeAt = time.now() + 5.0
+            return this.bad("DB를 저장하지 못했어요: " + done.message)
+        }
+        return true
+    }
+    function waiting() -> bool {
+        if (this.dbStore == null) { return false }
+        if (this.listDirty) { return true }
+        for s in this.sheets {
+            if (s.whole || s.dirty.len() > 0) { return true }
+        }
+        return false
+    }
+    // 매 틱 부른다
+    function step() -> bool { return this.dbStore == null || time.now() < this.writeAt || !this.waiting() || this.flush() }
+    function close() -> bool {
+        if (!this.flush()) { return false }
+        if (this.dbStore != null) { this.dbStore.close() }
+        this.dbStore = null
+        this.forget()
+        return true
+    }
+
+    // 게임이 끝날 때. 적지 못해도 닫는다
+    function leave() -> void {
+        this.close()
+        if (this.dbStore != null) { this.dbStore.close() }
+        this.dbStore = null
+        this.forget()
+    }
+
+    // ---- 표와 열 ----
+
+    function sheet(string name) -> Sheet {
+        for s in this.sheets {
+            if (s.name == name.trim()) { return s }
+        }
+        return null
+    }
+    function need(string name) -> Sheet {
+        if (!this.ready()) { return null }
+        Sheet s = this.sheet(name)
+        if (s == null) { this.bad("'${name.trim()}' 표가 없어요. '표 만들기'를 먼저 실행해 주세요") }
+        return s
+    }
+    function named(string what, string name) -> bool {
+        if (name == "" || name.len() > 60 || "\n" in name || "\t" in name) { return this.bad("${what} 이름으로 쓸 수 없어요: ${name}") }
+        return true
+    }
+    // 이미 있으면 그대로 둔다
+    function make(string name) -> bool {
+        string clean = name.trim()
+        if (!this.ready() || !this.named("표", clean)) { return false }
+        if (this.sheet(clean) != null) { return this.fine() }
+        if (this.sheets.len() >= mostTables()) { return this.bad("표가 너무 많아요 (${mostTables()}개까지)") }
+        list<string> taken = []
+        for s in this.sheets { taken.push(s.id) }
+        int n = 1
+        while ("t${n}" in taken) { n += 1 }
+        Sheet made = Sheet("t${n}", clean)
+        made.whole = true               // 지운 표의 파일을 다시 쓸 때 옛 행이 남지 않게 한다
+        this.sheets.push(made)
+        this.gone = this.gone.filter(function(string id) -> bool { return id != made.id })
+        this.listDirty = true
+        return this.fine()
+    }
+    function drop(string name) -> bool {
+        Sheet s = this.need(name)
+        if (s == null) { return false }
+        this.sheets = this.sheets.filter(function(Sheet x) -> bool { return x.id != s.id })
+        this.gone.push(s.id)
+        for id in s.rows { this.used -= sizeOf(s.rows[id]) }
+        this.listDirty = true
+        if (this.from_ != null && this.from_.id == s.id) { this.miss() }
+        return this.fine()
+    }
+    function addColumn(string table, string name, string kind) -> bool {
+        string clean = name.trim()
+        Sheet s = this.need(table)
+        if (s == null || !this.named("열", clean)) { return false }
+        if (clean == "id") { return this.bad("id는 행 번호의 이름이라 열로 만들 수 없어요") }
+        Column old = s.column(clean)
+        if (old != null) { return old.kind == kind ? this.fine() : this.bad("'${clean}' 열이 다른 종류로 이미 있어요") }
+        if (!(kind in ["text", "num"])) { return this.bad("모르는 열 종류예요: ${kind}") }
+        if (s.columns.len() >= mostColumns()) { return this.bad("열이 너무 많아요 (${mostColumns()}개까지)") }
+        s.columns.push(Column(clean, kind))
+        for id in s.rows { s.rows[id][clean] = kind == "num" ? "0" : "" }
+        if (s.rows.len() > 0) { s.whole = true }
+        this.listDirty = true
+        return this.fine()
+    }
+    function dropColumn(string table, string name) -> bool {
+        Sheet s = this.need(table)
+        if (s == null) { return false }
+        Column c = this.columnOf(s, name)
+        if (c == null) { return false }
+        s.columns = s.columns.filter(function(Column x) -> bool { return x.name != c.name })
+        for id in s.rows {
+            this.used -= s.rows[id].get(c.name, "").len()
+            s.rows[id].remove(c.name)
+        }
+        s.whole = true
+        this.listDirty = true
+        return this.fine()
+    }
+    function columnOf(Sheet s, string name) -> Column {
+        Column c = s.column(name.trim())
+        if (c == null) { this.bad("'${s.name}' 표에 '${name.trim()}' 열이 없어요") }
+        return c
+    }
+    // 열에 넣을 수 있는 글로 바꾼다. 안 되면 까닭을 적고 null 대신 거짓
+    function fits(Column c, string value) -> bool {
+        if (c.kind == "num" && numeral(value) == "") { return this.bad("'${c.name}' 열에는 숫자만 넣을 수 있어요: ${value[0:minInt(value.len(), 40)]}") }
+        if (value.len() > mostText()) { return this.bad("'${c.name}' 열에 넣는 글이 너무 길어요 (${mostText()}자까지)") }
+        return true
+    }
+
+    // ---- 넣기 ----
+
+    function put(string column, string value) -> bool {
+        if (this.bag.len() >= mostColumns() && !(column.trim() in this.bag)) { return this.bad("담은 값이 너무 많아요") }
+        this.bag[column.trim()] = value
+        return this.fine()
+    }
+    // 담은 값으로 새 행을 만든다. 담지 않은 열은 비거나 0이다. 하나라도 틀리면 넣지 않는다
+    function insert(string table) -> bool {
+        dict<string:string> bag = this.bag
+        this.bag = {}
+        Sheet s = this.need(table)
+        if (s == null) { return false }
+        if (s.columns.len() == 0) { return this.bad("'${s.name}' 표에 열이 없어요. '열 추가'를 먼저 실행해 주세요") }
+        if (s.rows.len() >= mostRows()) { return this.bad("'${s.name}' 표에 행이 너무 많아요 (${mostRows()}개까지)") }
+        dict<string:string> row = {}
+        for c in s.columns { row[c.name] = c.kind == "num" ? "0" : "" }
+        for name in bag {
+            Column c = this.columnOf(s, name)
+            if (c == null || !this.fits(c, bag[name])) { return false }
+            row[name] = c.kind == "num" ? numeral(bag[name]) : bag[name]
+        }
+        int size = sizeOf(row)
+        if (size > mostRow() || this.used + size > mostAll()) { return this.bad("DB에 넣을 글이 너무 많아요") }
+        this.used += size
+        this.last = s.next
+        s.next += 1
+        s.rows[this.last] = row
+        s.touch(this.last)
+        this.listDirty = true
+        return this.fine()
+    }
+
+    // ---- 찾기 ----
+
+    function miss() -> void {
+        this.from_ = null
+        this.hits = []
+    }
+    function all(string table) -> bool {
+        this.miss()
+        Sheet s = this.need(table)
+        if (s == null) { return false }
+        this.from_ = s
+        this.hits = s.rows.keys()
+        return this.fine()
+    }
+    function find(string table, string column, string op, string value) -> bool { return this.all(table) && this.more(column, op, value) }
+    // 찾은 행 가운데 이것도 맞는 것만 남긴다
+    function more(string column, string op, string value) -> bool {
+        Sheet s = this.from_
+        string name = column.trim()
+        list<int> before = this.hits
+        this.hits = []
+        if (s == null) { return this.bad("먼저 행을 찾아 주세요") }
+        if (name != "id" && this.columnOf(s, name) == null) { return false }
+        if (!(op in blocks.tableOps())) { return this.bad("모르는 비교예요: ${op}") }
+        bool words = op == "contains" || op == "starts" || !s.numbers(name)
+        if (!words && numeral(value) == "") { return this.bad("'${name}' 열은 숫자와 비교해 주세요: ${value[0:minInt(value.len(), 40)]}") }
+        float n = words ? 0.0 : (float(value.trim()) else 0.0)
+        if (name == "id" && op == "=" && n >= 0.0 && n < 1000000000.0 && n == float(int(n))) {
+            // 번호로 찾는 것은 하나씩 보지 않는다
+            if (int(n) in s.rows && (before.len() == s.rows.len() || int(n) in before)) { this.hits.push(int(n)) }
+            return this.fine()
+        }
+        for id in before {
+            if (!(id in s.rows)) { continue }
+            string v = s.cell(id, name)
+            bool hit = false
+            if (op == "contains") {
+                hit = value in v
+            } else if (op == "starts") {
+                hit = v.startsWith(value)
+            } else if (words) {
+                hit = op == "=" ? v == value : (op == "!=" ? v != value : (op == ">" ? v > value : (op == "<" ? v < value : (op == ">=" ? v >= value : v <= value))))
+            } else {
+                float x = float(v) else 0.0
+                hit = op == "=" ? x == n : (op == "!=" ? x != n : (op == ">" ? x > n : (op == "<" ? x < n : (op == ">=" ? x >= n : x <= n))))
+            }
+            if (hit) { this.hits.push(id) }
+        }
+        return this.fine()
+    }
+    // 찾은 행에 이것이 맞는 행도 더한다
+    function orElse(string column, string op, string value) -> bool {
+        Sheet s = this.from_
+        if (s == null) { return this.bad("먼저 행을 찾아 주세요") }
+        dict<int:bool> had = {}
+        for id in this.hits { had[id] = true }
+        this.hits = s.rows.keys()
+        bool ok = this.more(column, op, value)
+        for id in this.hits { had[id] = true }
+        this.hits = s.rows.keys().filter(function(int id) -> bool { return id in had })
+        return ok
+    }
+    function sort(string column, string order) -> bool {
+        Sheet s = this.from_
+        string name = column.trim()
+        if (s == null) { return this.bad("먼저 행을 찾아 주세요") }
+        if (name != "id" && this.columnOf(s, name) == null) { return false }
+        bool numeric = s.numbers(name)
+        bool down = order == "desc"
+        dict<int:string> words = {}
+        dict<int:float> numbers = {}
+        for id in this.hits {
+            if (numeric) { numbers[id] = (float(s.cell(id, name)) else 0.0) * (down ? -1.0 : 1.0) } else { words[id] = s.cell(id, name) }
+        }
+        // 글을 거꾸로 놓을 때도 같은 값끼리는 원래 차례를 지킨다: 뒤집어서 놓고 다시 뒤집는다
+        list<int> ids = this.hits
+        if (down && !numeric) { ids.reverse() }
+        ids = ordered(ids, words, numbers, numeric)
+        if (down && !numeric) { ids.reverse() }
+        this.hits = ids
+        return this.fine()
+    }
+    function limit(int n) -> bool {
+        if (n < this.hits.len()) { this.hits = this.hits[0:maxInt(n, 0)] }
+        return this.fine()
+    }
+
+    // ---- 찾은 행 고치기 ----
+
+    function change(string column, string value) -> bool {
+        Sheet s = this.from_
+        if (s == null) { return this.bad("먼저 행을 찾아 주세요") }
+        Column c = this.columnOf(s, column)
+        if (c == null || !this.fits(c, value)) { return false }
+        string v = c.kind == "num" ? numeral(value) : value
+        for id in this.hits {
+            if (id in s.rows && !this.write(s, id, c.name, v)) { return false }
+        }
+        return this.fine()
+    }
+    function add(string column, float n) -> bool {
+        Sheet s = this.from_
+        if (s == null) { return this.bad("먼저 행을 찾아 주세요") }
+        Column c = this.columnOf(s, column)
+        if (c == null) { return false }
+        if (c.kind != "num") { return this.bad("'${c.name}' 열은 글자라서 더할 수 없어요") }
+        for id in this.hits {
+            if (!(id in s.rows)) { continue }
+            string v = numeral(string((float(s.cell(id, c.name)) else 0.0) + n))
+            if (v == "") { return this.bad("숫자가 너무 커요") }
+            if (!this.write(s, id, c.name, v)) { return false }
+        }
+        return this.fine()
+    }
+    function write(Sheet s, int id, string column, string value) -> bool {
+        dict<string:string> row = s.rows[id]
+        string old = row.get(column, "")
+        if (old == value) { return true }
+        int more = value.len() - old.len()
+        if (more > 0 && (sizeOf(row) + more > mostRow() || this.used + more > mostAll())) { return this.bad("DB에 넣을 글이 너무 많아요") }
+        this.used += more
+        row[column] = value
+        s.touch(id)
+        return true
+    }
+    function erase() -> bool {
+        Sheet s = this.from_
+        if (s == null) { return this.bad("먼저 행을 찾아 주세요") }
+        for id in this.hits {
+            if (!(id in s.rows)) { continue }
+            this.used -= sizeOf(s.rows[id])
+            s.rows.remove(id)
+            s.touch(id)
+        }
+        this.hits = []
+        return this.fine()
+    }
+
+    // ---- 값 ----
+
+    // n번째로 찾은 행. 1부터. 없으면 ""
+    function value(int n, string column) -> string {
+        if (this.from_ == null || n < 1 || n > this.hits.len()) { return "" }
+        string name = column.trim()
+        if (name != "id" && this.columnOf(this.from_, name) == null) { return "" }
+        return this.from_.cell(this.hits[n - 1], name)
+    }
+    // n번째 행을 묶음으로. 받는 쪽은 netField(열)로 읽는다
+    function row(int n) -> string {
+        if (this.from_ == null || n < 1 || n > this.hits.len() || !(this.hits[n - 1] in this.from_.rows)) { return "{}" }
+        dict<string:any> d = {"id": string(this.hits[n - 1])}
+        for c in this.from_.columns { d[c.name] = this.from_.cell(this.hits[n - 1], c.name) }
+        return json.stringify(d)
+    }
+    function count(string table) -> int {
+        Sheet s = this.need(table)
+        return s == null ? 0 : s.rows.len()
+    }
+    // sum avg min max. 찾은 행이 없으면 0
+    function total(string how, string column) -> float {
+        Sheet s = this.from_
+        string name = column.trim()
+        if (s == null || this.hits.len() == 0) { return 0.0 }
+        if (name != "id" && this.columnOf(s, name) == null) { return 0.0 }
+        if (!s.numbers(name)) {
+            this.bad("'${name}' 열은 글자라서 셈할 수 없어요")
+            return 0.0
+        }
+        float sum = 0.0
+        float best = float(s.cell(this.hits[0], name)) else 0.0
+        for id in this.hits {
+            float v = float(s.cell(id, name)) else 0.0
+            sum += v
+            if (how == "min") { best = minFloat(best, v) }
+            if (how == "max") { best = maxFloat(best, v) }
+        }
+        return how == "sum" ? sum : (how == "avg" ? sum / float(this.hits.len()) : best)
+    }
+}

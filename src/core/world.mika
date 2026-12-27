@@ -14,6 +14,7 @@ import core.camera
 import core.spray
 import core.menu
 import core.online
+import core.tables
 import core.term
 import MikaNet
 import MikaMath
@@ -1401,6 +1402,47 @@ class Actor {
     function netOnline() -> bool { return this.world.online.online() }
     function netError() -> string { return this.world.online.error }
     function netStatus() -> float { return float(this.world.online.status) }
+    // ---- DB ----
+    function dbTell(bool ok) -> void {
+        if (!ok) { this.world.note("${this.name}: ${this.world.tables.error}") }
+    }
+    function dbOpen(string name) -> void { this.dbTell(this.world.tables.open(name)) }
+    function dbClose() -> void { this.dbTell(this.world.tables.close()) }
+    function dbTable(string table) -> void { this.dbTell(this.world.tables.make(table)) }
+    function dbDropTable(string table) -> void { this.dbTell(this.world.tables.drop(table)) }
+    function dbColumn(string table, string column, string kind) -> void { this.dbTell(this.world.tables.addColumn(table, column, kind)) }
+    function dbDropColumn(string table, string column) -> void { this.dbTell(this.world.tables.dropColumn(table, column)) }
+    function dbPut(string column, string value) -> void { this.dbTell(this.world.tables.put(column, value)) }
+    function dbInsert(string table) -> void { this.dbTell(this.world.tables.insert(table)) }
+    function dbAll(string table) -> void { this.dbTell(this.world.tables.all(table)) }
+    function dbFind(string table, string column, string op, string value) -> void { this.dbTell(this.world.tables.find(table, column, op, value)) }
+    function dbAnd(string column, string op, string value) -> void { this.dbTell(this.world.tables.more(column, op, value)) }
+    function dbOr(string column, string op, string value) -> void { this.dbTell(this.world.tables.orElse(column, op, value)) }
+    function dbSort(string column, string order) -> void { this.dbTell(this.world.tables.sort(column, order)) }
+    function dbLimit(float n) -> void { this.dbTell(this.world.tables.limit(int(n))) }
+    function dbSet(string column, string value) -> void { this.dbTell(this.world.tables.change(column, value)) }
+    function dbAdd(string column, float n) -> void { this.dbTell(this.world.tables.add(column, n)) }
+    function dbDelete() -> void { this.dbTell(this.world.tables.erase()) }
+    function dbGet(float n, string column) -> string {
+        string v = this.world.tables.value(int(n), column)
+        this.dbTell(this.world.tables.error == "")
+        return v
+    }
+    function dbNumber(float n, string column) -> float { return float(this.dbGet(n, column)) else 0.0 }
+    function dbRow(float n) -> string { return this.world.tables.row(int(n)) }
+    function dbRows(string table) -> float { return float(this.world.tables.count(table)) }
+    function dbTotal(string how, string column) -> float {
+        float v = this.world.tables.total(how, column)
+        this.dbTell(this.world.tables.error == "")
+        return v
+    }
+    function dbSum(string column) -> float { return this.dbTotal("sum", column) }
+    function dbAverage(string column) -> float { return this.dbTotal("avg", column) }
+    function dbMin(string column) -> float { return this.dbTotal("min", column) }
+    function dbMax(string column) -> float { return this.dbTotal("max", column) }
+    function dbFound() -> float { return float(this.world.tables.hits.len()) }
+    function dbLast() -> float { return float(this.world.tables.last) }
+    function dbError() -> string { return this.world.tables.error }
 
     function received() -> float {
         Script s = this.world.running
@@ -1606,6 +1648,7 @@ class World {
         Actor this.rayOn = null         // 마지막 ray가 닿은 벽
         dict<string:string> this.savedTexts = {}
         online.Online this.online = online.Online()
+        tables.TableBase this.tables = tables.TableBase(folder + "/db")
         dict<int:Actor> this.ghosts = {}        // 다른 손님의 모습 (손님 번호, 서버는 0)
         string this.ghostAs = ""
         string this.screens = "game"            // exe를 열 때 보일 것: game, terminal, both
@@ -1896,6 +1939,7 @@ class World {
         for s in this.scripts { this.cut(s) }
         this.scripts = []
         this.online.close()
+        this.tables.leave()
         this.ghosts = {}
         this.ghostAs = ""
         this.term = term.Term()
@@ -3149,6 +3193,7 @@ class World {
             }
         }
         this.netStep()
+        if (!this.tables.step()) { this.note(this.tables.error) }
         this.tweenTick()
         if (this.space.on) { this.space.physics() } else { this.physics() }
         this.lifeTick()

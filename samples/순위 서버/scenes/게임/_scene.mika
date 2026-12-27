@@ -1,0 +1,11 @@
+import MikaEngine
+from project import Vars
+import "서버.mika" as o1
+import "순위표.mika" as o2
+
+// 먼저 쓴 것이 뒤에 그려진다
+function build(MikaEngine.Game game, Vars vars) -> void {
+    game.background = "#1b2030"
+    game.add(function() -> MikaEngine.GameObject { return o1.Server(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o2.Board(vars) })
+}

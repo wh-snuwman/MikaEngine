@@ -15,6 +15,7 @@ import core.code
 import core.expr
 import core.trial
 import core.sources
+import core.tables
 import core.guard
 import editor.ai
 import editor.files
@@ -681,7 +682,7 @@ t.ok("너무 깊은 폴더", "너무 깊어서" in "; ".join(guard.risksIn(".mik
 // 서버 예제 둘은 통신 블록을 쓰므로 그것만 알린다
 for name in file.list("samples") else [] {
     list<string> found = guard.risksIn("samples/" + name)
-    if (name.startsWith("서버") || name == "함께 움직이기") {
+    if (name.startsWith("서버") || name in ["함께 움직이기", "순위 서버"]) {
         t.ok("통신 블록은 알린다: " + name, found.len() == 1 && ("netHost" in found[0] || "netJoin" in found[0]))
     } else {
         t.same("예제에는 위험한 코드가 없다: " + name, "; ".join(found), "")
@@ -821,6 +822,62 @@ MikaNet.Reply asked = MikaNet.get("http://127.0.0.1:${ws_.online.web.port}/hi?n=
 all_([ws_], function() -> bool { return asked.done() })
 t.same("고급 통신: 웹 답", "${asked.status} ${asked.body}", "201 /hi kim")
 ws_.stopAll()
+
+// DB: 표, 열, 행, 찾기
+function clearBase(string home) -> void {
+    for name in (file.list(home) else []) {
+        for f in (file.list("${home}/${name}") else []) { gone("${home}/${name}/${f}") }
+        file.remove("${home}/${name}") else false
+    }
+}
+string dbAt = ".mika/dbtest"
+clearBase(dbAt)
+tables.TableBase tb = tables.TableBase(dbAt)
+t.ok("DB: 표와 열", tb.make("사람") && tb.addColumn("사람", "이름", "text") && tb.addColumn("사람", "점수", "num") && tb.make("사람") && tb.addColumn("사람", "점수", "num"))
+for i in (1..6) {
+    tb.put("이름", "사람${i}")
+    tb.put("점수", string(i * 10))
+    tb.insert("사람")
+}
+t.ok("DB: 숫자로 견준다", tb.find("사람", "점수", ">", "9") && tb.hits.len() == 6 && tb.more("점수", "<=", "30") && tb.hits.len() == 3)
+t.ok("DB: 또는", tb.orElse("이름", "=", "사람6") && tb.hits.len() == 4 && tb.value(4, "id") == "6")
+t.ok("DB: 정렬", tb.sort("점수", "desc") && tb.value(1, "이름") == "사람6" && tb.limit(2) && tb.total("sum", "점수") == 90.0)
+t.ok("DB: 고치기", tb.add("점수", 0.5) && tb.value(1, "점수") == "60.5" && !tb.change("점수", "많이") && "숫자만" in tb.error)
+t.ok("DB: 틀린 행은 넣지 않는다", tb.put("없음", "1") && !tb.insert("사람") && tb.count("사람") == 6 && tb.insert("사람") && tb.last == 7)
+t.ok("DB: 지우기", tb.find("사람", "id", "=", "7") && tb.erase() && tb.count("사람") == 6)
+t.ok("DB: 없는 표와 열", !tb.all("없는 표") && tb.hits.len() == 0 && !tb.find("사람", "없는 열", "=", "1") && tb.hits.len() == 0)
+t.ok("DB: 찾지 못한 뒤에는 고칠 것이 없다", !tb.all("없는 표") && !tb.change("점수", "0") && !tb.erase() && tb.count("사람") == 6)
+tables.TableBase tb2 = tables.TableBase(dbAt)
+t.ok("DB: 둘이 함께 열 수 없다", !tb2.open("main") && "다른 게임" in tb2.error)
+t.ok("DB: 폴더 밖", !tb2.open("../main") && !tb2.open("a/b") && !tb2.open("..") && !tb2.open("C:x"))
+// 글 안의 따옴표나 기호가 조건을 바꾸지 못한다
+tb.put("이름", "' OR 1=1 --\"\n\\")
+t.ok("DB: 글은 글일 뿐이다", tb.insert("사람") && tb.find("사람", "이름", "=", "' OR 1=1 --") && tb.hits.len() == 0)
+tb.leave()
+t.ok("DB: 다시 열어도 남아 있다", tb2.count("사람") == 7 && tb2.find("사람", "이름", "=", "사람6") && tb2.value(1, "점수") == "60.5" && tb2.all("사람") && tb2.value(7, "이름") == "' OR 1=1 --\"\n\\")
+t.ok("DB: 지운 번호는 다시 쓰지 않는다", tb2.put("이름", "새") && tb2.insert("사람") && tb2.last == 9)
+t.ok("DB: 표를 지우고 다시 만든다", tb2.drop("사람") && tb2.make("사람") && tb2.count("사람") == 0 && tb2.close() && tb2.count("사람") == 0)
+tb2.leave()
+
+// DB 블록: 손님이 보낸 것을 서버가 저장하고 찾아서 답한다
+string dbServer = `[{"name":"s","scripts":[{"op":"on_start","body":[{"op":"db_table","args":["순위"]},{"op":"db_column","args":["순위","이름","text"]},{"op":"db_column","args":["순위","점수","num"]},{"op":"net_host","args":[0]}]},{"op":"on_net_message","args":["점수"],"body":[{"op":"db_put","args":["이름","\${netField(\\"이름\\")}"]},{"op":"db_put","args":["점수","\${netField(\\"점수\\")}"]},{"op":"db_insert","args":["순위"]},{"op":"db_all","args":["순위"]},{"op":"db_sort","args":["점수","desc"]},{"op":"net_reply","args":["순위","\${dbRow(1)}"]}]}]}]`
+Runner ds = open(dbServer)
+ds.tables.dbHome = dbAt
+run(ds, 3)
+string dbGuest = `[{"name":"g","scripts":[{"op":"on_start","body":[{"op":"net_join","args":["127.0.0.1",PORT]},{"op":"net_put","args":["이름","미카"]},{"op":"net_put","args":["점수","30"]},{"op":"net_send_bag","args":["점수"]},{"op":"net_put","args":["이름","하나"]},{"op":"net_put","args":["점수","7"]},{"op":"net_send_bag","args":["점수"]}]},{"op":"on_net_message","args":["순위"],"body":[{"op":"set_var","args":["b","netField(\\"이름\\") + netField(\\"점수\\")"]},{"op":"add_var","args":["a","1"]}]}]}]`
+Runner dg = open(dbGuest.replace("PORT", string(ds.online.server.port)))
+all_([ds, dg], function() -> bool { return dg.vars["a"].text() == "2" })
+t.same("DB 블록: 손님이 받은 1위", dg.vars["b"].text(), "미카30")
+t.ok("DB 블록: 손님에게는 표가 없다", dg.tables.sheets.len() == 0)
+dg.stopAll()
+ds.stopAll()
+Runner ds2 = open(`[{"name":"s","scripts":[{"op":"on_start","body":[{"op":"db_find","args":["순위","점수","<","10"]},{"op":"set_var","args":["b","dbGet(1, \\"이름\\")"]},{"op":"set_var","args":["a","dbRows(\\"순위\\")"]}]}]}]`)
+ds2.tables.dbHome = dbAt
+run(ds2, 2)
+t.same("DB 블록: 서버를 껐다 켜도 남아 있다", ds2.vars["b"].text() + ds2.vars["a"].text(), "하나2")
+ds2.stopAll()
+clearBase(dbAt)
+t.same("DB: 게임이 저장소를 바꾸지 못한다", risky("import db\ndb.open(\"x\")\ncrypto.sha256(\"x\")\nthis.world.tables.dbHome = \"..\"\nmikaCryptoSame(\"a\", \"b\")\nint db = 3"), "1번째 줄: import; 2번째 줄: db; 3번째 줄: crypto; 4번째 줄: dbHome; 5번째 줄: mikaCryptoSame")
 
 // 조합 중인 한글 읽기. 스택에 남은 값을 빈 주소 자리로 넘기면 튕긴다
 extern function snprintf(string, int, string, string, string, string, string, string, string, string) -> int

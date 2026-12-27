@@ -1,0 +1,54 @@
+import MikaEngine
+from project import Vars
+
+class Server : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("서버", "text")
+        Vars this.vars = vars
+        this.place(0, 200, 60, 30)
+        this.setColor("#ffffff")
+        this.fixed = true
+        float this.score = 0
+    }
+
+    function label() -> string {
+        return "순위 서버 · 접속 ${this.text(this.netCount())}명 ${this.netError()} ${this.dbError()}"
+    }
+
+    // 가장 높은 점수 다섯을 글로 만든다
+    function ranking() -> void {
+        this.dbAll("순위")
+        this.dbSort("점수", "desc")
+        this.dbLimit(5)
+        this.vars.board = ""
+        for i in (1..this.dbFound()) {
+            this.vars.board += "${this.text(i)}위 ${this.dbGet(i, "이름")} ${this.dbGet(i, "점수")}점   "
+        }
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.dbTable("순위")
+            this.dbColumn("순위", "이름", "text")
+            this.dbColumn("순위", "점수", "num")
+            this.netHost(7777)
+            this.ranking()
+        })
+
+        // 손님은 묶음에 이름과 점수를 담아 '점수'로 보낸다. 더 높은 점수만 남긴다
+        this.onNetMessage("점수", function() -> void {
+            this.score = this.number(this.netField("점수"))
+            this.dbFind("순위", "이름", "=", "${this.netField("이름")}")
+            if (this.dbFound() == 0) {
+                this.dbPut("이름", "${this.netField("이름")}")
+                this.dbPut("점수", "${this.text(this.score)}")
+                this.dbInsert("순위")
+            } else {
+                this.dbAnd("점수", "<", "${this.text(this.score)}")
+                this.dbSet("점수", "${this.text(this.score)}")
+            }
+            this.ranking()
+            this.netReply("순위", "${this.vars.board}")
+        })
+    }
+}

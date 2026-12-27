@@ -75,6 +75,9 @@ function choices(Session app, string kind) -> list<string> {
     if (kind == "ailment") { return vigor.names() }
     if (kind == "spray") { return spray.kinds() }
     if (kind == "sprayvalue") { return spray.names() }
+    if (kind == "dbop") { return blocks.tableOps() }
+    if (kind == "dborder") { return ["desc", "asc"] }
+    if (kind == "dbkind") { return ["text", "num"] }
     if (kind == "quality") { return ["low", "medium", "high"] }
     if (kind == "plant") { return ["pine", "tree", "rock", "grass"] }
     if (kind == "mulop") { return ["*=", "/="] }

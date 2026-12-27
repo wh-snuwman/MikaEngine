@@ -10,6 +10,7 @@ import "목표.mika" as o7
 import "화살.mika" as o8
 import "값.mika" as o9
 import "위성.mika" as o10
+import "장부.mika" as o11
 
 function build(MikaEngine.Game game, Vars vars) -> void {
     game.background = "#202020"
@@ -25,4 +26,5 @@ function build(MikaEngine.Game game, Vars vars) -> void {
     game.addInactive(function() -> MikaEngine.GameObject { return o8.Arrow(vars) })
     game.add(function() -> MikaEngine.GameObject { return o9.Values(vars) })
     game.add(function() -> MikaEngine.GameObject { return o10.Moon(vars) })
+    game.add(function() -> MikaEngine.GameObject { return o11.Ledger(vars) })
 }

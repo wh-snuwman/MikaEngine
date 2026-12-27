@@ -23,6 +23,8 @@ if ($Mode -eq "pack") {
     $zip = [IO.Compression.ZipFile]::Open($tmp, "Create", [Text.Encoding]::UTF8)
     foreach ($f in Get-ChildItem -LiteralPath $root -Recurse -File) {
         $name = $f.FullName.Substring($root.Length + 1).Replace("\", "/")
+        # What players saved in a server's database stays on this computer
+        if ($name -like "db/*") { continue }
         # An .obj among the sources is a 3D model, anywhere else a compiler leftover
         if ($f.Extension -in ".exe", ".o", ".pdb", ".mikaproj", ".snuw" -or $f.Extension -eq ".obj" -and $name -notlike "sources/*") { continue }
         [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f.FullName, $name) | Out-Null

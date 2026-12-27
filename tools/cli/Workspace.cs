@@ -51,7 +51,7 @@ sealed class Workspace(string folder)
     /// 게임 폴더의 모든 코드. 장면 밖의 파일도 import할 수 있으므로, 켜도 되는지 물은 뒤 코드가 바뀌었는지는 이것으로 본다
     public string Code() => Folder + "\n" + string.Join("\n", All(Folder).Where(f => f.EndsWith(".mika", StringComparison.OrdinalIgnoreCase)).Select(f => f + "\n" + File.ReadAllText(f)));
     /// 코드와, 그림과 소리 같은 나머지 파일이 바뀐 때
-    public string Stamp() => Code() + "\n" + string.Join("\n", All(Folder).Where(f => Path.GetFileName(f) != "save.txt").Select(f => new FileInfo(f)).Select(f => $"{f.FullName} {f.Length} {f.LastWriteTimeUtc.Ticks}"));
+    public string Stamp() => Code() + "\n" + string.Join("\n", All(Folder).Where(f => Path.GetFileName(f) != "save.txt" && !f.StartsWith(Path.Combine(Folder, "db") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)).Select(f => new FileInfo(f)).Select(f => $"{f.FullName} {f.Length} {f.LastWriteTimeUtc.Ticks}"));
     /// 폴더 안의 모든 파일. 바깥으로 이어진 바로 가기는 따라가지 않는다
     static IEnumerable<string> All(string folder) =>
         Directory.GetFiles(folder).Where(f => !Linked(f)).Order(StringComparer.Ordinal).Concat(Directory.GetDirectories(folder).Where(d => !Linked(d)).Order(StringComparer.Ordinal).SelectMany(All));

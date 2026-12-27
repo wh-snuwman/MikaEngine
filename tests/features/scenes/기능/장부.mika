@@ -1,0 +1,55 @@
+import MikaEngine
+from project import Vars
+
+class Ledger : MikaEngine.GameObject {
+    function init(Vars vars) {
+        super.init("장부", "rect")
+        Vars this.vars = vars
+        this.place(0, 240, 30, 30)
+        string this.out = ""
+    }
+
+    function label() -> string {
+        return "${this.out} ${this.text(this.dbFound())} ${this.dbError()}"
+    }
+
+    function scripts() -> void {
+        this.onStart(function() -> void {
+            this.dbTable("사람")
+            this.dbColumn("사람", "이름", "text")
+            this.dbColumn("사람", "점수", "num")
+            for i in (1..12) {
+                this.dbPut("이름", "사람${this.text(i)}")
+                this.dbPut("점수", "${this.text(i * 7 % 11)}")
+                this.dbInsert("사람")
+            }
+            this.dbFind("사람", "점수", ">=", "5")
+            this.dbAnd("이름", "contains", "1")
+            this.dbOr("이름", "=", "사람2")
+            this.dbSort("점수", "desc")
+            this.dbLimit(3)
+            for i in (1..this.dbFound()) {
+                this.out += "${this.dbGet(i, "이름")}:${this.text(this.dbNumber(i, "점수"))},"
+            }
+            this.dbAdd("점수", 1.5)
+            this.out += "${this.text(this.dbSum("점수"))} ${this.text(this.dbAverage("점수"))} ${this.text(this.dbMin("점수"))} ${this.text(this.dbMax("점수"))} ${this.dbRow(1)}"
+            this.dbSet("이름", "바뀜")
+            this.dbFind("사람", "이름", "starts", "바")
+            this.out += " ${this.text(this.dbFound())}"
+            this.dbDelete()
+            this.dbAll("사람")
+            this.out += " ${this.text(this.dbRows("사람"))} ${this.text(this.dbLast())}"
+            this.dbDropColumn("사람", "점수")
+            this.dbAll("사람")
+            this.out += this.dbRow(1)
+        })
+
+        this.onTimer(2, function() -> void {
+            this.dbTable("사람")
+            this.dbDropTable("사람")
+            this.dbOpen("둘째")
+            this.out = this.text(this.dbRows("사람"))
+            this.dbClose()
+        })
+    }
+}

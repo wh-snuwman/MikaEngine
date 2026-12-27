@@ -365,6 +365,7 @@ function pump(string box) -> void {
 // AI가 돌려 본다. 정해진 입력으로 빠르게 돌리며 1초마다 상태를 찍고, shots(초, 쉼표로 나눔)의 화면을 파일로 남긴다
 //   at1.raw, at2.raw ... = 아래 줄부터 BGRA,  at1.txt = 너비 높이
 function runProbe(Game game, string scene, int seconds, string keys, string shots, string at) -> void {
+    game.tables.dbHome = ""     // 시험 삼아 돌린 것이 진짜 DB를 바꾸지 않게 한다
     trial.Input input_ = trial.Input(keys)
     trial.Watch watch = trial.Watch()
     if (input_.bad != "") {
@@ -610,6 +611,7 @@ function run(Game game) -> void {
         if (args[i] == "--folder") {
             game.folder = value
             game.savePath = value + "/save.txt"
+            game.tables.dbHome = value + "/db"
         }
         if (args[i] == "--log") { game.logPath = value }
         if (args[i] == "--probe") { seconds = int(value) else 3 }
@@ -744,6 +746,7 @@ function run(Game game) -> void {
         game.draw(g, (w - sw) / 2.0, (h - sh) / 2.0, sw, sh)
         graphics.swapBuffers()
     }
+    game.tables.leave()
     // 파이버가 남아 있어도 바로 끝낸다
     fflush(0)
     os.exit(0)

@@ -421,6 +421,9 @@ class Runner : World {
         if (name == "netOnline") { return vbool(a.netOnline()) }
         if (name == "netError") { return vtext(a.netError()) }
         if (name == "netStatus") { return vnum(a.netStatus()) }
+        if (name == "dbFound") { return vnum(a.dbFound()) }
+        if (name == "dbLast") { return vnum(a.dbLast()) }
+        if (name == "dbError") { return vtext(a.dbError()) }
         if (name == "netRoom") { return vtext(a.netRoom()) }
         if (name == "netPath") { return vtext(a.netPath()) }
         if (name == "netAddress") { return vtext(a.netAddress()) }
@@ -517,6 +520,14 @@ class Runner : World {
         if (f == "netField") { return vtext(a.netField(v.text())) }
         if (f == "netRoomCount") { return vnum(a.netRoomCount(v.text())) }
         if (f == "netQuery") { return vtext(a.netQuery(v.text())) }
+        if (f == "dbGet") { return vtext(a.dbGet(v.n, this.eval(e.kids[1], a).text())) }
+        if (f == "dbNumber") { return vnum(a.dbNumber(v.n, this.eval(e.kids[1], a).text())) }
+        if (f == "dbRow") { return vtext(a.dbRow(v.n)) }
+        if (f == "dbRows") { return vnum(a.dbRows(v.text())) }
+        if (f == "dbSum") { return vnum(a.dbSum(v.text())) }
+        if (f == "dbAverage") { return vnum(a.dbAverage(v.text())) }
+        if (f == "dbMin") { return vnum(a.dbMin(v.text())) }
+        if (f == "dbMax") { return vnum(a.dbMax(v.text())) }
         if (f == "chance") { return vbool(a.chance(v.n)) }
         if (f == "touching") { return vbool(a.touching(v.text())) }
         if (f == "key") { return vbool(a.key(v.text())) }
@@ -1038,6 +1049,23 @@ class Runner : World {
         else if (op == "net_udp_send") { a.netUdpSend(this.str(c, 0, a), this.num(c, 1, a), c.args[2].raw, this.str(c, 3, a)) }
         else if (op == "net_get") { a.netGet(this.str(c, 0, a)) }
         else if (op == "net_post") { a.netPost(this.str(c, 0, a), this.str(c, 1, a)) }
+        else if (op == "db_open") { a.dbOpen(this.str(c, 0, a)) }
+        else if (op == "db_close") { a.dbClose() }
+        else if (op == "db_table") { a.dbTable(this.str(c, 0, a)) }
+        else if (op == "db_drop") { a.dbDropTable(this.str(c, 0, a)) }
+        else if (op == "db_column") { a.dbColumn(this.str(c, 0, a), this.str(c, 1, a), c.args[2].raw) }
+        else if (op == "db_drop_column") { a.dbDropColumn(this.str(c, 0, a), this.str(c, 1, a)) }
+        else if (op == "db_put") { a.dbPut(this.str(c, 0, a), this.str(c, 1, a)) }
+        else if (op == "db_insert") { a.dbInsert(this.str(c, 0, a)) }
+        else if (op == "db_all") { a.dbAll(this.str(c, 0, a)) }
+        else if (op == "db_find") { a.dbFind(this.str(c, 0, a), this.str(c, 1, a), c.args[2].raw, this.str(c, 3, a)) }
+        else if (op == "db_and") { a.dbAnd(this.str(c, 0, a), c.args[1].raw, this.str(c, 2, a)) }
+        else if (op == "db_or") { a.dbOr(this.str(c, 0, a), c.args[1].raw, this.str(c, 2, a)) }
+        else if (op == "db_sort") { a.dbSort(this.str(c, 0, a), c.args[1].raw) }
+        else if (op == "db_limit") { a.dbLimit(this.num(c, 0, a)) }
+        else if (op == "db_set") { a.dbSet(this.str(c, 0, a), this.str(c, 1, a)) }
+        else if (op == "db_add") { a.dbAdd(this.str(c, 0, a), this.num(c, 1, a)) }
+        else if (op == "db_delete") { a.dbDelete() }
         else if (op == "launch") { a.launch(raw, this.num(c, 1, a), this.num(c, 2, a)) }
         else if (op == "place_map") { a.placeMap(this.str(c, 0, a), c.args[1].raw, c.args[2].raw, this.num(c, 3, a)) }
         else if (op == "expire") { a.expireAfter(this.num(c, 0, a)) }

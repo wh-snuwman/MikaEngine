@@ -44,6 +44,7 @@ class Names {
             "netData": "str", "netWho": "num", "netCount": "num", "netOnline": "bool", "netError": "str", "netStatus": "num",
             "netRoom": "str", "netPath": "str", "netAddress": "str", "netPort": "num",
             "termInput": "str",
+            "dbFound": "num", "dbLast": "num", "dbError": "str",
             "winWidth": "num", "winHeight": "num", "screenWidth": "num", "screenHeight": "num", "winFocused": "bool", "winMinimized": "bool", "winIsFull": "bool"
         }
         // 예전 이름
@@ -73,6 +74,8 @@ class Names {
             Fn("cooldown", "str num", "bool", "cooldown(이름, 초): 쓸 수 있으면 참이고 그때부터 다시 센다"),
             Fn("sees", "near", "bool", "그 오브젝트까지 벽에 가리지 않았는지"), Fn("rayHit", "num num", "str", "rayHit(각도, 길이): 그 방향에서 처음 닿는 벽의 이름"),
             Fn("netField", "str", "str", "netField(이름): 받은 묶음의 값"), Fn("netRoomCount", "str", "num", "방의 손님 수"), Fn("netQuery", "str", "str", "웹 요청의 ?이름=값"),
+            Fn("dbGet", "num str", "str", "dbGet(몇 번째, 열): 찾은 행의 값"), Fn("dbNumber", "num str", "num", "dbNumber(몇 번째, 열): 찾은 행의 값을 숫자로"), Fn("dbRow", "num", "str", "찾은 행 전체. netField로 읽는다"),
+            Fn("dbRows", "str", "num", "표의 행 수"), Fn("dbSum", "str", "num", "찾은 행들의 합계"), Fn("dbAverage", "str", "num", "찾은 행들의 평균"), Fn("dbMin", "str", "num", "찾은 행들의 가장 작은 값"), Fn("dbMax", "str", "num", "찾은 행들의 가장 큰 값"),
             Fn("chance", "num", "bool", "그 퍼센트의 확률로 참"), Fn("approach", "num num num", "num", "approach(값, 목표, 한 번에 바뀌는 양)"),
             Fn("angleDiff", "num num", "num", "a에서 b로 도는 각도 -180~180"), Fn("pad", "num num", "str", "pad(7, 3): 자릿수를 0으로 채운 글 007")
         ] {
