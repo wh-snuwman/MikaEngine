@@ -1,4 +1,5 @@
 // 작업 공간 아이콘. src/assets/icons/workspace.ps1의 8열 시트와 같은 순서.
+import editor.notes
 from editor.session import Session
 from editor.ui import UI
 import editor.ai
@@ -58,14 +59,33 @@ function filesPanel(Session app, float x, float y, float w, float h) -> void {
     app.g.text(app.g.fit(app.scene().name, 12.0, false, w - 82.0), x + 76.0, y + 9.0, 12.0, app.t.faint)
     float top = y + 34.0
     float height = h - 34.0
-    float offset = app.ui.scroll("files:" + app.scene().name, x, top, w, height, float(app.scene().objects.len()) * 25.0)
+    // 게임 폴더의 다른 글 파일이 위, 오브젝트의 코드가 아래
+    list<string> others = notes.listed(app)
+    float total = float(app.scene().objects.len() + others.len()) * 25.0
+    float offset = app.ui.scroll("files:" + app.scene().name, x, top, w, height, total)
     app.g.clip(x, top, w, height)
     float row = top - offset
+    for path in others {
+        if (row >= top + height) { break }
+        if (row + 25.0 > top) {
+            bool hot = app.ui.over(x, top, w - 8.0, height) && app.ui.over(x, row, w - 8.0, 25.0)
+            bool selected = app.fileTab == path
+            if (hot || selected) { app.g.rect(x + 5.0, row, w - 12.0, 25.0, app.t.round, selected ? app.t.pick : app.t.soft) }
+            icon(app, 6, x + 24.0, row + 12.5, 15.0, 0.55)
+            app.g.mono(app.g.monoFit(path, 12.0, w - 48.0), x + 39.0, row + 5.0, 12.0, selected ? app.t.ink : app.t.dim)
+            if (hot) {
+                app.ui.tip = path
+                if (app.ui.pressed) { app.fileAsk = path }
+            }
+            if (row >= top && row + 25.0 <= top + height) { app.ui.spot("file:" + path, x + 9.0, row, w - 20.0, 25.0) }
+        }
+        row += 25.0
+    }
     for obj in app.scene().objects {
         if (row >= top + height) { break }
         if (row + 25.0 > top) {
             bool hot = app.ui.over(x, top, w - 8.0, height) && app.ui.over(x, row, w - 8.0, 25.0)
-            bool selected = app.picked == obj.name
+            bool selected = app.fileTab == "" && app.picked == obj.name
             if (hot || selected) { app.g.rect(x + 5.0, row, w - 12.0, 25.0, app.t.round, selected ? app.t.pick : app.t.soft) }
             icon(app, 6, x + 24.0, row + 12.5, 15.0, 0.85)
             string title = ai.fileOf(obj)
@@ -73,6 +93,7 @@ function filesPanel(Session app, float x, float y, float w, float h) -> void {
             if (hot) {
                 app.ui.tip = title
                 if (app.ui.pressed) {
+                    notes.leave(app)
                     app.picked = obj.name
                     app.also = []
                     app.camOn = false
@@ -85,7 +106,7 @@ function filesPanel(Session app, float x, float y, float w, float h) -> void {
         row += 25.0
     }
     app.g.unclip()
-    app.ui.scrollBar("files:" + app.scene().name, x + w - 7.0, top, height, offset, float(app.scene().objects.len()) * 25.0)
+    app.ui.scrollBar("files:" + app.scene().name, x + w - 7.0, top, height, offset, total)
 }
 // 게임을 만드는 컴파일러의 버전. 한 번만 뒤에서 물어본다
 function compiler(Session app) -> string {
@@ -150,10 +171,11 @@ function status(Session app, float w, float y) -> void {
         right = cell(app, version, right, y, "게임을 만드는 컴파일러. Inner는 엔진에 든 것이다")
     }
     if (w > 760.0 && app.set.on("stEncoding")) {
-        right = cell(app, "Mika", right, y, "언어")
+        string kind = app.fileTab == "" || app.fileTab.endsWith(".mika") ? "Mika" : app.fileTab.split(".")[-1].upper()
+        right = cell(app, kind, right, y, "언어")
         right = cell(app, "UTF-8", right, y, "인코딩")
     }
-    if (app.set.on("stPos") && app.view > 0 && app.obj() != null) {
+    if (app.set.on("stPos") && (app.view > 0 && app.obj() != null || app.fileTab != "")) {
         if (w > 860.0) { right = cell(app, "공백 4", right, y, "들여쓰기") }
         int picked = app.code.selection().len()
         string at = "줄 ${app.code.row + 1}, 열 ${app.code.col + 1}"

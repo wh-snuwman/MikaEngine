@@ -80,6 +80,7 @@ class CodeEdit {
         float this.size = 13.0
         float this.high = 22.0
         bool this.helps = true          // 자동 완성 제안
+        bool this.plain = false         // Mika 코드가 아닌 파일. 색과 제안이 없다
         keymap.Keymap this.map = keymap.Keymap()
         string this.needle = ""         // 찾는 글
         string this.asked = ""          // 편집기가 해 줘야 하는 일
@@ -237,7 +238,7 @@ class CodeEdit {
     }
     function recolor() -> void {
         var c = this.ui.t
-        string look = "${this.g.cell(this.size)} ${this.size} ${c.ink} ${c.word} ${c.flow} ${c.note} ${c.str} ${c.kind}"
+        string look = "${this.plain} ${this.g.cell(this.size)} ${this.size} ${c.ink} ${c.word} ${c.flow} ${c.note} ${c.str} ${c.kind}"
         if (look != this.look || !this.recolorPart()) { this.recolorAll(this.lines) }
         this.look = look
         this.drawn = this.lines[0:]
@@ -280,6 +281,10 @@ class CodeEdit {
             list<Seg> none = []
             this.segs.push(none)
             this.inside.push(false)
+        }
+        if (this.plain) {
+            for r in (0..lines.len() - 1) { this.push(r, lines[r], 0.0, this.ui.t.name) }
+            return
         }
         code.Lexer lx = code.Lexer(lines)
         lx.run()
@@ -503,7 +508,7 @@ class CodeEdit {
     function suggest() -> void {
         this.ghost = null
         this.ghostText = ""
-        if (!this.helps || !this.on() || this.selected()) {
+        if (!this.helps || this.plain || !this.on() || this.selected()) {
             this.listed = false
             return
         }

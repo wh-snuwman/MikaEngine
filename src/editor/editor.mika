@@ -1,3 +1,4 @@
+import editor.notes
 import editor.gitbox
 import editor.chrome
 import editor.objectbox
@@ -77,6 +78,7 @@ class Editor : Session {
             if (this.folder == "") { project.create(this, "", false, "") }
         }
         termview.poll(this)
+        notes.poll(this)
         player.pollBuild(this)
         player.pollRun(this)
         float now = time.now()

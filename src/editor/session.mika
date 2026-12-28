@@ -264,6 +264,14 @@ class Session {
         list<string> this.tabs = []         // 코드 영역에 연 파일 "장면/오브젝트"
         string this.tabNow = ""
         list<string> this.shutTabs = []     // 닫은 것. 다시 열 때 쓴다
+        string this.fileTab = ""            // 코드 영역에 연 글 파일. ""이면 고른 오브젝트의 코드
+        string this.fileOver = ""           // 파일을 열 때 골라 둔 오브젝트. 다른 것을 고르면 파일에서 나간다
+        string this.fileRaw = ""            // 디스크에 있는 것으로 아는 글
+        float this.fileAt = 0.0             // 다음에 저장하거나 살필 때
+        list<string> this.fileList = []     // 게임 폴더의 글 파일. 파일 창과 파일 열기 창에 보인다
+        float this.listAt = 0.0             // 다음에 다시 훑을 때
+        string this.fileAsk = ""            // 파일 창에서 고른 것
+        bool this.fileGrab = false          // 파일을 막 열었다. 그린 뒤 커서를 글에 둔다
         float this.tabScroll = 0.0
         bool this.tabSeek = false           // 지금 탭이 보이게 민다
         string this.tabScene = ""

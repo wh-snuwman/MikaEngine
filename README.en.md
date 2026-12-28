@@ -27,7 +27,7 @@ The detailed guides in `docs/` are written in Korean.
 ## Features
 
 - **Blocks and code**: edit the same file as blocks or as code. Code that blocks cannot express is kept as it is.
-- **Code editor**: completion, file tabs, per-file undo and familiar shortcuts.
+- **Code editor**: completion, file tabs, per-file undo and familiar shortcuts. It also creates and edits data files in the game folder, such as text, JSON and CSV.
 - **Projects and git**: create and open projects in any folder; the editor terminal starts there. Commit, branch, pull and push from the source control side bar.
 - **Settings and data**: search settings to adjust the autosave delay, block snapping distance, or Enter key behavior for autocomplete. The editor also includes a one-step reset and a spreadsheet-like database page.
 - **2D and 3D**: scenes, hierarchy, physics and cameras. In 3D there are terrain, models, light and shadows, first person and climbing.

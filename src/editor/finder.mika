@@ -3,9 +3,14 @@ from editor.ui import UI
 import editor.settings
 import editor.widgets
 import editor.tabs
+import editor.notes
 from editor.session import Session
 
 function codeAsks(Session app) -> void {
+    if (app.fileAsk != "") {
+        tabs.go(app, "|" + app.fileAsk)
+        app.fileAsk = ""
+    }
     string what = app.code.asked
     if (what == "") { return }
     app.code.asked = ""
@@ -32,10 +37,7 @@ function codeAsks(Session app) -> void {
         return
     }
     if (what == "quickOpen") {
-        app.openPopup("quickOpen", app.midX + maxFloat(0.0, app.midW / 2.0 - 190.0), app.scriptY + 34.0)
-        app.fresh = ""
-        app.popAt = app.midAt
-        app.ui.startEdit("fresh", "")
+        openFiles(app)
         return
     }
     app.fresh = what == "gotoLine" ? "" : (app.code.selected() ? app.code.selection().split("\n")[0] : app.code.needle)
@@ -44,7 +46,14 @@ function codeAsks(Session app) -> void {
     app.popAt = app.midAt
     app.ui.startEdit("fresh", app.fresh)
 }
-// Ctrl+P: 이름을 쳐서 파일(오브젝트) 열기
+function openFiles(Session app) -> void {
+    app.fileList = notes.list_(app)
+    app.openPopup("quickOpen", app.midX + maxFloat(0.0, app.midW / 2.0 - 190.0), app.scriptY + 34.0)
+    app.fresh = ""
+    app.popAt = app.midAt
+    app.ui.startEdit("fresh", "")
+}
+// Ctrl+P, Ctrl+T: 이름을 쳐서 오브젝트나 게임 폴더의 글 파일 열기. 없는 파일 이름이면 새로 만든다
 function quickOpen(Session app) -> void {
     UI u = app.ui
     list<string> found = []
@@ -54,6 +63,12 @@ function quickOpen(Session app) -> void {
             if (found.len() < 10 && needle in o.name.lower()) { found.push(s.name + "/" + o.name) }
         }
     }
+    for path in app.fileList {
+        if (found.len() < 10 && needle in path.lower()) { found.push("|" + path) }
+    }
+    string fresh = app.fresh.trim().replace("\\", "/")
+    bool make = notes.okName(app, fresh) && !notes.there(app, fresh)
+    if (make) { found.push("+" + fresh) }
     widgets.panel(app, app.popX, app.popY, 380.0, 52.0 + float(found.len()) * 28.0)
     if (app.popup == "") { return }
     float x = app.popX + 10.0
@@ -63,13 +78,18 @@ function quickOpen(Session app) -> void {
         float ry = app.popY + 46.0 + float(i) * 28.0
         bool hot = u.over(x, ry, 360.0, 28.0)
         if (hot || i == 0) { app.g.rect(x, ry, 360.0, 28.0, app.t.round, hot ? app.t.soft : app.t.pick) }
-        app.g.mono(tabs.label(app, found[i]), x + 10.0, ry + 6.0, 13.0, app.t.ink)
-        u.spot("open:" + found[i].split("/")[-1], x, ry, 360.0, 28.0)
+        string shown = found[i].startsWith("+") ? "새 파일 만들기: " + found[i][1:] : (notes.isFile(found[i]) ? found[i][1:] : tabs.label(app, found[i]))
+        app.g.mono(app.g.monoFit(shown, 13.0, 340.0), x + 10.0, ry + 6.0, 13.0, app.t.ink)
+        u.spot("open:" + found[i].split("/")[-1].replace("|", "").replace("+", ""), x, ry, 360.0, 28.0)
         if (hot && u.pressed) { got = found[i] }
     }
     if (got == "") { return }
     app.closePopup()
     u.submitted = false
+    if (got.startsWith("+")) {
+        if (!notes.create(app, got[1:])) { return }
+        got = "|" + got[1:]
+    }
     tabs.go(app, got)
 }
 function codePopup(Session app, string kind) -> void {
@@ -101,8 +121,12 @@ function codePopup(Session app, string kind) -> void {
     app.code.needle = app.fresh
     if (all) {
         app.say("${app.code.replaceAll(app.fresh2)}곳을 바꿨어요")
-        app.parseAt = time.now()
-        app.touched = true
+        if (app.fileTab != "") {
+            notes.touched(app)
+        } else {
+            app.parseAt = time.now()
+            app.touched = true
+        }
     } else if (!app.code.search(true)) {
         app.say("찾는 글이 없어요: " + app.fresh)
     }

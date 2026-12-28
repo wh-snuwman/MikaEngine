@@ -78,6 +78,9 @@ function open(Session app, string folder) -> bool {
     app.readyKey = ""
     app.warmAt = time.now() + 1.0
     app.code.reset()
+    app.code.plain = false
+    app.fileTab = ""
+    app.listAt = 0.0
     app.tabs = []
     app.tabNow = ""
     app.shutTabs = []

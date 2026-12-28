@@ -3,6 +3,7 @@ import core.gfx
 from core.gfx import Color
 from core.model import Scene
 from editor.ui import UI
+import editor.notes
 import editor.outline
 import editor.objects
 import editor.widgets
@@ -140,7 +141,10 @@ function objectList(Session app, list<outline.Row> rows, float x, float y, float
             app.rowY = u.my
             app.rowX = u.mx
             app.rowPlain = !head && !u.ctrl && !u.shift && name in chosen
-            if (!head) { objects.choose(app, name) }
+            if (!head) {
+                notes.leave(app)
+                objects.choose(app, name)
+            }
             if (u.double && head) { objects.askGroup(app, name) }
             if (u.double && !head && r.o.broken == "") { u.startEdit("name:" + name, name) }
         }

@@ -1,0 +1,158 @@
+// 오브젝트가 아닌 글 파일(설정, 데이터, 따로 만든 코드)을 코드 영역에서 고친다. 탭에는 "|게임 폴더 안의 경로"로 적는다
+import core.store
+import core.guard
+from editor.session import Session
+
+function isFile(string key) -> bool { return key.startsWith("|") }
+function nameOf(string key) -> string { return key[1:] }
+function isText(string path) -> bool {
+    string low = path.split("/")[-1].lower()
+    for end in [".txt", ".md", ".json", ".csv", ".tsv", ".ini", ".cfg", ".toml", ".yaml", ".yml", ".xml", ".mika", ".bat", ".ps1", ".sh", ".log", ".html", ".css", ".js", ".py", ".lua", ".glsl", ".gitignore", ".gitattributes"] {
+        if (low.endsWith(end)) { return true }
+    }
+    return false
+}
+// 편집기가 만들어 덮어쓰는 파일. 여기서 고쳐도 다음 저장에 사라지므로 열지 않는다
+function made(Session app) -> list<string> {
+    list<string> out = app.disk.keys()
+    for path in ["main.mika", "project.mika", "sources/index.txt", "build.bat"] { out.push(path) }
+    return out
+}
+// 게임 폴더의 고칠 수 있는 파일
+function list_(Session app) -> list<string> {
+    list<string> out = []
+    if (app.folder == "") { return out }
+    list<string> skip = made(app)
+    walk(app.folder, "", 0, skip, out)
+    return out
+}
+function walk(string folder, string under, int deep, list<string> skip, list<string> out) -> void {
+    list<string> names = file.list(under == "" ? folder : folder + "/" + under) else []
+    names.sort()
+    for n in names {
+        if (out.len() >= 500 || n == ".git") { continue }
+        string path = under == "" ? n : under + "/" + n
+        if (file.isDir(folder + "/" + path)) {
+            if (deep < 4) { walk(folder, path, deep + 1, skip, out) }
+        } else if (isText(path) && !(path in skip)) {
+            out.push(path)
+        }
+    }
+}
+// 게임 폴더 밖을 가리키지 않는 새 파일 이름인가
+function okName(Session app, string path) -> bool {
+    if (app.folder == "" || !isText(path)) { return false }
+    for part in path.split("/") {
+        if (!guard.plainName(part) || part.lower() == ".git") { return false }
+    }
+    for p in made(app) {
+        if (p.lower() == path.lower()) { return false }
+    }
+    return true
+}
+function there(Session app, string path) -> bool { return file.exists(app.folder + "/" + path) }
+function create(Session app, string path) -> bool {
+    store.ensure(app.folder + "/" + path)
+    var wrote = file.write(app.folder + "/" + path, "")
+    app.listAt = 0.0
+    if (wrote is error) {
+        app.say("파일을 만들지 못했어요: " + wrote.message)
+        return false
+    }
+    return true
+}
+function plainText(string raw) -> string { return raw.replace("\r", "") }
+// 파일 창에 늘 보이게 가끔 다시 훑는다
+function listed(Session app) -> list<string> {
+    if (time.now() >= app.listAt) {
+        app.listAt = time.now() + 2.0
+        app.fileList = list_(app)
+    }
+    return app.fileList
+}
+// 코드 편집기에 파일을 올린다. 읽지 못하면 false. 읽지 못한 파일은 열지 않아야 빈 글로 덮지 않는다
+function open(Session app, string path) -> bool {
+    var got = file.read(app.folder + "/" + path)
+    if (got is error) {
+        app.say("파일을 읽을 수 없어요: " + path)
+        return false
+    }
+    string raw = got
+    if (raw.len() > 400000) {
+        app.say("파일이 너무 커요: " + path)
+        return false
+    }
+    app.fileTab = path
+    app.fileOver = app.obj() == null ? "" : app.scene().name + "/" + app.obj().name
+    app.fileRaw = raw
+    app.fileAt = time.now() + 0.6
+    app.code.open("|" + path)
+    app.code.plain = !path.lower().endsWith(".mika")
+    app.code.hints = []
+    app.code.setText(plainText(raw))
+    app.code.errorLine = 0
+    app.code.errorText = ""
+    app.code.markFrom = 0
+    app.canvas.selected = 0
+    app.shownBlock = 0
+    app.fileGrab = true
+    return true
+}
+// 고친 글이 있으면 쓴다. 그사이 바깥에서 바뀌었으면 그 내용은 남겨 두고 쓴다
+function flush(Session app) -> bool {
+    string path = app.fileTab
+    if (path == "" || app.code.key != "|" + path) { return true }
+    string text = app.code.text()
+    if (text == plainText(app.fileRaw)) { return true }
+    string at = app.folder + "/" + path
+    if (file.exists(at)) {
+        var got = file.read(at)
+        if (got is error) {
+            app.say("파일을 읽을 수 없어서 저장하지 못했어요: " + path)
+            return false
+        }
+        string now = got
+        if (now != app.fileRaw && plainText(now) != text) {
+            store.Files kept = store.Files()
+            if (!store.keep(app.folder, path, now, kept)) { return false }
+            app.print_("problem", "다른 프로그램이 고친 파일을 덮어썼어요. 그 내용은 여기에 남겼어요: " + kept.kept[0])
+        }
+    }
+    string raw = "\r\n" in app.fileRaw ? text.replace("\n", "\r\n") : text
+    store.ensure(at)
+    var wrote = file.write(at, raw)
+    if (wrote is error) {
+        app.print_("problem", "저장하지 못했어요: ${path}: ${wrote.message}")
+        app.say("저장하지 못했어요: " + path)
+        return false
+    }
+    app.fileRaw = raw
+    return true
+}
+// 파일 탭에서 나간다. 오브젝트 코드는 다시 올린다
+function leave(Session app) -> void {
+    if (app.fileTab == "") { return }
+    flush(app)
+    app.fileTab = ""
+    app.code.plain = false
+    app.codeStale = true
+    if (app.ui.focus == "code") { app.ui.focus = "" }
+}
+// 글을 고쳤다. 잠깐 멈추면 저장한다
+function touched(Session app) -> void { app.fileAt = time.now() + 0.6 }
+// 때가 되면 저장하고, 손댄 것이 없으면 바깥에서 바뀐 내용을 불러온다
+function poll(Session app) -> void {
+    if (app.fileTab == "" || time.now() < app.fileAt) { return }
+    app.fileAt = time.now() + 1.0
+    if (app.code.text() != plainText(app.fileRaw)) {
+        if (app.set.on("autosave")) { flush(app) }
+        return
+    }
+    string at = app.folder + "/" + app.fileTab
+    if (!app.set.on("watch") || !file.exists(at)) { return }
+    string now = file.read(at) else app.fileRaw
+    if (now == app.fileRaw) { return }
+    app.fileRaw = now
+    app.code.setText(plainText(now))
+    app.say("바깥에서 바뀐 파일을 불러왔어요")
+}

@@ -9,6 +9,7 @@ import editor.files
 from core.runtime import Runner
 import editor.saving
 import editor.sync
+import editor.notes
 import editor.watchview
 import editor.dbview
 from editor.session import Session, Note
@@ -37,6 +38,7 @@ function noteOf(Session app, string text) -> Note {
     return n
 }
 function goTo(Session app, Note n) -> void {
+    notes.leave(app)
     for i in (0..app.p.scenes.len() - 1) {
         if (app.p.scenes[i].name == n.scene) {
             app.sceneAt = i

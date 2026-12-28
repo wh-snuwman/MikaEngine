@@ -1,0 +1,55 @@
+# 글 파일 열기: Ctrl+T로 만들고 열기, 저장, Ctrl+W로 닫기, 다시 열기. 시험 폴더의 프로젝트에만 쓴다
+wait 10
+press C+T
+wait 5
+expect popup quickOpen
+type data/score.txt
+wait 3
+press ENTER
+wait 10
+expect filetab data/score.txt
+type hello 100
+press ENTER
+type {a: 1
+wait 120
+expect disk:data/score.txt hello 100|{a: 1
+shot 1_file
+press C+W
+wait 10
+expect filetab no
+press C+T
+wait 5
+type score
+wait 3
+press ENTER
+wait 10
+expect filetab data/score.txt
+press C+S+T
+wait 5
+tap object:플레이어
+wait 10
+expect filetab no
+expect synced yes
+tap tab:score.txt
+wait 10
+expect filetab data/score.txt
+press C+A
+type done
+wait 3
+expect line done
+press C+Z
+wait 80
+expect disk:data/score.txt hello 100|{a: 1
+tap 파일 열기
+wait 5
+expect popup quickOpen
+press ESC
+wait 5
+tap shut:score.txt
+wait 10
+expect filetab no
+wait 150
+tap file:data/score.txt
+wait 10
+expect filetab data/score.txt
+shot 2_panel

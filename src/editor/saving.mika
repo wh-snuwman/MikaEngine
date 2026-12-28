@@ -2,6 +2,7 @@
 import graphics
 import core.store
 import editor.files
+import editor.notes
 from editor.session import Session
 
 // 만든 game.exe는 터미널 없이 게임 창만 열린다. 설정으로 바꾸지 않는다
@@ -37,6 +38,7 @@ function put(Session app, store.Files f) -> bool {
     app.saveAt = 0.0
     app.unsaved = false
     if (app.folder == "") { return true }
+    if (!notes.flush(app)) { return false }
     var r = store.save(app.folder, f, app.disk)
     for path in f.kept { app.print_("problem", "다른 프로그램이 고친 파일을 덮어썼어요. 그 내용은 여기에 남겼어요: " + path) }
     f.kept = []

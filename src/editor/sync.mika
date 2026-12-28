@@ -10,6 +10,8 @@ function types(Session app) -> dict<string:string> { return model.varTypes(app.p
 function readCode(Session app) -> void {
     if (app.parseAt == 0.0) { return }
     app.parseAt = 0.0
+    // 글 파일을 연 동안에는 코드 편집기의 글이 오브젝트의 것이 아니다
+    if (app.fileTab != "") { return }
     // 쓰던 코드는 장면을 바꾼 뒤에 읽더라도 원래 장면의 것이다
     Scene s = app.p.scene(app.codeIn)
     if (s == null) { s = app.scene() }
@@ -61,6 +63,7 @@ function readCode(Session app) -> void {
 }
 // 블록에서 바뀐 내용을 코드 편집기에 보인다
 function writeCode(Session app) -> void {
+    if (app.fileTab != "") { return }
     Obj o = app.obj()
     if (o == null) {
         app.codeOf = ""
@@ -109,6 +112,7 @@ function linkBlocks(Session app, Obj o, code.Read read) -> void {
     }
 }
 function caretToBlock(Session app) -> void {
+    if (app.fileTab != "") { return }
     // 커서가 있는 줄을 담은 가장 안쪽 블록
     int line = app.code.row + 1
     int best = 0
@@ -128,6 +132,7 @@ function caretToBlock(Session app) -> void {
 }
 function markBlock(Session app, bool scroll) -> void {
     app.shownBlock = app.canvas.selected
+    if (app.fileTab != "") { return }
     app.code.markFrom = 0
     for i in (0..app.blockIds.len() - 1) {
         if (app.blockIds[i] == app.canvas.selected) {

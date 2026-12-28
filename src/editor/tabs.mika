@@ -3,6 +3,7 @@ import core.model
 import editor.ai
 import editor.chrome
 import editor.sync
+import editor.notes
 from core.model import Obj, Scene
 from editor.ui import UI
 from editor.session import Session
@@ -16,8 +17,15 @@ function objOf(Session app, string key) -> Obj {
 }
 // 없어진 오브젝트의 탭은 닫고, 지금 것은 직전 것 옆에 연다
 function tidy(Session app) -> void {
-    app.tabs = app.tabs.filter(function(string k) -> bool { return objOf(app, k) != null })
+    app.tabs = app.tabs.filter(function(string k) -> bool { return notes.isFile(k) || objOf(app, k) != null })
     Obj o = app.obj()
+    if (app.fileTab != "") {
+        // 오브젝트를 새로 골랐으면 그 코드로 돌아간다
+        if (o != null && keyOf(app, o) != app.fileOver) { notes.leave(app) } else {
+            app.tabNow = "|" + app.fileTab
+            return
+        }
+    }
     if (o == null) { return }
     string now = keyOf(app, o)
     if (!(now in app.tabs)) {
@@ -32,6 +40,15 @@ function tidy(Session app) -> void {
 }
 function go(Session app, string key) -> void {
     sync.readCode(app)
+    notes.leave(app)
+    if (notes.isFile(key)) {
+        if (!notes.open(app, notes.nameOf(key))) { return }
+        if (!(key in app.tabs)) { app.tabs.push(key) }
+        app.tabNow = key
+        app.tabSeek = true
+        app.reveal("편집")
+        return
+    }
     int at = key.indexOf("/")
     for i in (0..app.p.scenes.len() - 1) {
         if (app.p.scenes[i].name == key[0:at]) { app.sceneAt = i }
@@ -48,6 +65,7 @@ function close(Session app, string key) -> void {
     }
     if (at < 0) { return }
     sync.readCode(app)
+    if (key == app.tabNow) { notes.leave(app) }
     app.tabs.pop(at)
     app.shutTabs.push(key)
     if (key != app.tabNow) { return }
@@ -72,13 +90,15 @@ function step(Session app, int way) -> void {
 function reopen(Session app) -> void {
     while (app.shutTabs.len() > 0) {
         string key = app.shutTabs.pop()
-        if (objOf(app, key) != null && !(key in app.tabs)) {
+        bool alive = notes.isFile(key) ? notes.there(app, notes.nameOf(key)) : objOf(app, key) != null
+        if (alive && !(key in app.tabs)) {
             go(app, key)
             return
         }
     }
 }
 function label(Session app, string key) -> string {
+    if (notes.isFile(key)) { return key[1:].split("/")[-1] }
     Obj o = objOf(app, key)
     int at = key.indexOf("/")
     string name = ai.fileOf(o)
@@ -104,12 +124,12 @@ function bar(Session app, float x, float y, float w) -> void {
         for i in (0..app.tabs.len() - 1) {
             if (app.tabs[i] == app.tabNow) {
                 app.tabScroll = minFloat(app.tabScroll, at)
-                app.tabScroll = maxFloat(app.tabScroll, at + wide[i] - w)
+                app.tabScroll = maxFloat(app.tabScroll, at + wide[i] - w + 30.0)
             }
             at += wide[i]
         }
     }
-    app.tabScroll = maxFloat(minFloat(app.tabScroll, total - w), 0.0)
+    app.tabScroll = maxFloat(minFloat(app.tabScroll, total + 30.0 - w), 0.0)
     app.g.clip(x, y, w, 34.0)
     float at = x - app.tabScroll
     string shut = ""
@@ -120,17 +140,19 @@ function bar(Session app, float x, float y, float w) -> void {
         float one = wide[i]
         if (at + one > x && at < x + w) {
             Obj o = objOf(app, key)
-            bool on = key == app.tabNow && app.obj() != null
+            bool on = key == app.tabNow && (app.obj() != null || app.fileTab != "")
             bool hot = over && u.over(at, y, one, 34.0)
-            u.spot("tab:" + o.name, at, y + 3.0, one - 26.0, 28.0)
+            string spot = o == null ? label(app, key) : o.name
+            bool broken = o != null && o.broken != ""
+            u.spot("tab:" + spot, at, y + 3.0, one - 26.0, 28.0)
             app.g.rect(at, y, one - 1.0, 34.0, 0.0, on ? app.t.edit : (hot ? app.t.soft : app.t.panel))
-            if (on) { app.g.rect(at, y, one - 1.0, 2.0, 0.0, o.broken != "" ? app.t.stop : app.t.main) }
+            if (on) { app.g.rect(at, y, one - 1.0, 2.0, 0.0, broken ? app.t.stop : app.t.main) }
             chrome.icon(app, 6, at + 16.0, y + 17.0, 15.0, on ? 0.95 : 0.6)
-            string ink = o.broken != "" ? app.t.stop : (on ? app.t.ink : app.t.dim)
+            string ink = broken ? app.t.stop : (on ? app.t.ink : app.t.dim)
             app.g.mono(app.g.monoFit(label(app, key), 13.0, one - 56.0), at + 30.0, y + 9.0, 13.0, ink)
             float cx = at + one - 26.0
             bool cross = over && u.over(cx, y + 7.0, 20.0, 20.0)
-            u.spot("shut:" + o.name, cx, y + 7.0, 20.0, 20.0)
+            u.spot("shut:" + spot, cx, y + 7.0, 20.0, 20.0)
             if (on || hot) {
                 if (cross) { app.g.rect(cx, y + 7.0, 20.0, 20.0, app.t.round, app.t.line) }
                 app.g.textCenter("×", cx, y + 6.0, 20.0, 20.0, 14.0, false, cross ? app.t.ink : app.t.dim)
@@ -139,6 +161,17 @@ function bar(Session app, float x, float y, float w) -> void {
         }
         at += one
     }
+    // 마지막 탭 뒤의 + 는 파일 열기 (Ctrl+T)
+    float plus = minFloat(at + 4.0, x + w - 28.0)
+    bool hotPlus = over && u.over(plus, y + 4.0, 26.0, 26.0)
+    u.spot("파일 열기", plus, y + 4.0, 26.0, 26.0)
+    app.g.rect(plus, y + 4.0, 26.0, 26.0, app.t.round, hotPlus ? app.t.soft : app.t.bg)
+    app.g.textCenter("+", plus, y + 3.0, 26.0, 26.0, 16.0, false, hotPlus ? app.t.ink : app.t.dim)
+    if (hotPlus) { u.tip = "파일 열기 (Ctrl+T)" }
     app.g.unclip()
+    if (hotPlus && u.pressed) {
+        app.code.asked = "quickOpen"
+        return
+    }
     if (shut != "") { close(app, shut) } else if (pick != "" && pick != app.tabNow) { go(app, pick) }
 }

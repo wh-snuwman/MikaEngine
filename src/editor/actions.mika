@@ -2,6 +2,9 @@
 import core.blocks
 import core.model
 import core.code
+import editor.tabs
+import editor.notes
+import editor.finder
 import editor.keymap
 import editor.args
 import editor.files
@@ -93,7 +96,13 @@ function shortcuts(Session app) -> void {
         // 코드를 쓰는 중에는 글의 되돌리기가 먼저다. 글에서 더 없으면 프로젝트의 되돌리기
         bool back = app.hit("undo")
         if (back || app.hit("redo") || u.focus == "code" && keymap.pressed(u.ctrl, u.shift, u.keys, 90)) {
-            if (u.focus == "code" && app.code.undo(back)) {
+            if (app.fileTab != "" && u.focus == "code") {
+                // 글 파일에서는 글만 되돌린다
+                if (app.code.undo(back)) {
+                    app.code.changed = false
+                    notes.touched(app)
+                }
+            } else if (u.focus == "code" && app.code.undo(back)) {
                 // 블록에도 바로 반영한다
                 app.code.changed = false
                 app.parseAt = time.now()
@@ -189,7 +198,9 @@ function appAct(Session app, string what) -> bool {
     } else if (what == "quit") {
         app.quit = true
     } else if (what == "closeTop") {
-        if (app.big) { app.big = false } else { app.layout.foldAll() }
+        if (app.big) { app.big = false } else if (app.tabNow != "" && app.tabNow in app.tabs) { tabs.close(app, app.tabNow) } else { app.layout.foldAll() }
+    } else if (what == "openFile") {
+        finder.openFiles(app)
     } else if (what == "run") {
         if (!app.running()) { player.play(app, false) }
     } else if (what == "restart") {

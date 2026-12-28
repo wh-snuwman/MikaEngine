@@ -332,6 +332,9 @@ class Script {
             return ",".join(out)
         }
         if (what == "popup") { return e.popup }
+        if (what == "filetab") { return e.fileTab == "" ? "no" : e.fileTab }
+        // disk:경로 -> 게임 폴더 파일의 글. 줄은 |로 잇는다
+        if (what.startsWith("disk:")) { return (file.read(e.folder + "/" + what[5:]) else "없음").replace("\r", "").replace("\n", "|") }
         // 열린 입력 칸: 블록:칸:안쪽 자리
         if (what == "editing") {
             if (e.popup != "arg") { return "none" }

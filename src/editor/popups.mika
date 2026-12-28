@@ -346,7 +346,7 @@ function keyHelp(Session app) -> void {
         "I  R  E\t만약, 반복, 무한 반복으로 감싸기", "O\t감싼 블록 풀기", "U\t떼어 두기 (실행 안 함)", "/\t설명 달기", "Ctrl+Delete\t아래까지 모두 삭제",
         "F\t고른 블록을 가운데로", "Q\t블록 정리", "1 ~ 9, 0\t블록 분류로 가기", "Enter\t코드에서 보기",
         "#코드에서", "Ctrl+Space\t자동 완성", "Ctrl+D\t같은 낱말 고르기", "Ctrl+Shift+D\t줄 복제", "Shift+Alt+F\t줄 맞추기",
-        "Shift+Alt+→\t고른 범위 넓히기", "F12\t정의로 가기", "Ctrl+P\t파일 빨리 열기", "Ctrl+W, Ctrl+Shift+T\t탭 닫기, 다시 열기", "Ctrl+PageUp/Down\t탭 넘기기"]
+        "Shift+Alt+→\t고른 범위 넓히기", "F12\t정의로 가기", "Ctrl+T, Ctrl+P\t파일 열기, 만들기", "Ctrl+W, Ctrl+Shift+T\t탭 닫기, 다시 열기", "Ctrl+PageUp/Down\t탭 넘기기"]
     list<string> right = ["#블록 바로 넣기", "Shift+I  R  E\t만약, 반복, 무한 반복", "Shift+W  V  M\t대기, 변수 바꾸기, 신호 전송", "Shift+L  T  S\t콘솔 로그, 말풍선, 효과음", "Shift+N  U  K\t시작 시, 매 프레임, 키 입력 시",
         "#어디서나", "F1\t이 표", app.keyHint("run") + "\t실행 / 정지", "Ctrl+Space\t블록 찾아 넣기", app.keyHint("undo") + " / " + app.keyHint("redo") + "\t되돌리기 / 다시 하기", app.keyHint("duplicate") + "\t복제",
         "Ctrl+1  2  3\t블록, 분할, 코드", "Ctrl+Tab\t다음 오브젝트", "Alt+1 ~ 9\t장면으로 가기", "F8\t다음 문제로",

@@ -6,6 +6,7 @@ from core.blocks import Spec
 from core.model import Obj
 from editor.ui import UI
 import editor.sync
+import editor.notes
 import editor.args
 import editor.funcbox
 import editor.tabs
@@ -83,8 +84,8 @@ function work(Session app, float x, float y, float w, float h) -> void {
     app.g.rect(x + w - 130.0, y, 130.0, 34.0, 0.0, app.t.bg)
     // 보기 바꾸기는 오른쪽 끝. 코드, 분할, 블록
     float modesX = x + w - 96.0
-    viewButtons(app, modesX, y + 4.0)
-    if (app.view < 2) {
+    if (app.fileTab == "") { viewButtons(app, modesX, y + 4.0) }
+    if (app.view < 2 && app.fileTab == "") {
         float toggleX = modesX - 30.0
         string title = app.paletteOpen ? "블록 목록 접기" : "블록 목록 열기"
         if (u.button(toggleX, y + 4.0, 28.0, 26.0, "≡", app.paletteOpen ? "pick" : "ghost")) {
@@ -98,6 +99,24 @@ function work(Session app, float x, float y, float w, float h) -> void {
     float top = y + 34.0
     float ch = h - 34.0
     load(app)
+    // 글 파일은 블록이 없으므로 보기와 상관없이 글만 넓게 보인다
+    if (app.fileTab != "") {
+        float ck = app.zoneOf("코드")
+        app.area("코드", x, top, w, ch)
+        u.enter(ck)
+        app.code.draw(x / ck, top / ck, w / ck, ch / ck)
+        u.leave()
+        // 탭이나 목록을 누른 것이 커서를 빼앗은 뒤에 준다
+        if (app.fileGrab && !u.down) {
+            app.fileGrab = false
+            u.focus = "code"
+        }
+        if (app.code.changed) { notes.touched(app) }
+        app.code.changed = false
+        app.code.moved = false
+        settle(app, app.zoneOf("블록"))
+        return
+    }
     float px = x
     float cw = w
     float cy = top
