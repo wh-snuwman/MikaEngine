@@ -19,7 +19,7 @@
   1. `session.mika`의 `Session`: 상태와 어디서나 쓰는 작은 동작
   2. 화면과 기능 파일: `Session app`을 받는 함수들. `stageview.stage(app, ...)`처럼 파일 이름을 붙여 부릅니다
   3. `editor.mika`의 `Editor : Session`: 화면 배치와 한 프레임
-- 화면: `chrome`(아이콘 단추, 탭, 파일 목록, 상태 줄), `tabs`(코드 영역의 파일 탭), `topbar`, `hierarchy`, `stageview`, `inspector`, `workspace`(블록과 코드), `dockview`(콘솔, 문제 창), `termview`(터미널, AI 창)
+- 화면: `chrome`(`src/assets/icons/workspace.ps1`로 생성하는 8열 3행 시트 `workspace.png`의 아이콘 단추, 탭, 파일 목록, 상태 줄), `tabs`(코드 영역의 파일 탭), `topbar`, `hierarchy`, `stageview`, `inspector`, `workspace`(블록과 코드), `dockview`(콘솔, 문제 창), `termview`(터미널, AI 창)
 - 창 배치: `layout.mika`(나눔과 탭의 구조, 크기 나누기, `data/layout.json` 저장), `docking.mika`(처음 배치의 크기, 탭 줄, 끌어 놓기, 경계), `floats.mika`(별도 창을 진짜 창으로 여닫기). 그리는 창은 `UI.turn`으로 바꾸고, 마우스는 한 번에 한 창(`UI.hand`)에만 있습니다. 새 창을 더하려면 `layout.names`와 처음 배치, `docking.cellOf`, `editor.mika`의 `body`에 적습니다
 - 창과 메뉴: `popups`, `preferences`, `objectbox`, `sourcebox`, `funcbox`, `finder`, `widgets`(틀)
 - 코드 편집기: `codeedit.mika`(글, 파일별 되돌리기, 자동 완성), 최근 프로젝트 목록: `recent.mika`
