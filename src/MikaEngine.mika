@@ -574,6 +574,8 @@ function grant(Game game, int window) -> void {
         } else if (window != 0 && w.kind == "alpha") {
             SetWindowLongA(window, -20, withBits(GetWindowLongA(window, -20), [524288], true))
             SetLayeredWindowAttributes(window, 0, int(minFloat(maxFloat(w.a, 0.0), 100.0) * 2.55 + 0.5), 2)
+        } else if (w.kind == "through") {
+            game.through = int(w.a)
         } else if (w.kind == "clear") {
             bool can = game.glass() && !game.space.on
             if (w.a > 0.5 && !can) { game.note(game.space.on ? "배경 투명은 2D 게임에서만 돼요" : "배경 투명을 쓰려면 편집기에서 게임을 저장하고 다시 빌드해 주세요") }
@@ -581,6 +583,35 @@ function grant(Game game, int window) -> void {
         }
     }
     game.wishes = []
+}
+// 창 너머 클릭: 마우스가 지금 자리에서 뒤의 프로그램에 닿아야 하면 창이 마우스를 받지 않게 한다.
+// 마우스 아래의 점을 읽으므로 그린 뒤, 화면에 내보내기 전에 부른다. box는 점 하나가 들어갈 자리
+function letThrough(Game game, int window, string box) -> void {
+    if (window == 0) { return }
+    int look = GetWindowLongA(window, -20)
+    bool now = withBits(look, [32], true) == withBits(look, [], true)
+    bool want = game.through == 2
+    if (game.through == 1 && game.seeThrough) {
+        // 누르고 있는 동안에는 바꾸지 않는다. 끌던 것이 창 뒤로 새지 않는다
+        if (game.input.down || game.input.rightHeld) { return }
+        int x = int(floor(graphics.mouseX()))
+        int y = int(floor(graphics.mouseY()))
+        int w = graphics.windowWidth()
+        int h = graphics.windowHeight()
+        if (x >= 0 && y >= 0 && x < w && y < h) {
+            // 알파가 첫 바이트에 오는 꼴로 읽는다. 0이면 글의 길이도 0이다
+            glReadPixels(x, h - 1 - y, 1, 1, 6408, 32821, box)
+            want = lstrlenA(box) == 0
+        }
+    }
+    if (want == now) { return }
+    if (want && withBits(look, [524288], true) != withBits(look, [], true)) {
+        // 뒤로 넘기려면 층이 있는 창이어야 한다. 불투명도 블록이 이미 만들었으면 그 값을 그대로 둔다
+        SetWindowLongA(window, -20, withBits(look, [524288], true))
+        SetLayeredWindowAttributes(window, 0, 255, 2)
+        look = GetWindowLongA(window, -20)
+    }
+    SetWindowLongA(window, -20, withBits(look, [32], want))
 }
 // 게임을 그린다. 비치는 창이면 색과 알파를 따로 두 번 그린다
 function paint(Game game, gfx.Gfx g, bool glass, float x, float y, float w, float h) -> void {
@@ -768,6 +799,7 @@ function run(Game game) -> void {
         game.input.warp(w / 2.0 * g.scale, h / 2.0 * g.scale, s * g.scale)
         last = now
         paint(game, g, glass, (w - sw) / 2.0, (h - sh) / 2.0, sw, sh)
+        if (alone) { letThrough(game, own, box) }
         graphics.swapBuffers()
     }
     game.tables.leave()

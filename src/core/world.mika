@@ -1288,6 +1288,9 @@ class Actor {
     function winTop() -> void { this.world.wish("top", "", 1.0, 0.0) }
     function winNotTop() -> void { this.world.wish("top", "", 0.0, 0.0) }
     function winOpacity(float percent) -> void { this.world.wish("alpha", "", percent, 0.0) }
+    function winThrough() -> void { this.world.wish("through", "", 1.0, 0.0) }
+    function winThroughAll() -> void { this.world.wish("through", "", 2.0, 0.0) }
+    function winThroughOff() -> void { this.world.wish("through", "", 0.0, 0.0) }
     function winClear() -> void { this.world.wish("clear", "", 1.0, 0.0) }
     function winSolid() -> void { this.world.wish("clear", "", 0.0, 0.0) }
     function winResizeOn() -> void { this.world.wish("resizable", "", 1.0, 0.0) }
@@ -1676,6 +1679,7 @@ class World {
         bool this.winFocus = true
         bool this.winMin = false
         bool this.winFull = false
+        int this.through = 0                    // 창 너머 클릭: 0 끄기, 1 비치는 자리만, 2 전부. exe에서만 켜진다
         bool this.seeThrough = false            // 배경색을 그리지 않아 창 뒤가 비친다. exe에서만 켜진다
         string this.ended = ""
         float this.endedAt = 0.0
