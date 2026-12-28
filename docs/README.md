@@ -46,7 +46,7 @@
 |---|---|
 | [구조](dev/ARCHITECTURE.md) | 구성요소와 파일마다의 역할 |
 | [협업 규칙](dev/COLLAB.md) | Claude와 Codex의 역할 나누기 |
-| [디자인 병합 인계](dev/DESIGN_HANDOFF.md) | 디자인 브랜치 병합 기록 |
+| [디자인 병합 인계](dev/DESIGN_HANDOFF.md) | 초기 디자인 브랜치의 병합 기록 |
 | [디자인 기획](design) | 작업 공간 시안, 3D 로드맵, 기획서 |
 
 ## 문서 만드는 규칙

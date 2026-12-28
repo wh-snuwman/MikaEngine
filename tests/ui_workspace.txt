@@ -41,6 +41,11 @@ shot ide_720
 tap 분할
 wait 6
 shot ide_split
+tap 블록_목록_접기
+wait 4
+shot ide_split_focus
+tap 블록_목록_열기
+wait 4
 tap 블록
 wait 6
 shot ide_blocks
