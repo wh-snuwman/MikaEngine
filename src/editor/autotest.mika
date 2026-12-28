@@ -45,6 +45,16 @@ function sheetText(tables.Sheet s, list<int> ids) -> string {
     string names = ",".join(s.columns.map(function(tables.Column c) -> string { return c.name }))
     return s.name + "(" + names + ")" + (out.len() > 0 ? " " : "") + "|".join(out)
 }
+// 쉼표로 이은 수들이 하나씩 1 이내로 같은가
+function near(string got, string want) -> bool {
+    list<string> a = got.split(",")
+    list<string> b = want.split(",")
+    if (a.len() != b.len()) { return false }
+    for i in (0..a.len() - 1) {
+        if (absInt((int(a[i]) else 100000) - (int(b[i]) else -100000)) > 1) { return false }
+    }
+    return true
+}
 class Script {
     function init(string path) {
         list<string> this.lines = []
@@ -753,7 +763,9 @@ store.Files want = store.filesOf(e.p, e.cat)
         } else if (op == "expect") {
             int after = line.indexOf(w[1]) + w[1].len()
             string want = w.len() > 2 ? line[after:].trim() : ""
-            this.check(w[1], this.value(e, w[1]), want)
+            string got = this.value(e, w[1])
+            // 화면 배율에 따라 둘러보기 자리가 1씩 다르게 반올림된다
+            this.check(w[1], w[1] == "look" && near(got, want) ? want : got, want)
         } else {
             this.check("명령", op, "아는 명령")
         }

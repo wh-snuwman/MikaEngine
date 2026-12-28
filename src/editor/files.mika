@@ -134,6 +134,20 @@ function finished(string done) -> string {
     string code = file.read(done) else ""
     return code.trim()
 }
+// 파일을 하나씩 검사해 오류 자리(at line N, column C)가 같은 첫 파일의 번호. 없으면 -1
+function sameError(list<string> paths, string place) -> int {
+    string dir = work()
+    string commands = "set NoDefaultCurrentDirectoryInExePath=1\r\nset \"MIKA_PATH=%~dp0..\\src\"\r\nif exist \"%~dp0..\\compiler\\bin\\mika.exe\" set \"PATH=%~dp0..\\compiler\\bin;%PATH%\""
+    string found = dir + "/probe.txt"
+    if (file.exists(found)) { file.remove(found) else false }
+    for i in (0..paths.len() - 1) {
+        // 찾으면 남은 것은 검사하지 않는다
+        commands += "\r\nmika --check ${quoted(paths[i])} > ${dir}\\probe.log 2>&1\r\nfindstr /c:\"${place}\" ${dir}\\probe.log >nul && ((echo ${i})> ${dir}\\probe.txt & goto :found)"
+    }
+    shell(commands + "\r\n:found")
+    string got = (file.read(found) else "").trim()
+    return got == "" ? -1 : int(got) else -1
+}
 // 게임 폴더를 exe로 만드는 명령. 경로는 엔진 폴더 기준이고, 게임 폴더만 전체 경로여도 된다
 function buildCommands(string folder, string exe, string log) -> string {
     string w = "%~dp0..\\"

@@ -1,0 +1,14 @@
+# 파일 이름이 없는 문법 오류: 같은 모양의 파일이 여럿이어도 틀린 오브젝트를 짚는다
+wait 10
+tap object:별3
+wait 5
+tap 코드
+wait 10
+code 9 this.
+wait 60
+# 다른 것을 골라 둬도 틀린 파일을 가리켜야 한다
+tap object:플레이어
+wait 30
+play
+wait 600
+expect trouble 게임 > 별3: 10번째 줄: 여기에 올 수 없는 글자예요: }
