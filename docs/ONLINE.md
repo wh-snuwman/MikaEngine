@@ -96,7 +96,49 @@ function handle(Request req) {
 - 다른 컴퓨터와는 **암호화 서버**를 씁니다. 서버가 열릴 때마다 새 접속 코드가 생기고, 손님은 그 코드의 서버에만 접속합니다.
   코드는 서버를 확인하는 것이지 손님을 가리는 암호가 아닙니다. 주소를 아는 누구나 접속할 수 있습니다.
 - `netHost`, `netHostPublic`, `netJoin`(wss:// 제외), TCP, UDP, 웹 서버는 암호화하지 않습니다. 믿는 내부망에서만 씁니다.
-- 로그인은 없습니다. 코드 `import MikaNet`에서는 `hostSecure(포트)`, `server.code`, `joinSecure(주소, 포트, 코드)`, `hostDomain(포트, 도메인)`.
-- 글 하나는 65536자까지, 손님은 64명까지, 꺼내지 않고 쌓이는 것은 4096개까지입니다. 넘으면 그 연결을 끊습니다.
+- 로그인은 직접 만듭니다. 아래 "로그인 만들기"를 보세요. 코드 `import MikaNet`에서는 `hostSecure(포트)`, `server.code`, `joinSecure(주소, 포트, 코드)`, `hostDomain(포트, 도메인)`.
+- 손님 수에는 제한이 없습니다. 이 컴퓨터 안에서 3000명까지 접속해 보았습니다. 실제 한계는 컴퓨터와 인터넷 속도가 정합니다.
+  위치 동기화는 같은 방의 모두에게 보내므로 사람이 많으면 방을 나눕니다.
+- 글 하나는 65536자까지입니다. 넘으면 그 연결을 끊습니다. 보낸 것을 받아 가지 않는 손님은 약 400만 자가 쌓이면 끊습니다. 그동안 서버와 다른 손님은 멈추지 않습니다.
+
+## 서버 지키기
+
+서버에서 씁니다. 서버를 열기 전에 정해도 됩니다. 0이면 제한이 없습니다.
+
+| 블록 | 코드 | 정하지 않으면 |
+|---|---|---|
+| 최대 접속 인원 | `this.netLimit(100)` | 제한 없음 |
+| 한 주소에서 몇 명까지 접속 | `this.netAddressLimit(10)` | 100명. 이 컴퓨터는 세지 않음 |
+| 클라이언트마다 1초에 메시지 몇 개까지 | `this.netRate(100)` | 500개. 넘친 것은 천천히 받음 |
+| 위치 동기화 최대 속도 | `this.netSpeed(600)` | 보지 않음 |
+| 클라이언트 차단 | `this.netBan(this.netWho())` | 서버를 닫을 때까지 같은 주소를 막음 |
+
+이것으로 막는 것은 도배와 자리 차지, 순간 이동입니다. 점수, 체력, 아이템, 명중은 게임마다 규칙이 다르므로 서버의 블록에서 직접 계산합니다.
+손님은 "점수 100점"이 아니라 "공격했다"를 보내고, 서버가 맞았는지 보고 점수를 올립니다. 인터넷 회선을 통째로 막는 공격(DDoS)은 게임이 막을 수 없습니다.
+
+## 로그인 만들기
+
+서버 오브젝트의 코드에서 `crypto`와 DB를 씁니다. 비밀번호는 `crypto.hashPassword`가 만든 글만 저장하고, 반드시 **암호화 서버**에서 받습니다.
+계산이 일부러 느리므로(약 0.15초) `async`로 뒤에서 하고, 결과를 목록에 넣어 `onUpdate`에서 꺼내 씁니다.
+
+```
+import crypto
+
+// init에서: list<string> this.done = [] 와 dict<int:string> this.who = {}
+function check(float who, string name, string pass, string saved) -> void {
+    bool good = crypto.checkPassword(pass, saved)      // 먼저 계산하고
+    this.done.push("${int(who)}|${name}|${good ? "1" : "0"}")   // 그다음에 넣는다
+}
+// onStart에서: 표 "계정"에 글 열 "이름", "비밀"
+this.onNetMessage("login", function() -> void {
+    this.dbFind("계정", "이름", "=", this.netField("name"))
+    if (this.dbFound() == 1) {
+        async this.check(this.netWho(), this.netField("name"), this.netField("pass"), this.dbGet(1, "비밀"))
+    } else { this.netReply("result", "no") }
+})
+```
+
+- 로그인한 손님의 번호와 이름을 `this.who`에 적어 두고, 다른 메시지는 여기에 있는 손님의 것만 처리합니다. 손님이 보낸 이름은 믿지 않습니다.
+- 나가면 `this.who`에서 지웁니다. 틀린 횟수를 세어 5번쯤이면 `netKick`이나 `netBan`을 합니다.
 - 남의 게임이 `MikaNet`이나 접속을 시작하는 통신 블록을 쓰면 편집기가 불러올 때 알립니다.
 - `var s = 조건 ? MikaNet.host(1) : MikaNet.host(2)`처럼 `?:`에 넣은 실패는 `s`에 담기지 않고 그 줄에서 바로 오류가 됩니다. 실패를 처리하려면 `if`로 나눠 씁니다.

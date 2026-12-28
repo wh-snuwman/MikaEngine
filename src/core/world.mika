@@ -1377,6 +1377,20 @@ class Actor {
     function netKick(float who) -> void {
         if (this.world.online.server != null) { this.world.online.server.kick(int(who)) }
     }
+    function netBan(float who) -> void { this.world.online.ban(int(who)) }
+    function netLimit(float n) -> void {
+        this.world.online.most = maxInt(int(n), 0)
+        this.world.online.protect()
+    }
+    function netAddressLimit(float n) -> void {
+        this.world.online.perAddress = maxInt(int(n), 0)
+        this.world.online.protect()
+    }
+    function netRate(float n) -> void {
+        this.world.online.perSecond = maxFloat(n, 0.0)
+        this.world.online.protect()
+    }
+    function netSpeed(float n) -> void { this.world.online.fastest = maxFloat(n, 0.0) }
     function netPut(string key, string value) -> void { this.world.online.put(key, value) }
     function netSendBag(string message) -> void { this.netSend(message, this.world.online.packBag()) }
     function netReplyBag(string message) -> void { this.netReply(message, this.world.online.packBag()) }
@@ -2024,8 +2038,11 @@ class World {
         bool serving = this.online.server != null
         if (e.kind == "message" && e.name == "@pos") {
             if (serving) {
-                this.online.sendRoom(this.online.roomOf(e.who), e.who, "@pos", "${e.who},${e.data}")
-                this.ghost(e.who, e.data.split(","))
+                // 손님이 보낸 것을 그대로 퍼뜨리지 않는다
+                string seat = this.online.seatOf(e.who, e.data)
+                if (seat == "") { return true }
+                this.online.sendRoom(this.online.roomOf(e.who), e.who, "@pos", "${e.who},${seat}")
+                this.ghost(e.who, seat.split(","))
             } else {
                 list<string> part = e.data.split(",")
                 if (part.len() > 1) { this.ghost(int(part[0]) else -1, part[1:]) }
@@ -2041,6 +2058,7 @@ class World {
                 this.unghost(e.who)
                 this.online.sendRoom(this.online.roomOf(e.who), e.who, "@gone", "${e.who}")
                 if (e.who in this.online.rooms) { this.online.rooms.remove(e.who) }
+                if (e.who in this.online.seats) { this.online.seats.remove(e.who) }
             } else {
                 for id in this.ghosts.keys() { this.unghost(id) }
             }
@@ -2051,7 +2069,7 @@ class World {
     function ghost(int id, list<string> part) -> void {
         if (this.ghostAs == "" || id < 0 || part.len() < 5) { return }
         if (!(id in this.ghosts) || this.ghosts[id].dead) {
-            if (this.ghosts.len() >= 64) { return }
+            if (this.ghosts.len() >= 5000) { return }
             Actor made = this.spawnAt(this.ghostAs, 0.0, 0.0)
             if (made == null) { return }
             made.physics = "none"

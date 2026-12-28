@@ -2,6 +2,8 @@
 //   net_test.exe
 import MikaNet
 import json
+import net
+from net import Socket
 from http import Request
 
 class T {
@@ -23,6 +25,12 @@ function gather(list<MikaNet.Event> into, function() -> list<MikaNet.Event> take
         for e in take() { into.push(e) }
         time.sleep(0.005)
     }
+}
+function maxOf(float a, float b) -> float { return a > b ? a : b }
+function many(string text, int n) -> string {
+    list<string> out = []
+    for i in (1..n) { out.push(text) }
+    return "".join(out)
 }
 function answered(MikaNet.Reply r) -> bool {
     float until = time.now() + 5.0
@@ -72,6 +80,85 @@ for kind in ["ws", "tcp"] {
     gather(ae, function() -> list<MikaNet.Event> { return a.events() }, 1)
     t.ok("${kind} 서버가 닫히면 안다", ae.len() == 1 && ae[0].kind == "leave" && a.closed && !a.send("x", "y"))
 }
+
+// 많은 손님과 나쁜 손님
+MikaNet.Host big = MikaNet.hostTcp("127.0.0.1", 0) else return
+list<MikaNet.Link> crowd = []
+for i in (1..150) { crowd.push(MikaNet.joinTcp("127.0.0.1", big.port)) }
+list<MikaNet.Event> ce = []
+gather(ce, function() -> list<MikaNet.Event> { return big.events() }, 150)
+t.ok("손님 150명 ${big.count()}", big.count() == 150)
+// 한꺼번에 붙으면 번호는 연결한 차례와 다를 수 있다
+crowd[0].send("나", "")
+list<MikaNet.Event> me = []
+gather(me, function() -> list<MikaNet.Event> { return big.events() }, 1)
+int first = me[0].who
+t.ok("손님의 주소", ce[0].host == "127.0.0.1" && big.address(1) == "127.0.0.1")
+big.most = 151
+var last1 = net.connect("127.0.0.1", big.port)
+Socket idle = last1 else null
+gather(ce, function() -> list<MikaNet.Event> { return big.events() }, 151)
+MikaNet.Link over = MikaNet.joinTcp("127.0.0.1", big.port)
+list<MikaNet.Event> oe = []
+gather(oe, function() -> list<MikaNet.Event> { return over.events() }, 2)
+t.ok("정한 수를 넘으면 받지 않는다", oe.len() == 2 && oe[1].kind == "leave" && big.count() == 151)
+// idle은 아무것도 읽지 않는다. 서버는 멈추지 않고 idle만 끊는다
+string heavy = many("가나다라", 5000)
+float began = time.now()
+float slowest = 0.0
+int k = 0
+while (k < 400 && big.count() == 151) {
+    float one = time.now()
+    big.send(151, "큰 것", heavy)
+    slowest = maxOf(slowest, time.now() - one)
+    k += 1
+    time.sleep(0.001)
+}
+float until3 = time.now() + 3.0
+while (big.count() == 151 && time.now() < until3) { time.sleep(0.01) }
+t.ok("읽지 않는 손님만 끊는다 ${big.count()} ${slowest}", big.count() == 150 && slowest < 0.5)
+idle.close()
+// 끊기 바로 전에 보낸 것은 닿는다
+crowd[0].events()
+big.send(first, "안녕히", "가세요")
+big.kick(first)
+list<MikaNet.Event> last2 = []
+gather(last2, function() -> list<MikaNet.Event> { return crowd[0].events() }, 2)
+t.ok("내보내기 전에 한 말 ${last2.len()} ${last2.len() > 0 ? last2[0].kind + last2[0].name : ""}", last2.len() == 2 && last2[0].name == "안녕히" && last2[1].kind == "leave")
+// 도배: 한 손님의 것만 늦어지고 다른 손님은 끊기지 않는다
+big.events()
+big.perSecond = 100.0
+for i in (1..2000) { crowd[1].send("도배", "x") }
+crowd[2].send("보통", "나")
+int spam = 0
+bool heard = false
+float until4 = time.now() + 1.0
+while (time.now() < until4) {
+    for e in big.events() {
+        if (e.name == "도배") { spam += 1 }
+        if (e.name == "보통") { heard = true }
+    }
+    time.sleep(0.01)
+}
+t.ok("도배는 천천히 받는다 ${spam}", heard && spam > 50 && spam < 1300 && big.count() == 149)
+// 글자를 바꿔 적은 긴 글을 푸는 시간
+string slashes = many("\\\n", 10000)
+crowd[3].send("긴 글", slashes)
+float began5 = time.now()
+bool same5 = false
+while (!same5 && time.now() - began5 < 3.0) {
+    for e in big.events() { if (e.name == "긴 글") { same5 = e.data == slashes } }
+    time.sleep(0.005)
+}
+t.ok("역슬래시가 많은 긴 글", same5)
+big.ban("127.0.0.1")
+float until6 = time.now() + 5.0
+while (big.count() > 0 && time.now() < until6) { time.sleep(0.01) }
+MikaNet.Link shut = MikaNet.joinTcp("127.0.0.1", big.port)
+list<MikaNet.Event> she = []
+gather(she, function() -> list<MikaNet.Event> { return shut.events() }, 2)
+t.ok("막은 주소", big.count() == 0 && she.len() == 2 && she[1].kind == "leave")
+big.close()
 
 // 암호화 서버: 코드가 맞아야 이어진다
 MikaNet.Host safe = MikaNet.hostSecure(0) else return

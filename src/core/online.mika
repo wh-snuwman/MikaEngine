@@ -30,6 +30,16 @@ function serveAsked(Online on, Request req) -> void {
     req.respond(q.answered ? q.status : 504, q.answered ? q.body : "게임이 답하지 않았어요") else false
 }
 
+// 손님이 마지막으로 알린 자리
+class Seat {
+    function init(float x, float y, float z) {
+        float this.x = x
+        float this.y = y
+        float this.z = z
+        float this.at = time.now()
+    }
+}
+
 class Online {
     function init() {
         MikaNet.Host this.server = null
@@ -49,6 +59,50 @@ class Online {
         dict<int:Asked> this.asked = {}
         list<int> this.pending = []
         int this.lastAsked = 0
+        // 서버를 지키는 값. 서버를 열기 전에 정해도 된다. 음수면 정하지 않은 것
+        int this.most = -1
+        int this.perAddress = -1
+        float this.perSecond = -1.0
+        float this.fastest = 0.0                // 위치 동기화로 1초에 움직일 수 있는 거리. 0이면 보지 않는다
+        dict<int:Seat> this.seats = {}
+    }
+    function protect() -> void {
+        if (this.server == null) { return }
+        if (this.most >= 0) { this.server.most = this.most }
+        if (this.perAddress >= 0) { this.server.perAddress = this.perAddress }
+        if (this.perSecond >= 0.0) { this.server.perSecond = this.perSecond }
+    }
+    function ban(int who) -> void {
+        if (this.server == null) { return }
+        string address = this.server.address(who)
+        // 이 컴퓨터의 주소를 막으면 서버 주인까지 막힌다. 그 손님만 끊는다
+        if (MikaNet.local(address)) { this.server.kick(who) } else { this.server.ban(address) }
+    }
+    // 손님이 보낸 자리. 숫자 다섯 개가 아니거나 너무 빨리 움직였으면 ""
+    function seatOf(int who, string data) -> string {
+        list<string> part = data.split(",")
+        if (part.len() != 5) { return "" }
+        list<float> n = []
+        for one in part {
+            var got = float(one)
+            if (got is error) { return "" }
+            float v = got
+            if (!(v > -1000000000.0 && v < 1000000000.0)) { return "" }
+            n.push(v)
+        }
+        if (this.fastest > 0.0) {
+            if (who in this.seats) {
+                Seat s = this.seats[who]
+                float dx = n[0] - s.x
+                float dy = n[1] - s.y
+                float dz = n[2] - s.z
+                // 통신이 늦어 몰려온 것까지 막지 않게 0.25초 치를 더 준다
+                float far = this.fastest * (time.now() - s.at + 0.25)
+                if (dx * dx + dy * dy + dz * dz > far * far) { return "" }
+            }
+            this.seats[who] = Seat(n[0], n[1], n[2])
+        }
+        return "${n[0]},${n[1]},${n[2]},${n[3]},${n[4] == 1.0 ? 1 : 0}"
     }
     function busy() -> bool { return this.server != null || this.link != null || this.socket != null || this.web != null || this.asking.len() > 0 }
 
@@ -59,6 +113,7 @@ class Online {
         MikaNet.Host made = null
         if (outside) { made = MikaNet.hostPublic(port) else null } else { made = MikaNet.host(port) else null }
         this.server = made
+        this.protect()
         this.error = made == null ? "서버를 열지 못했어요. 포트를 다른 게임이 쓰고 있을 수 있어요" : ""
         return made != null
     }
@@ -73,6 +128,7 @@ class Online {
         if (this.server != null && this.server.open && this.server.mode == "code" && (port == 0 || this.server.port == port)) { return true }
         this.close()
         this.server = MikaNet.hostSecure(port) else null
+        this.protect()
         this.error = this.server == null ? "암호화 서버를 열지 못했어요" : ""
         return this.server != null
     }
@@ -80,6 +136,7 @@ class Online {
         if (this.server != null && this.server.open && this.server.mode == "domain" && (port == 0 || this.server.port == port)) { return true }
         this.close()
         this.server = MikaNet.hostDomain(port, domain) else null
+        this.protect()
         this.error = this.server == null ? "서버를 열지 못했어요. ${domain}의 인증서가 Windows에 있는지 확인해 주세요" : ""
         return this.server != null
     }
@@ -95,6 +152,7 @@ class Online {
         if (this.server != null && this.server.open && this.server.kind == "tcp" && (port == 0 || this.server.port == port)) { return true }
         this.close()
         this.server = MikaNet.hostTcp("127.0.0.1", port) else null
+        this.protect()
         this.error = this.server == null ? "TCP 서버를 열지 못했어요" : ""
         return this.server != null
     }
@@ -243,6 +301,7 @@ class Online {
         this.socket = null
         this.web = null
         this.rooms = {}
+        this.seats = {}
         this.bag = {}
     }
 }

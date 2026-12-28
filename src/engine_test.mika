@@ -786,6 +786,19 @@ all_([hb, g1], function() -> bool { return g1.ghosts.len() == 0 })
 t.ok("고급 통신: 나가면 모습이 사라진다", g1.ghosts.len() == 0)
 for one in [hb, g1, g3] { one.stopAll() }
 
+// 서버를 지키는 블록
+Runner gd = open(`[{"name":"s","scripts":[{"op":"on_start","body":[{"op":"net_limit","args":[70]},{"op":"net_address_limit","args":[5]},{"op":"net_rate","args":[50]},{"op":"net_speed","args":[100]},{"op":"net_host_tcp","args":[0]}]},{"op":"on_net_join","body":[{"op":"set_var","args":["b","netAddress"]},{"op":"net_ban","args":["netWho"]}]}]}]`)
+run(gd, 3)
+t.ok("서버 보호: 서버를 열기 전에 정한 값", gd.online.server.most == 70 && gd.online.server.perAddress == 5 && gd.online.server.perSecond == 50.0)
+Runner gx = open(`[{"name":"g","scripts":[{"op":"on_start","body":[{"op":"net_join_tcp","args":["127.0.0.1",${gd.online.server.port}]}]}]}]`)
+all_([gd, gx], function() -> bool { return gx.online.link != null && gx.online.link.closed })
+t.ok("서버 보호: 차단 ${gd.vars["b"].text()}", gd.vars["b"].text() == "127.0.0.1" && gx.online.link.closed && gd.online.server.banned.len() == 0)
+t.same("서버 보호: 자리", gd.online.seatOf(1, "0,0,0,90,1"), "0,0,0,90,1")
+t.same("서버 보호: 순간 이동", gd.online.seatOf(1, "5000,0,0,0,0"), "")
+t.ok("서버 보호: 보통 걸음", gd.online.seatOf(1, "10,0,0,0,0") != "")
+t.same("서버 보호: 자리가 아닌 글", gd.online.seatOf(2, "0,0,0,0") + gd.online.seatOf(2, "nan,0,0,0,0") + gd.online.seatOf(2, "inf,0,0,0,0") + gd.online.seatOf(2, "a,b,c,d,e"), "")
+for one in [gd, gx] { one.stopAll() }
+
 // 고급 통신: TCP와 UDP
 Runner th = open(`[{"name":"s","scripts":[{"op":"on_start","body":[{"op":"net_host_tcp","args":[0]},{"op":"net_udp","args":[0]}]},{"op":"on_net_message","args":["hi"],"body":[{"op":"add_var","args":["a","number(netData)"]}]}]}]`)
 run(th, 3)

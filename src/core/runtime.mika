@@ -1047,6 +1047,11 @@ class Runner : World {
         else if (op == "net_room_send") { a.netRoomSend(this.str(c, 0, a), c.args[1].raw, this.str(c, 2, a)) }
         else if (op == "net_send_to") { a.netSendTo(this.num(c, 0, a), c.args[1].raw, this.str(c, 2, a)) }
         else if (op == "net_kick") { a.netKick(this.num(c, 0, a)) }
+        else if (op == "net_ban") { a.netBan(this.num(c, 0, a)) }
+        else if (op == "net_limit") { a.netLimit(this.num(c, 0, a)) }
+        else if (op == "net_address_limit") { a.netAddressLimit(this.num(c, 0, a)) }
+        else if (op == "net_rate") { a.netRate(this.num(c, 0, a)) }
+        else if (op == "net_speed") { a.netSpeed(this.num(c, 0, a)) }
         else if (op == "net_put") { a.netPut(this.str(c, 0, a), this.str(c, 1, a)) }
         else if (op == "net_send_bag") { a.netSendBag(raw) }
         else if (op == "net_reply_bag") { a.netReplyBag(raw) }

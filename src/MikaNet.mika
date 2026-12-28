@@ -22,7 +22,11 @@ from websocket import WebSocket
 // 한 번에 주고받는 글의 최대 길이와, 꺼내 가지 않고 쌓아 둘 수 있는 개수
 function longest() -> int { return 65536 }
 function deepest() -> int { return 4096 }
-function mostGuests() -> int { return 64 }
+// 손님 한 명이 서버에 쌓아 둘 수 있는 양. 넘으면 끊지 않고, 게임이 꺼내 갈 때까지 그 손님의 것만 받지 않는다
+function mostHeld() -> int { return 256 }
+function mostHeldBytes() -> int { return 1048576 }
+// 보냈는데 손님이 받아 가지 않은 양. 넘으면 그 손님을 끊는다
+function mostUnsent() -> int { return 4194304 }
 
 // 온 것 하나. kind는 "join" "message" "leave"
 class Event {
@@ -40,8 +44,27 @@ class Event {
 
 // 연결 하나. WebSocket과 TCP가 같은 모양이 되게 한다
 class Peer {
-    function init() {}
+    function init() {
+        // 아래는 서버가 손님마다 쓰는 것
+        int this.id = 0
+        string this.host = ""           // 손님의 주소
+        list<string> this.out = []      // 보낼 차례를 기다리는 글
+        int this.unsent = 0             // 그 크기
+        bool this.writing = false
+        bool this.ending = false        // 다 보내면 끊는다
+        bool this.gone = false
+        int this.held = 0               // 게임이 아직 꺼내 가지 않은 글
+        int this.heldBytes = 0
+        float this.credit = 0.0         // 지금 더 받을 수 있는 글의 수
+        float this.creditAt = time.now()
+    }
     function write(string text) -> bool { return false }
+    function writeAll(list<string> texts) -> bool {
+        for text in texts {
+            if (!this.write(text)) { return false }
+        }
+        return true
+    }
     function read() -> string { return error("닫힘") }
     function shut() -> void {}
 }
@@ -70,8 +93,10 @@ class TcpPeer : Peer {
         var sent = this.socket.send(text + "\n")
         return !(sent is error)
     }
+    function writeAll(list<string> texts) -> bool { return this.write("\n".join(texts)) }
     function read() -> string {
-        string text = this.socket.receiveLine() else return
+        // 줄을 끝내지 않고 계속 보내는 상대가 메모리를 채우지 못하게
+        string text = this.socket.receiveLineWithin(longest() * 4, 0.0) else return
         return text
     }
     function shut() -> void { this.socket.close() }
@@ -85,21 +110,25 @@ function unpack(int who, string text) -> Event {
     return Event("message", who, text[0:cut], text[cut + 1:])
 }
 function flat(string text) -> string { return text.replace("\\", "\\\\").replace("\r", "\\r").replace("\n", "\\n") }
+// flat의 반대. 글자를 하나씩 보면 긴 글에서 아주 느려지므로 역슬래시에서 잘라 잇는다
 function round_(string text) -> string {
-    string out = ""
-    int i = 0
-    int from_ = 0
-    while (i + 1 < text.len()) {
-        if (text[i] != "\\") {
-            i += 1
+    if (!("\\" in text)) { return text }
+    list<string> parts = text.split("\\")
+    list<string> out = [parts[0]]
+    int i = 1
+    while (i < parts.len()) {
+        string part = parts[i]
+        if (part == "") {
+            // 역슬래시 둘. 바로 뒤의 조각은 그대로다
+            out.push("\\")
+            if (i + 1 < parts.len()) { out.push(parts[i + 1]) }
+            i += 2
             continue
         }
-        string next = text[i + 1]
-        out += text[from_:i] + (next == "n" ? "\n" : (next == "r" ? "\r" : next))
-        i += 2
-        from_ = i
+        if (part.startsWith("n")) { out.push("\n" + part[1:]) } else if (part.startsWith("r")) { out.push("\r" + part[1:]) } else { out.push(part) }
+        i += 1
     }
-    return out + text[from_:]
+    return "".join(out)
 }
 
 // 온 것을 쌓아 두는 곳
@@ -107,6 +136,8 @@ class Inbox {
     function init() {
         list<Event> this.waiting = []
     }
+    // 서버는 손님마다 따로 세므로 전체 수는 막지 않는다
+    function add(Event e) -> void { this.waiting.push(e) }
     function put(Event e) -> bool {
         if (this.waiting.len() >= deepest()) { return false }
         this.waiting.push(e)
@@ -136,9 +167,50 @@ class Host {
         string this.mode = ""                   // "" 평문, "code" 접속 코드, "domain" 공인 인증서
         string this.code = ""                   // hostSecure의 접속 코드
         string this.certFile = ""
-        int this.shaking = 0                    // 암호화를 맺는 중인 손님 수
+        // 0이면 막지 않는다
+        int this.most = 0                       // 한꺼번에 접속할 수 있는 손님 수
+        int this.perAddress = 100               // 그 가운데 한 주소에서 오는 수. 이 컴퓨터는 세지 않는다
+        float this.perSecond = 500.0            // 손님 한 명에게서 1초에 받을 글. 넘친 것은 천천히 받는다
+        dict<string:int> this.near = {}         // 주소마다 지금 몇이 이어져 있는가
+        dict<string:bool> this.banned = {}      // 막은 주소
     }
-    function events() -> list<Event> { return this.inbox.take() }
+    function events() -> list<Event> {
+        list<Event> out = this.inbox.take()
+        for e in out {
+            if (e.kind == "message" && e.who in this.guests) {
+                Peer p = this.guests[e.who]
+                p.held -= 1
+                p.heldBytes -= e.name.len() + e.data.len()
+            }
+        }
+        return out
+    }
+    function address(int id) -> string { return id in this.guests ? this.guests[id].host : "" }
+    // 그 주소에서 온 손님을 모두 끊고 서버를 닫을 때까지 받지 않는다
+    function ban(string address) -> void {
+        if (address == "") { return }
+        this.banned[address] = true
+        for id in this.guests.keys() {
+            if (this.guests[id].host == address) { this.kick(id) }
+        }
+    }
+    // 보낼 것을 맡기고 바로 돌아온다. 받지 않는 손님 하나 때문에 게임이 멈추지 않는다
+    function push(int id, string text) -> bool {
+        Peer p = this.guests[id]
+        if (p.gone || p.ending) { return false }
+        if (p.out.len() >= deepest() || p.unsent + text.len() > mostUnsent()) {
+            p.gone = true
+            async hangUp(this, p)
+            return false
+        }
+        p.out.push(text)
+        p.unsent += text.len()
+        if (!p.writing) {
+            p.writing = true
+            async drain(this, p)
+        }
+        return true
+    }
     function count() -> int { return this.guests.keys().len() }
     function ids() -> list<int> { return this.guests.keys() }
     function packed(string name, string data) -> string {
@@ -147,22 +219,35 @@ class Host {
     // 손님 하나에게
     function send(int id, string name, string data) -> bool {
         if (!(id in this.guests)) { return false }
-        return this.guests[id].write(this.packed(name, data))
+        return this.push(id, this.packed(name, data))
     }
     function sendAll(string name, string data) -> void { this.sendOthers(0, name, data) }
     // 한 손님만 빼고. 채팅에서 말한 사람을 뺄 때
     function sendOthers(int but, string name, string data) -> void {
         string text = this.packed(name, data)
         for id in this.guests.keys() {
-            if (id != but) { this.guests[id].write(text) }
+            if (id != but) { this.push(id, text) }
         }
     }
     function kick(int id) -> void {
-        if (id in this.guests) { this.guests[id].shut() }
+        if (!(id in this.guests)) { return }
+        Peer p = this.guests[id]
+        if (p.ending) { return }
+        // 끊기 바로 전에 보낸 글은 닿게 한다
+        p.ending = true
+        if (p.writing) { async hangUpLater(this, p) } else { async hangUp(this, p) }
+    }
+    function writing() -> bool {
+        for id in this.guests.keys() {
+            if (this.guests[id].writing) { return true }
+        }
+        return false
     }
     function close() -> void {
         this.open = false
-        for id in this.guests.keys() { this.guests[id].shut() }
+        float until = time.now() + 0.5
+        while (this.writing() && time.now() < until) { time.sleep(0.005) }
+        for id in this.guests.keys() { async hangUp(this, this.guests[id]) }
         if (this.web != null) { this.web.close() }
         if (this.listener != null) { this.listener.close() }
         // 접속 코드 서버의 인증서와 개인 키는 한 번만 쓴다
@@ -173,17 +258,76 @@ class Host {
     }
 }
 
+// 멈춘 상대의 소켓은 닫는 데 오래 걸릴 수 있어서 목록에서 먼저 뺀다
+function hangUp(Host h, Peer p) -> void {
+    p.gone = true
+    if (p.id in h.guests) {
+        h.guests.remove(p.id)
+        Event left = Event("leave", p.id, "", "")
+        left.host = p.host
+        h.inbox.add(left)
+    }
+    p.shut()
+}
+function hangUpLater(Host h, Peer p) -> void {
+    time.sleep(3.0)
+    hangUp(h, p)
+}
+// 맡겨 둔 글을 차례대로 보낸다. 손님마다 따로 돌아서 느린 손님은 자기 것만 늦는다
+function drain(Host h, Peer p) -> void {
+    while (p.out.len() > 0 && !p.gone) {
+        list<string> texts = p.out
+        p.out = []
+        int size = 0
+        for text in texts { size += text.len() }
+        if (!p.writeAll(texts)) { p.gone = true }
+        p.unsent -= size
+    }
+    p.writing = false
+    if (p.ending || p.gone) { hangUp(h, p) }
+}
+// 1초에 받을 수를 넘긴 손님은 끊지 않고 천천히 받는다. 잠깐 몰아 보내는 것은 2초 치까지 봐준다
+function pace(Host h, Peer p) -> void {
+    if (h.perSecond <= 0.0) { return }
+    float now = time.now()
+    p.credit += (now - p.creditAt) * h.perSecond
+    if (p.credit > h.perSecond * 2.0) { p.credit = h.perSecond * 2.0 }
+    p.creditAt = now
+    p.credit -= 1.0
+    if (p.credit < 0.0) { time.sleep(0.0 - p.credit / h.perSecond) }
+}
+function local(string address) -> bool { return address == "127.0.0.1" || address == "::1" }
+// 새 연결을 받아도 되는가. 받았으면 끝날 때 leave_를 부른다
+function enter_(Host h, string address) -> bool {
+    if (!h.open || address in h.banned) { return false }
+    int n = h.near.get(address, 0)
+    if (h.perAddress > 0 && n >= h.perAddress && !local(address)) { return false }
+    h.near[address] = n + 1
+    return true
+}
+function leave_(Host h, string address) -> void {
+    int n = h.near.get(address, 0) - 1
+    if (n > 0) { h.near[address] = n } else if (address in h.near) { h.near.remove(address) }
+}
 // 손님 하나를 끊길 때까지 받는다
-function serveGuest(Host h, Peer p) -> void {
-    if (!h.open || h.count() >= mostGuests()) {
+function serveGuest(Host h, Peer p, string address) -> void {
+    if (!h.open || h.most > 0 && h.count() >= h.most || address in h.banned) {
         p.shut()
         return
     }
+    p.host = address
+    p.credit = h.perSecond * 2.0
+    p.creditAt = time.now()
     h.last += 1
     int id = h.last
+    p.id = id
     h.guests[id] = p
-    h.inbox.put(Event("join", id, "", ""))
-    while (h.open) {
+    Event came = Event("join", id, "", "")
+    came.host = address
+    h.inbox.add(came)
+    while (h.open && !p.gone) {
+        while (h.open && !p.gone && (p.held >= mostHeld() || p.heldBytes >= mostHeldBytes())) { time.sleep(0.005) }
+        pace(h, p)
         var got = p.read()
         if (got is error) { break }
         string text = got
@@ -193,14 +337,24 @@ function serveGuest(Host h, Peer p) -> void {
             int cut = text.indexOf("\t")
             e = cut < 0 ? Event("message", id, "", text) : Event("message", id, round_(text[0:cut]), round_(text[cut + 1:]))
         }
-        if (!h.inbox.put(e)) { break }
+        e.host = address
+        p.held += 1
+        p.heldBytes += e.name.len() + e.data.len()
+        h.inbox.add(e)
     }
-    p.shut()
-    h.guests.remove(id)
-    h.inbox.put(Event("leave", id, "", ""))
+    hangUp(h, p)
 }
 function runWs(Host h) -> void {
-    websocket.run(h.web, function(WebSocket ws) -> void { serveGuest(h, WsPeer(ws)) })
+    // 수는 이 모듈이 센다. 접속을 맺기 전에 몰려오는 것만 http 쪽이 막는다
+    h.web.maxConnections = 1000000
+    h.web.maxPerHost = 1000
+    h.web.maxPerMinute = 6000
+    websocket.run(h.web, function(WebSocket ws) -> void {
+        string address = Socket(ws.handle).peerHost()
+        if (!enter_(h, address)) { return }
+        serveGuest(h, WsPeer(ws), address)
+        leave_(h, address)
+    })
 }
 function runTcp(Host h) -> void {
     while (h.open) {
@@ -210,26 +364,27 @@ function runTcp(Host h) -> void {
             continue
         }
         Socket socket = got
-        if (h.certFile == "") { async serveGuest(h, TcpPeer(socket)) } else { async secureGuest(h, socket) }
+        async tcpGuest(h, socket)
     }
 }
-// 암호화를 맺은 손님만 들인다. 맺는 중인 수에도 한도를 둔다
-function secureGuest(Host h, Socket socket) -> void {
-    if (h.shaking >= mostGuests()) {
+// 암호화 서버면 암호화를 맺은 손님만 들인다. 맺는 중인 것도 그 주소의 수에 들어간다
+function tcpGuest(Host h, Socket socket) -> void {
+    string address = socket.peerHost()
+    if (!enter_(h, address)) {
         socket.close()
         return
     }
-    h.shaking += 1
-    var secured = socket.startTlsServer(h.certFile)
-    h.shaking -= 1
-    if (secured is error) {
-        socket.close()
-        return
+    bool good = true
+    if (h.certFile != "") {
+        var secured = socket.startTlsServer(h.certFile)
+        good = !(secured is error)
     }
-    serveGuest(h, TcpPeer(socket))
+    if (good) { serveGuest(h, TcpPeer(socket), address) } else { socket.close() }
+    leave_(h, address)
 }
 function openWs(string address, int port) -> Host {
     Server web = websocket.listen(address, port) else return
+    web.allowPlain = true       // 밖에 여는 것은 hostPublic을 부른 쪽이 고른 일이다
     web.allowPlain = true     // 게임 서버는 내부망에서 평문으로 접속을 받는다
     Host h = Host("ws")
     h.web = web

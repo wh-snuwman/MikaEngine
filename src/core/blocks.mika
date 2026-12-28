@@ -98,7 +98,7 @@ function reporters() -> list<Reporter> {
     for row in [["loadData(\"best\", 0)", "저장한 값"], ["loadText(\"name\", \"\")", "저장한 글"], ["\"a,b\".split(\",\")", "나눠서 목록으로"], ["\", \".join([\"a\", \"b\"])", "목록을 글자로"], ["[3, 1, 2][0]", "목록의 값"], ["[3, 1, 2].index(1)", "목록에서 값의 번호"], ["[3, 1, 1].count(1)", "목록에서 값의 개수"], ["{\"a\": 1}.get(\"a\", 0)", "사전에서 꺼내기"], ["{\"a\": 1}.keys()", "사전의 이름들"], ["{\"a\": 1}.values()", "사전의 값들"]] { out.push(Reporter("데이터", row[0], row[1])) }
     for row in [["mika(1 + 2)", "Mika 식 그대로. 컴파일해서 실행한다"]] { out.push(Reporter("Mika", row[0], row[1])) }
     for row in [["netData", "통신으로 받은 글"], ["netWho", "보낸 손님 번호"], ["netCount", "접속한 손님 수"], ["netCode", "접속 코드"], ["netOnline", "연결되어 있는지"], ["netError", "통신 문제"], ["netStatus", "웹 답의 상태 번호"]] { out.push(Reporter("통신", row[0], row[1])) }
-    for row in [["netField(\"name\")", "받은 묶음의 값"], ["netRoom", "보낸 손님의 방"], ["netRoomCount(\"1\")", "방의 손님 수"], ["netPath", "웹 요청 경로"], ["netQuery(\"name\")", "웹 요청의 값"], ["netAddress", "UDP 보낸 주소"], ["netPort", "UDP 보낸 포트"]] { out.push(Reporter("고급 통신", row[0], row[1])) }
+    for row in [["netField(\"name\")", "받은 묶음의 값"], ["netRoom", "보낸 손님의 방"], ["netRoomCount(\"1\")", "방의 손님 수"], ["netPath", "웹 요청 경로"], ["netQuery(\"name\")", "웹 요청의 값"], ["netAddress", "보낸 손님의 주소"], ["netPort", "UDP 보낸 포트"]] { out.push(Reporter("고급 통신", row[0], row[1])) }
     for row in [["dbFound", "찾은 행이 몇 개인지"], ["dbGet(1, \"이름\")", "찾은 행의 값. 1이 첫 번째 행"], ["dbNumber(1, \"점수\")", "찾은 행의 값을 숫자로"], ["dbRow(1)", "찾은 행 전체. 메시지로 보내면 받는 쪽이 netField로 읽는다"],
             ["dbRows(\"플레이어\")", "표의 행이 모두 몇 개인지"], ["dbSum(\"점수\")", "찾은 행들의 합계"], ["dbAverage(\"점수\")", "찾은 행들의 평균"], ["dbMax(\"점수\")", "찾은 행들 가운데 가장 큰 값"], ["dbMin(\"점수\")", "찾은 행들 가운데 가장 작은 값"],
             ["dbLast", "마지막에 추가한 행의 번호"], ["dbError", "DB 문제. 잘 되었으면 빈 글"]] { out.push(Reporter("DB", row[0], row[1])) }
@@ -461,6 +461,11 @@ class Catalog {
         this.add("net_room_send", c, "netRoomSend", "방 {0} 에 {1} 전송  데이터 {2}", [p("text", "1"), p("word", "hello"), p("text", "안녕")], 0, "서버에서, 그 방의 모두에게")
         this.add("net_send_to", c, "netSendTo", "클라이언트 {0} 에 {1} 전송  데이터 {2}", [p("num", "1"), p("word", "hello"), p("text", "안녕")], 0, "서버에서")
         this.add("net_kick", c, "netKick", "클라이언트 {0} 연결 해제", [p("num", "1")], 0, "서버에서")
+        this.add("net_ban", c, "netBan", "클라이언트 {0} 차단", [p("num", "1")], 0, "서버에서. 연결을 끊고, 서버를 닫을 때까지 같은 주소의 접속을 받지 않는다")
+        this.add("net_limit", c, "netLimit", "최대 접속 인원 {0}명", [p("num", "100")], 0, "서버에서. 정하지 않거나 0이면 제한이 없다")
+        this.add("net_address_limit", c, "netAddressLimit", "한 주소에서 {0}명까지 접속", [p("num", "10")], 0, "서버에서. 한 사람이 자리를 다 차지하지 못하게 한다. 정하지 않으면 100, 0이면 제한이 없다. 같은 집이나 학교는 주소가 같다")
+        this.add("net_rate", c, "netRate", "클라이언트마다 1초에 메시지 {0}개까지", [p("num", "100")], 0, "서버에서. 넘친 것은 버리지 않고 천천히 받는다. 정하지 않으면 500, 0이면 제한이 없다")
+        this.add("net_speed", c, "netSpeed", "위치 동기화 최대 속도 {0}", [p("num", "600")], 0, "서버에서. 1초에 이 거리보다 멀리 움직인 위치는 믿지 않고 버린다. 순간 이동과 속도 핵을 막는다. 0이면 보지 않는다")
         this.add("net_put", c, "netPut", "패킷에 {0} = {1} 추가", [p("text", "name"), p("text", "값")], 0, "여러 값을 한 번에 보낼 때. 받는 쪽은 netField(이름)으로 읽는다")
         this.add("net_send_bag", c, "netSendBag", "패킷 {0} 전송", [p("word", "state")], 0, "손님은 서버에게, 서버는 모든 손님에게. 보내면 묶음은 빈다")
         this.add("net_reply_bag", c, "netReplyBag", "송신자에게 패킷 {0} 전송", [p("word", "state")], 0, "서버에서")
