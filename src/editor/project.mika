@@ -25,13 +25,24 @@ function convert(string folder, Catalog cat) -> Project {
     file.remove(folder + "/project.json") else return
     return p
 }
+function isOld(string folder) -> bool {
+    return file.exists(folder + "/project.json") && !(file.exists(folder + "/project.mika") && file.exists(folder + "/main.mika"))
+}
 function openFolder(string folder, Catalog cat) -> Project {
-    if (file.exists(folder + "/project.mika")) { return store.loadFolder(folder, cat) }
+    // 예전 형식을 바꾸다 끊겼으면 main.mika가 아직 없다. 처음부터 다시 바꾼다
+    if (!isOld(folder)) { return store.loadFolder(folder, cat) }
     return convert(folder, cat)
 }
 
 function open(Session app, string folder) -> bool {
-    bool old = !file.exists(folder + "/project.mika")
+    // 먼저 저장한다. 지금 연 프로젝트를 다시 열 때 저장하지 않은 것이 옛 내용으로 바뀌지 않게 한다
+    if (app.folder != "") {
+        app.parseAt = app.parseAt > 0.0 ? 1.0 : 0.0
+        sync.readCode(app)
+        record(app)
+        if (!saving.leave(app)) { return false }
+    }
+    bool old = isOld(folder)
     var got = openFolder(folder, app.cat)
     if (got is error) {
         app.say("열 수 없어요: " + got.message)
@@ -39,7 +50,11 @@ function open(Session app, string folder) -> bool {
     }
     Project p = got
     player.stop(app)
-    saving.save(app)
+    app.saveAt = 0.0
+    app.unsaved = false
+    app.leaveOf = ""
+    app.watchSaid = ""
+    app.trusted = ""
     app.folder = folder
     app.console = []
     setProject(app, p)
@@ -66,12 +81,21 @@ function open(Session app, string folder) -> bool {
     if (old) { app.print_("info", "예전 형식의 게임을 Mika 파일로 바꿨어요. 원본: ${folder}/project.old.json") }
     return true
 }
-function readDisk(Session app) -> void {
+// 지금 파일에 있는 내용을 적어 둔다. 저장하면 바뀔 파일이 있으면 true
+function readDisk(Session app) -> bool {
     app.disk = {}
-    for path in store.filesOf(app.p, app.cat).paths {
-        string text = file.read(app.folder + "/" + path) else ""
-        if (text != "") { app.disk[path] = text }
+    bool differ = false
+    store.Files f = store.filesOf(app.p, app.cat)
+    for path in f.paths {
+        if (!file.exists(app.folder + "/" + path)) {
+            differ = true
+            continue
+        }
+        // 읽지 못한 파일도 ""로 적어 둔다. 다시 읽히면 watch가 알아챈다
+        app.disk[path] = file.read(app.folder + "/" + path) else ""
+        differ = differ || app.disk[path] != "" && app.disk[path].replace("\r", "") != f.text[path]
     }
+    return differ
 }
 function setProject(Session app, Project p) -> void {
     app.p = p
@@ -247,15 +271,24 @@ function watch(Session app) -> void {
     app.lookAt = time.now() + 1.0
     var got = store.loadFolder(app.folder, app.cat)
     if (got is error) {
-        for path in app.disk { app.disk[path] = file.read(app.folder + "/" + path) else app.disk[path] }
-        app.print_("problem", "바깥에서 바뀐 파일을 읽을 수 없어요: " + got.message)
+        // 아는 내용은 그대로 둔다. 새 내용을 아는 것으로 적으면 다음 저장이 그것을 옛 내용으로 덮는다
+        app.lookAt = time.now() + 3.0
+        if (app.watchSaid != got.message) { app.print_("problem", "바깥에서 바뀐 파일을 읽을 수 없어요: " + got.message) }
+        app.watchSaid = got.message
         return
     }
     string old = app.picked
+    app.watchSaid = ""
     setProject(app, got)
-    readDisk(app)
+    bool differ = readDisk(app)
     app.picked = old
     if (app.obj() == null) { app.pickFirst() }
-    app.touched = true
+    // 되돌릴 수 있게 올린다. 파일에서 막 읽었으니 저장은 다르게 적힐 것이 있을 때만 한다
+    record(app)
+    if (!differ || !app.set.on("autosave")) {
+        app.unsaved = false
+        app.saveAt = 0.0
+        app.warmAt = time.now() + 1.2
+    }
     app.say("바깥에서 바뀐 파일을 불러왔어요")
 }

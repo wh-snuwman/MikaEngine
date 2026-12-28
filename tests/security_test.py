@@ -44,6 +44,15 @@ for name, line in {"실행": 'os.run("cmd")', "바깥 장면": 'import "scenes/.
     code, said = risks("나쁜 main " + name, {"main.mika": mine + line + "\n"})
     ok("고친 main.mika를 찾는다: " + name, code == 1 and "main.mika" in said, (code, said))
 
+# 읽지 못하는 파일이 있어도 맞추기(--sync)가 그 파일을 비우거나 장면에서 오브젝트를 빼지 않는다
+for name, path, data in (("오브젝트", "scenes/게임/별.mika", b"// \x00\nclass Star {}\n"), ("빈 장면", "scenes/게임/_scene.mika", b"")):
+    at = os.path.join(temp, "sync " + name)
+    shutil.copytree(os.path.join(root, "samples", "별 받기"), at)
+    main = open(os.path.join(at, "main.mika"), "rb").read()
+    open(os.path.join(at, path), "wb").write(data)
+    p = subprocess.run([editor, "--sync", at], cwd=root, capture_output=True, encoding="utf-8", errors="replace", timeout=200)
+    ok("읽지 못한 파일을 덮어쓰지 않는다: " + name, p.returncode == 1 and open(os.path.join(at, path), "rb").read() == data and open(os.path.join(at, "main.mika"), "rb").read().replace(b"\r", b"") == main.replace(b"\r", b""), p.stdout[-300:])
+
 # 망가지거나 일부러 꼬아 둔 파일을 열어도 편집기가 꺼지거나 멈추지 않는다
 start = 'import MikaEngine\nfrom project import Vars\n\nclass Star : MikaEngine.GameObject {\n    function init(Vars vars)'
 rest = ' {\n        super.init("별", "star")\n        Vars this.vars = vars\n    }\n    function scripts() -> void {\n        this.onStart(function() -> void {\n'

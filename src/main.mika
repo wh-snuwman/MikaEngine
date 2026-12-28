@@ -74,12 +74,13 @@ while (i < args.len()) {
 
 // 설정과 창 배치는 data 폴더에 둔다. 예전 자리에 있으면 옮긴다
 if (!file.exists("data")) { file.mkdir("data") else false }
+bool home = file.exists("src/MikaEngine.mika")     // 다른 폴더에서 켰으면 그 폴더의 파일은 건드리지 않는다
 for name in ["settings.json", "layout.json"] {
-    if (file.exists(name) && !file.exists("data/" + name)) { MoveFileExA(name, "data/" + name, 0) }
+    if (home && file.exists(name) && !file.exists("data/" + name)) { MoveFileExA(name, "data/" + name, 0) }
 }
 // 쓰는 사람이 볼 일 없는 것은 탐색기에서 숨긴다(2 = 숨김). 없는 이름은 그냥 넘어간다
-for name in ["data", "bin", "compiler", "src", "tests", "tools", ".claude", ".mika", ".gitignore", "AGENTS.md"] {
-    SetFileAttributesA(name, 2)
+for name in ["data", "bin", "compiler", "src", "tests", "tools", ".claude", ".mika"] {
+    if (home) { SetFileAttributesA(name, 2) }
 }
 var app = editor.Editor(script != "")
 if (!app.g.ok) {
@@ -91,7 +92,14 @@ app.start(folder)
 var test = autotest.Script(script)
 var shown = view.View()
 var pace = idle.Pace()
-while (!graphics.shouldClose() && !app.quit) {
+function leaving(editor.Editor app, string script) -> bool {
+    if (!graphics.shouldClose() && !app.quit) { return false }
+    if (script != "" || app.mayLeave()) { return true }
+    graphics.cancelClose()
+    app.quit = false
+    return false
+}
+while (!leaving(app, script)) {
     pace.listen()
     graphics.pollEvents()
     if (script != "") {

@@ -69,3 +69,19 @@ expect trouble no
 stop
 until native no
 expect trouble no
+# 컴퓨터의 파일을 다루는 코드는 처음 한 번 멈추고 알린다. 다시 누르면 켜지고, 그 뒤로는 묻지 않는다
+stop
+wait 20
+code 15 print(file.exists("x"))
+wait 25
+play
+wait 12
+expect native no
+expect status 컴퓨터의 파일이나 프로그램을 다룰 수 있는 코드가 있어요. 믿을 수 있으면 실행을 한 번 더 누르세요
+play
+until native yes
+until child yes
+stop
+wait 20
+play
+until native yes

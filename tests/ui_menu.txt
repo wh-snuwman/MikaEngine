@@ -120,6 +120,14 @@ rtap object:몬스터
 tap menu:삭제
 wait 90
 expect unsaved yes
+# 저장하지 않은 채 같은 프로젝트를 다시 열어도 고친 것이 남는다
+expect objects 16
+reopen
+wait 5
+expect objects 16
+expect unsaved no
+expect saved yes
+pick 플레이어
 ctrl 82
 expect unsaved no
 expect saved yes

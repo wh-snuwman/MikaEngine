@@ -7,6 +7,7 @@ import MikaMath
 extern function glEnable(int) -> int
 extern function glDisable(int) -> int
 extern function glScissor(int, int, int, int) -> int
+extern function glColorMask(int, int, int, int) -> int
 extern function glfwInit() -> int
 extern function glfwWindowHint(int, int) -> int
 extern function GetDpiForSystem() -> int
@@ -123,6 +124,11 @@ class Sheet3D {
     }
 }
 
+// 다음에 여는 창의 배경이 비칠 수 있게 한다. 창을 연 뒤에는 바꿀 수 없다
+function glass() -> void {
+    glfwInit()
+    glfwWindowHint(131082, 1)
+}
 class Gfx {
     // quiet: 다른 창의 입력을 뺏지 않고 연다 (자동 시험용)
     function init(int w, int h, string title, bool quiet) {
@@ -354,12 +360,31 @@ void main() {
         return c
     }
 
+    // 배경이 ""이면 비워 둔다. 비치는 창에서 쓴다
     function begin(string background) -> void {
         this.time = time.now()
         if (this.still) { return }
-        Color c = this.color(background)
-        graphics.clear(c.r, c.g, c.b, 1.0)
+        if (background == "") {
+            graphics.clear(0.0, 0.0, 0.0, 0.0)
+        } else {
+            Color c = this.color(background)
+            graphics.clear(c.r, c.g, c.b, 1.0)
+        }
         graphics.setUniform1f(this.shape, "u_time", this.time)
+    }
+
+    // 비치는 창에서 어디가 얼마나 가려지는지는 그림의 투명도(알파)로 정해진다.
+    // 보통의 섞기로는 겹친 곳의 알파가 틀리므로 색과 알파를 따로 그린다. 순서: begin(""), onlyDraw("color"), 그리기, onlyDraw("alpha"), 다시 그리기, onlyDraw("")
+    function onlyDraw(string which) -> void {
+        int color = which == "alpha" ? 0 : 1
+        glColorMask(color, color, color, which == "color" ? 0 : 1)
+        graphics.setBlendMode(1 - color)
+    }
+    // 비칠 수 있는 창을 비치지 않게. 반투명한 그림이 남긴 알파를 모두 채운다
+    function seal() -> void {
+        glColorMask(0, 0, 0, 1)
+        graphics.clear(0.0, 0.0, 0.0, 1.0)
+        glColorMask(1, 1, 1, 1)
     }
 
     // 가운데 좌표, 전체 크기. deg는 반시계 방향 각도

@@ -337,7 +337,7 @@ class Writer {
         }
     }
 
-    function num(float v) -> string { return "${model.numValue(v)}" }
+    function num(float v) -> string { return model.numCode(v) }
     function object() -> string {
         Obj o = this.o
         this.line(0, "import MikaEngine")

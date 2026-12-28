@@ -57,6 +57,11 @@ function shell(string commands) -> bool {
 // 배치 파일에 넣을 경로. 따옴표와 줄바꿈은 경로에 올 수 없고, 두면 뒤가 명령으로 실행된다
 function inBatch(string path) -> string { return path.replace("\"", "").replace("\r", "").replace("\n", "").replace("%", "%%") }
 function quoted(string path) -> string { return "\"" + inBatch(path).replace("/", "\\") + "\"" }
+// 엔진 폴더의 전체 경로
+function home() -> string {
+    if (!shell("cd > " + work() + "\\home.txt")) { return "" }
+    return (file.read(work() + "/home.txt") else "").trim()
+}
 function copy(string source, string target) -> bool { return shell("copy /y ${quoted(source)} ${quoted(target)} >nul") }
 function copyFolder(string source, string target) -> bool {
     return shell("xcopy /e /i /y /q ${quoted(source)} ${quoted(target)} >nul")

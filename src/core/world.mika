@@ -1287,6 +1287,9 @@ class Actor {
     function winCenter() -> void { this.world.wish("center", "", 0.0, 0.0) }
     function winTop() -> void { this.world.wish("top", "", 1.0, 0.0) }
     function winNotTop() -> void { this.world.wish("top", "", 0.0, 0.0) }
+    function winOpacity(float percent) -> void { this.world.wish("alpha", "", percent, 0.0) }
+    function winClear() -> void { this.world.wish("clear", "", 1.0, 0.0) }
+    function winSolid() -> void { this.world.wish("clear", "", 0.0, 0.0) }
     function winResizeOn() -> void { this.world.wish("resizable", "", 1.0, 0.0) }
     function winResizeOff() -> void { this.world.wish("resizable", "", 0.0, 0.0) }
     function winCursorHide() -> void { this.world.wish("cursor", "", 1.0, 0.0) }
@@ -1673,6 +1676,7 @@ class World {
         bool this.winFocus = true
         bool this.winMin = false
         bool this.winFull = false
+        bool this.seeThrough = false            // 배경색을 그리지 않아 창 뒤가 비친다. exe에서만 켜진다
         string this.ended = ""
         float this.endedAt = 0.0
         int this.lastId = 0
@@ -3352,7 +3356,7 @@ class World {
         if (this.space.on) { this.space.draw(g, x, y, w, h) }
         float z = s * this.zoom
         g.clip(x, y, w, h)
-        if (!this.space.on && this.desk.len() == 0) { g.rect(x, y, w, h, 0.0, this.background) }
+        if (!this.space.on && this.desk.len() == 0 && !this.seeThrough) { g.rect(x, y, w, h, 0.0, this.background) }
         float mx = x + w / 2.0
         float my = y + h / 2.0
         float cx = mx - this.camX * z

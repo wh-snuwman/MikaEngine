@@ -1020,6 +1020,9 @@ class Runner : World {
         else if (op == "win_center") { a.winCenter() }
         else if (op == "win_top") { a.winTop() }
         else if (op == "win_not_top") { a.winNotTop() }
+        else if (op == "win_alpha") { a.winOpacity(this.num(c, 0, a)) }
+        else if (op == "win_clear") { a.winClear() }
+        else if (op == "win_solid") { a.winSolid() }
         else if (op == "win_resize_on") { a.winResizeOn() }
         else if (op == "win_resize_off") { a.winResizeOff() }
         else if (op == "win_cursor_hide") { a.winCursorHide() }

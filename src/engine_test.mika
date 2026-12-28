@@ -23,7 +23,7 @@ import editor.ime
 import editor.keymap
 from core.model import Project, Scene, Obj
 from core.runtime import Runner
-from core.world import Actor
+from core.world import Actor, Wish
 
 class T {
     function init() {
@@ -634,6 +634,49 @@ if (evil is error) { t.ok("이상한 장면을 읽는다: ${evil.message}", fals
 }
 t.same("폴더 밖의 파일을 덮어쓰지 않는다", file.read(".mika/victim.mika") else "", "keep")
 
+// 저장이 멀쩡한 파일을 지우지 않는다
+function guardSave() -> string {
+    blocks.Catalog cat = blocks.Catalog()
+    Project p = model.parseProject(`{"name":"k","variables":{},"scenes":[{"name":"s","objects":[{"name":"가"},{"name":"나"},{"name":"_scene"}]}]}`) else null
+    dict<string:string> disk = {}
+    string at = ".mika/keep/scenes/s/"
+    for d in ["_scene", "_scene_", "가", "나", "다"] { if (file.exists(at + d + ".mika")) { file.remove(at + d + ".mika") else false } }
+    if (file.isDir(".mika/kept/keep")) { for n in file.list(".mika/kept/keep") else [] { file.remove(".mika/kept/keep/" + n) else false } }
+    list<string> out = []
+    store.save(".mika/keep", store.filesOf(p, cat), disk) else false
+    Project again = store.loadFolder(".mika/keep", cat) else null
+    out.push("_scene ${again.scenes[0].objects.len()} ${again.scenes[0].objects[2].broken == ""}")
+    // 바깥에서 고친 것을 덮어쓸 때는 따로 남긴다
+    file.write(at + "가.mika", "// 남이 고침\n") else false
+    p.scenes[0].objects[0].x = 5.0
+    store.Files f = store.filesOf(p, cat)
+    store.save(".mika/keep", f, disk) else false
+    out.push("남김 ${f.kept.len()} ${(f.kept.len() > 0 ? file.read(f.kept[0]) else "" : "").trim()}")
+    // 편집기가 모르는 새 파일도 마찬가지다
+    file.write(at + "다.mika", "// 새 파일\n") else false
+    p.scenes[0].objects[1].name = "다"
+    f = store.filesOf(p, cat)
+    store.save(".mika/keep", f, disk) else false
+    out.push("새 파일 ${f.kept.len()}")
+    // 읽지 못한 오브젝트는 열어도 저장이 그 파일을 비우지 않는다
+    file.write(at + "가.mika", "") else false
+    again = store.loadFolder(".mika/keep", cat) else null
+    file.write(at + "가.mika", "// 돌아온 내용\n") else false
+    dict<string:string> blank = {}
+    store.save(".mika/keep", store.filesOf(again, cat), blank) else false
+    out.push((file.read(at + "가.mika") else "").trim())
+    // 장면을 읽지 못하면 열지 않는다
+    file.write(at + "_scene.mika", "") else false
+    var got = store.loadFolder(".mika/keep", cat)
+    out.push(got is error ? "안 엶" : "엶")
+    return "; ".join(out)
+}
+t.same("저장이 파일을 잃지 않는다", guardSave(), "_scene 3 true; 남김 1 // 남이 고침; 새 파일 1; // 돌아온 내용; 안 엶")
+string long = "가"
+while (long.len() < 300) { long += long }
+t.same("긴 이름의 파일", "${store.safe(long).len()}", "80")
+t.same("큰 수와 작은 수의 코드", "${model.numCode(1.5)} ${model.numCode(-3.0)} ${model.numCode(20000000000000000.0)} ${model.numCode(-0.00000015)}", "1.5 -3 20000000000000000 -0.00000015")
+
 file.write(".mika/evil/mika.bat", "@echo hit> \"%~dp0..\\hit.txt\"\r\n") else false
 file.write(".mika/evil/main.mika", "print(1)\n") else false
 files.tryBuild(".mika/evil", "eviltest")
@@ -775,6 +818,15 @@ t.ok("창 블록: 닫기 단추", we.signal("on_win_close"))
 run(we, 2)
 t.ok("창 블록: 끝내기", we.input.quit && we.vars["n"].text() == "640")
 we.stopAll()
+// 창 투명: 바라는 것이 쌓이고, 배경 투명을 쓰는 게임만 비치는 창으로 연다
+Runner wc = open(`[{"name":"w","scripts":[{"op":"on_start","body":[{"op":"win_alpha","args":[40]},{"op":"win_clear","args":[]},{"op":"win_solid","args":[]}]}]}]`)
+run(wc, 2)
+t.same("창 투명: 바라는 것", "; ".join(wc.wishes.map(function(Wish w) -> string { return "${w.kind} ${int(w.a)}" })), "alpha 40; clear 1; clear 0")
+wc.stopAll()
+Project wp = model.parseProject(`{"name":"t","variables":{},"scenes":[{"name":"s","objects":[{"name":"w","scripts":[{"op":"on_start","body":[{"op":"win_alpha","args":[40]}]}]}]}]}`) else null
+t.ok("창 투명: 불투명도만 쓰면 보통 창", !("glass()" in store.filesOf(wp, blocks.Catalog()).text["main.mika"]))
+wp = model.parseProject(`{"name":"t","variables":{},"scenes":[{"name":"s","objects":[{"name":"w","scripts":[{"op":"on_start","body":[{"op":"win_clear","args":[]}]}]}]}]}`) else null
+t.ok("창 투명: 배경 투명을 쓰면 비치는 창", "function glass() -> bool { return true }" in store.filesOf(wp, blocks.Catalog()).text["main.mika"])
 
 // 변수 선언 블록: 실행, 코드, 다시 읽기
 string dblocks = `[{"name":"d","scripts":[{"op":"on_start","body":[{"op":"declare_var","args":["n","7"]},{"op":"declare_var","args":["b","\\"글\\""]}]}]}]`

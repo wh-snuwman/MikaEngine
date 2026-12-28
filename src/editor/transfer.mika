@@ -23,20 +23,21 @@ function showFolder(Session app) -> void {
     saving.save(app)
     if (!app.ui.fake) { files.shell("explorer ${files.quoted(app.folder)}") }
 }
-function saveNow(Session app) -> void {
+function saveNow(Session app) -> bool {
     sync.readCode(app)
     project.record(app)
-    saving.save(app)
+    if (!saving.save(app)) { return false }
     app.say("저장했어요")
+    return true
 }
 function saveCopy(Session app) -> void {
-    saveNow(app)
+    if (!saveNow(app)) { return }
     string to = files.freeFolder("projects", app.p.name + " 사본")
     if (!files.copyFolder(app.folder, to)) {
         app.say("사본을 만들지 못했어요")
         return
     }
-    project.open(app, to)
+    if (!project.open(app, to)) { return }
     app.p.name = to.split("/")[-1]
     saving.retitle(app)
     app.touched = true

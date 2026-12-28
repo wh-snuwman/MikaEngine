@@ -322,6 +322,24 @@ function numValue(float f) -> any {
     return out
 }
 
+// 코드에 적을 숫자. 아주 크거나 작은 수의 1e+16 같은 표기는 컴파일러가 읽지 못하므로 풀어 쓴다
+function numCode(float f) -> string {
+    if (f != f || f - f != 0.0) { return "0" }
+    string s = "${numValue(f)}"
+    int at = s.indexOf("e")
+    if (at < 0) { return s }
+    string sign = s.startsWith("-") ? "-" : ""
+    list<string> parts = s[sign.len():at].split(".")
+    string digits = "".join(parts)
+    int point = parts[0].len() + (int(s[at + 1:].replace("+", "")) else 0)
+    while (point < 1) {
+        digits = "0" + digits
+        point += 1
+    }
+    while (digits.len() < point) { digits += "0" }
+    return sign + digits[0:point] + (digits.len() > point ? "." + digits[point:] : "")
+}
+
 function blockTo(Block b) -> any {
     dict<string:any> d = {"op": b.op}
     if (b.args.len() > 0) {

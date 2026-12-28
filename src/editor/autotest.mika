@@ -24,6 +24,7 @@ import editor.floats
 import editor.player
 import editor.transfer
 import editor.termview
+import editor.project
 import editor.navigate
 import editor.actions
 import editor.keymap
@@ -653,6 +654,9 @@ store.Files want = store.filesOf(e.p, e.cat)
             this.worst = 0.0
         } else if (op == "ask") {
             termview.command(e, line[4:])
+        } else if (op == "reopen") {
+            // 지금 연 프로젝트를 파일 메뉴에서 다시 연 것과 같다
+            project.open(e, e.folder)
         } else if (op == "edit") {
             // 다른 프로그램이 파일을 고친 것처럼: edit 찾을글 바꿀글
             string path = "${e.folder}/scenes/${e.scene().name}/${e.obj().name}.mika"

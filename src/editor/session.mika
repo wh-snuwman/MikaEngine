@@ -214,6 +214,10 @@ class Session {
         settings.Settings this.set = settings.Settings("data/settings.json")
         string this.setTab = "일반"
         string this.keyWait = ""        // 새 단축키를 기다리는 동작
+        string this.leaveOf = ""        // 저장하지 못한 채 떠나려던 폴더와 그때
+        float this.leaveAt = 0.0
+        string this.watchSaid = ""      // 바깥에서 바뀐 파일을 읽지 못한 까닭. 같은 말을 되풀이하지 않는다
+        string this.trusted = ""        // 이번에 켜도 된다고 한 위험한 코드
         bool this.unsaved = false       // 자동 저장을 껐을 때 아직 저장하지 않은 것이 있다
         float this.boxW = 0.0           // 지금 뜬 큰 창의 크기
         float this.boxH = 0.0

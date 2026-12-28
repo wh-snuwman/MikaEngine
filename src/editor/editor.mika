@@ -28,6 +28,7 @@ from editor.layout import Node, Board
 from core.gfx import Rect
 import editor.actions
 from editor.session import Session
+from core.model import Scene
 
 // 한 프레임 동안 창 하나에 그릴 것: 탭 자리들, 탭 줄의 높이, 앞에 나온 창의 이름
 class Sheet {
@@ -269,10 +270,22 @@ class Editor : Session {
         bool there = last != "" && (file.exists(last + "/project.mika") || file.exists(last + "/project.json"))
         if (!there || !project.open(this, last)) {
             project.create(this, "", false)
+            // projects 폴더에 쓸 수 없는 곳이다. 파일 없이 빈 장면만 보인다
+            if (this.p.scenes.len() == 0) {
+                this.p.scenes.push(Scene("게임"))
+                this.say("projects 폴더에 게임을 만들지 못했어요. 엔진 폴더에 쓸 수 있는지 확인해 주세요")
+            }
             this.untouched = true
             if (folder == "") { this.openPopup("newProject", 0.0, 0.0) }
         }
         if (there && folder == "" && this.set.text("start") == "ask") { this.openPopup("open", this.g.width() / 2.0 - 130.0, 120.0) }
+    }
+    // 닫아도 되는가. 저장하지 못했으면 한 번은 붙잡는다
+    function mayLeave() -> bool {
+        this.parseAt = this.parseAt > 0.0 ? 1.0 : 0.0
+        sync.readCode(this)
+        project.record(this)
+        return saving.leave(this)
     }
     function finish() -> void {
         player.stop(this)
