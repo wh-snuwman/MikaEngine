@@ -22,7 +22,6 @@ extern function SetWindowLongA(int, int, int) -> int
 extern function MoveWindow(int, int, int, int, int, int) -> int
 extern function ShowWindow(int, int) -> int
 extern function IsWindow(int) -> int
-extern function MapWindowPoints(int, int, string, int) -> int
 extern function FindWindowExA(int, int, string, string) -> int
 extern function GetWindowThreadProcessId(int, int) -> int
 extern function GetCurrentProcessId() -> int

@@ -697,10 +697,14 @@ t.same("비슷하지만 보통 코드", risky("import json // 글\nany d = json.
 // 엔진의 extern이 게임에 새지 않는다. 계산만 하는 것은 괜찮다
 list<string> parts_ = ["MikaEngine.mika", "MikaMath.mika", "MikaTerrain.mika"]
 for n in file.list("src/core") else [] { parts_.push("core/" + n) }
+list<string> declared = []
 for path in parts_ {
     for line in file.lines("src/" + path) else [] {
         if (!line.startsWith("extern function ")) { continue }
         string name = line[16:].split("(")[0].trim()
+        // 엔진에 든 컴파일러는 같은 함수를 두 파일에서 선언하면 게임을 빌드하지 못한다
+        t.ok("한 번만 선언한 바깥 함수: " + name, !(name in declared))
+        declared.push(name)
         if (!(name in ["sin", "cos", "atan2", "Beep"])) { t.ok("게임이 부르지 못하는 엔진 함수: " + name, name in guard.nativeNames()) }
     }
 }
