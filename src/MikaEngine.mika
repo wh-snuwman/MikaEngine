@@ -22,6 +22,7 @@ extern function SetWindowLongA(int, int, int) -> int
 extern function MoveWindow(int, int, int, int, int, int) -> int
 extern function ShowWindow(int, int) -> int
 extern function IsWindow(int) -> int
+extern function MapWindowPoints(int, int, string, int) -> int
 extern function FindWindowExA(int, int, string, string) -> int
 extern function GetWindowThreadProcessId(int, int) -> int
 extern function GetCurrentProcessId() -> int
@@ -276,6 +277,8 @@ class Game : World {
         bool this.fullBare = false              // 전체 화면 전에 상단바가 없었다
         int this.fullW = 0
         int this.fullH = 0
+        int this.fullX = 0
+        int this.fullY = 0
     }
     // main.mika가 고쳐 쓴다
     function first() -> string { return "" }
@@ -490,6 +493,8 @@ function withBits(int value, list<int> bits, bool on) -> int {
     }
     return v
 }
+// 비치는 창의 전체 화면은 테두리 없는 창으로 화면을 덮는다. 진짜 전체 화면은 뒤가 비치지 않고, 다른 프로그램을 누르면 내려간다
+function veiled(Game game, int window) -> bool { return window != 0 && game.glass() }
 // 전체 화면에서 돌아오면 그래픽 라이브러리는 상단바를 모른다. 크기와 상단바를 기억해 둔다
 function fullScreen(Game game, int window, bool on) -> void {
     if (on == game.full) { return }
@@ -498,7 +503,29 @@ function fullScreen(Game game, int window, bool on) -> void {
         game.fullBare = window != 0 && GetWindowLongA(window, -16) / 4194304 % 2 == 0
         game.fullW = graphics.windowWidth()
         game.fullH = graphics.windowHeight()
-        graphics.setFullscreen(true)
+        if (veiled(game, window)) {
+            // 창 안쪽의 왼쪽 위가 화면의 어디인가. 아래 16비트가 x, 위가 y다
+            int spot = MapWindowPoints(window, 0, "................", 1) % 4294967296
+            if (spot < 0) { spot += 4294967296 }
+            game.fullX = (spot % 65536 + 32768) % 65536 - 32768
+            game.fullY = (spot / 65536 + 32768) % 65536 - 32768
+            SetWindowLongA(window, -16, withBits(GetWindowLongA(window, -16), [8388608, 4194304, 524288, 262144, 131072, 65536], false))
+            // 화면과 크기가 똑같으면 그래픽 드라이버가 진짜 전체 화면으로 여겨 비치지 않을 수 있다. 한 줄 넘긴다
+            SetWindowPos(window, 0, 0, 0, GetSystemMetrics(0), GetSystemMetrics(1) + 1, 52)
+        } else {
+            graphics.setFullscreen(true)
+        }
+        return
+    }
+    if (veiled(game, window)) {
+        if (!game.fullBare) {
+            SetWindowLongA(window, -16, withBits(GetWindowLongA(window, -16), [8388608, 4194304, 524288, 262144, 131072, 65536], true))
+        }
+        SetWindowPos(window, 0, game.fullX, game.fullY, game.fullW, game.fullH, 52)
+        if (!game.fullBare) {
+            graphics.setWindowSize(game.fullW, game.fullH)
+            graphics.setWindowPos(game.fullX, game.fullY)
+        }
         return
     }
     graphics.setFullscreen(false)
@@ -516,6 +543,7 @@ function sense(Game game, int window) -> void {
     bool small = IsIconic(window) != 0
     float w = float(graphics.windowWidth())
     float h = float(graphics.windowHeight())
+    if (game.full) { h = minFloat(h, float(GetSystemMetrics(1))) }
     bool first = game.screenW == 0.0
     bool turned = focus != game.winFocus
     game.winFocus = focus
@@ -566,11 +594,19 @@ function grant(Game game, int window) -> void {
         } else if (w.kind == "restore") {
             graphics.restoreWindow()
             game.awake = false
+        } else if (w.kind == "bar" && game.full && veiled(game, window)) {
+            game.fullBare = w.a < 0.5       // 화면을 덮고 있는 동안에는 기억만 해 둔다
         } else if (window != 0 && w.kind == "bar") {
             // 제목 줄과 테두리 (WS_CAPTION, WS_THICKFRAME 따위)
             int style = GetWindowLongA(window, -16)
+            int wide = graphics.windowWidth()
+            int tall = graphics.windowHeight()
             SetWindowLongA(window, -16, withBits(style, [8388608, 4194304, 524288, 262144, 131072, 65536], w.a > 0.5))
             SetWindowPos(window, 0, 0, 0, 0, 0, 39)
+            // 테두리가 바뀌어도 게임이 보이는 크기는 그대로 둔다. 그냥 두면 제목 줄만큼 커져서 비율이 어긋난다
+            if (!game.full && IsIconic(window) == 0) {
+                if (w.a > 0.5) { graphics.setWindowSize(wide, tall) } else { SetWindowPos(window, 0, 0, 0, wide, tall, 38) }
+            }
         } else if (window != 0 && w.kind == "alpha") {
             SetWindowLongA(window, -20, withBits(GetWindowLongA(window, -20), [524288], true))
             SetLayeredWindowAttributes(window, 0, int(minFloat(maxFloat(w.a, 0.0), 100.0) * 2.55 + 0.5), 2)

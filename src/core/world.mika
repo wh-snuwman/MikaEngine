@@ -3368,7 +3368,12 @@ class World {
         float s = w / float(this.width)
         if (this.space.on) { this.space.draw(g, x, y, w, h) }
         float z = s * this.zoom
-        g.clip(x, y, w, h)
+        // 비치는 창은 게임 화면과 비율이 달라 남는 자리도 창의 일부다. 띠가 보이지 않으니 거기까지 그린다
+        float left = this.seeThrough ? 0.0 : x
+        float top = this.seeThrough ? 0.0 : y
+        float wide = this.seeThrough ? g.width() : w
+        float tall = this.seeThrough ? g.height() : h
+        g.clip(left, top, wide, tall)
         if (!this.space.on && this.desk.len() == 0 && !this.seeThrough) { g.rect(x, y, w, h, 0.0, this.background) }
         float mx = x + w / 2.0
         float my = y + h / 2.0
@@ -3384,7 +3389,7 @@ class World {
                 float sx = cx + a.x * z
                 float sy = cy - a.y * z
                 float r = (a.w + a.h) * z
-                if (sx + r > x && sx - r < x + w && sy + r > y && sy - r < y + h) {
+                if (sx + r > left && sx - r < left + wide && sy + r > top && sy - r < top + tall) {
                     this.drawActor(g, a, cx, cy, z, true)
                 }
             }
@@ -3417,9 +3422,9 @@ class World {
             this.vigor.draw(g, src == null ? -1 : g.image(this.shelf().path(src)), x, y, w, h, this.ticks)
         }
         float cover = this.fadeNow()
-        if (cover > 0.0) { g.rectAlpha(x, y, w, h, 0.0, this.fadeHex, cover) }
+        if (cover > 0.0) { g.rectAlpha(left, top, wide, tall, 0.0, this.fadeHex, cover) }
         float flash = 1.0 - (this.now - this.flashAt) / this.flashFor
-        if (flash > 0.0) { g.rectAlpha(x, y, w, h, 0.0, this.flashHex, flash * 0.85) }
+        if (flash > 0.0) { g.rectAlpha(left, top, wide, tall, 0.0, this.flashHex, flash * 0.85) }
         for a in this.actors {
             if (a.visible && a.bubble != "" && this.now < a.bubbleEnd) {
                 float k = a.fixed ? s : z
@@ -3432,8 +3437,8 @@ class World {
                     bx = mx + this.space.eye.sx * s
                     by = my - this.space.eye.sy * s - size * 1.7
                 }
-                bx = minFloat(maxFloat(bx, x + tw / 2.0 + size), x + w - tw / 2.0 - size)
-                by = maxFloat(by, y + 4.0)
+                bx = minFloat(maxFloat(bx, left + tw / 2.0 + size), left + wide - tw / 2.0 - size)
+                by = maxFloat(by, top + 4.0)
                 g.frame(bx - tw / 2.0 - size * 0.6, by, tw + size * 1.2, size * 1.6, size * 0.5, "#ffffff", "#343a40", 1.5)
                 g.text(a.bubble, bx - tw / 2.0, by + size * 0.28, size, "#212529")
             }
