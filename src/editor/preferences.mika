@@ -75,7 +75,7 @@ function settingsPopup(Session app) -> void {
     }
     app.g.unclip()
     u.scrollBar(id, rx + rw - 3.0, ry, room, at, content)
-    if (shown.len() == 0) { app.g.text("맞는 설정이 없어요", rx, ry + 8.0, 13.0, app.t.faint) }
+    if (shown.len() == 0) { app.g.text("검색어와 일치하는 설정이 없어요", rx, ry + 8.0, 13.0, app.t.faint) }
 }
 function rowText(Session app, string label, string help, float x, float y, float w, float room) -> void {
     app.g.text(label, x, y + (help == "" ? 13.0 : 5.0), 13.0, app.t.ink)
@@ -163,7 +163,7 @@ function projectSettings(Session app, float x, float y, float w) -> void {
 }
 function keySettings(Session app, float x, float y, float w) -> void {
     UI u = app.ui
-    app.g.text(app.keyWait == "" ? "바꿀 동작을 누른 뒤 새 키를 누르세요" : "새 키를 누르세요. Esc는 취소", x, y + 4.0, 12.0, app.keyWait == "" ? app.t.dim : app.t.warn)
+    app.g.text(app.keyWait == "" ? "동작을 선택한 뒤 원하는 단축키를 누르세요" : "새 단축키를 누르세요. Esc를 누르면 취소돼요", x, y + 4.0, 12.0, app.keyWait == "" ? app.t.dim : app.t.warn)
     y += 28.0
     for k in app.set.keys {
         string combo = app.set.text("key." + k.id)
