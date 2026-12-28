@@ -29,6 +29,7 @@ The detailed guides in `docs/` are written in Korean.
 - **Blocks and code**: edit the same file as blocks or as code. Code that blocks cannot express is kept as it is.
 - **2D and 3D**: scenes, hierarchy, physics and cameras. In 3D there are terrain, models, light and shadows, first person and climbing.
 - **Online**: build multiplayer games with server and join blocks. In code you can use WebSocket, TCP, UDP, web requests and a web server.
+- **Database and live variables**: use database blocks to store and query rows. Inspect game variables and object fields in the editor while a game is running.
 - **With AI**: talk to an AI to build games from the terminal CLI or from the AI tab in the editor. Choose Claude, ChatGPT or Gemini.
 - **Easy distribution**: a game exported to an exe runs without the `mika` compiler.
 - **Safety check**: scans a game from someone else for dangerous code and warns you before it runs.
@@ -45,7 +46,7 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1
 To build games by talking to an AI in the terminal, run the CLI.
 
 ```powershell
-.\"Mika Engine CLI.exe"
+& ".\Mika Engine CLI.exe"
 ```
 
 ## Documentation
@@ -55,6 +56,7 @@ To build games by talking to an AI in the terminal, run the CLI.
 - [Blocks and code](docs/guide/blocks-and-code.md): game folder, variables, windows, exe build
 - [CLI](docs/guide/cli.md): make games with AI in the terminal
 - [Online](docs/ONLINE.md): server, join and network blocks
+- [Database](docs/DATABASE.md): database blocks and server-side data
 - [3D](docs/3d): terrain, light, animation, climbing
 - [Security](SECURITY.md): how to report a vulnerability and the audit record
 
@@ -62,7 +64,7 @@ The full index is in [docs/README.md](docs/README.md).
 
 ## Samples
 
-The `samples` folder has example games. Open them from File > Examples in the editor.
+The `samples` folder has example games. Open a working copy from **파일 → 예제에서 시작…** (File → Start from an example) in the editor.
 
 - 2D: brick breaker, catch the stars, jump game
 - 3D: seeded island, hand-made island, island crossing, cliff climbing, light and particles

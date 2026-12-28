@@ -1,11 +1,11 @@
 # Mika Engine 프로젝트 메모
 
-분석 기준은 엔진 커밋 cbc79d8과 인접한 ../mika 소스 및 문서다.
+현재 체크아웃의 엔진과 인접한 ../mika 소스를 기준으로 확인한다. 상세 구조는 docs/dev/ARCHITECTURE.md에 있다.
 
 ## 두 프로젝트의 관계
 
-- 이 저장소는 블록과 Mika 코드를 함께 편집하는 Windows용 2D 게임 엔진이다. 편집기 진입점은 src/main.mika, UI는 src/editor, 게임이 import하는 공개 모듈은 src/MikaEngine.mika다. tools/cli와 tools/tester는 .NET 보조 프로그램이다.
-- ../mika는 별도 언어 프로젝트다. 현재 PATH의 mika는 ../mika/build/mika.exe다. build.ps1도 PATH를 먼저 확인하고 같은 상대 경로를 대안으로 쓴다. 컴파일러 변경은 엔진 빌드에도 영향을 준다.
+- 이 저장소는 블록과 Mika 코드를 함께 편집하는 Windows용 2D·3D 게임 엔진이다. 편집기 진입점은 src/main.mika, UI는 src/editor, 게임이 import하는 공개 모듈은 src/MikaEngine.mika다. tools/cli와 tools/tester는 .NET 보조 프로그램이다.
+- ../mika는 별도 언어 프로젝트다. 현재 PATH의 mika는 ../mika/build/mika.exe다. tools/build.ps1도 PATH를 먼저 확인하고 같은 상대 경로를 대안으로 쓴다. 컴파일러 변경은 엔진 빌드에도 영향을 준다.
 
 ## Mika 언어
 
@@ -23,4 +23,4 @@
 ## 검증
 
 - 빠른 문법 및 타입 검사는 mika --check src/main.mika로 한다. src/MikaEngine.mika, src/engine_test.mika, src/physics_test.mika, src/MikaMath.mika, src/math_test.mika, src/MikaTerrain.mika, src/terrain_test.mika도 각각 검사할 수 있다.
-- PowerShell에서 ./build.ps1 -Test는 실행 파일을 다시 빌드하고 테스트 도구를 실행한다. tests/parity.sh는 Git Bash 환경에서 즉시 실행과 컴파일 실행의 700틱 상태를 비교한다. 상태 출력은 src/core/trial.mika에 정의되어 있어 화면과 오디오 전체의 일치까지 보장하지는 않는다.
+- PowerShell에서 ./tools/build.ps1 -Test는 실행 파일을 다시 빌드하고 테스트 도구를 실행한다. tests/parity.sh는 Git Bash 환경에서 즉시 실행과 컴파일 실행의 700틱 상태를 비교한다. 상태 출력은 src/core/trial.mika에 정의되어 있어 화면과 오디오 전체의 일치까지 보장하지는 않는다.
