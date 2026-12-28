@@ -24,3 +24,17 @@
 
 - 빠른 문법 및 타입 검사는 mika --check src/main.mika로 한다. src/MikaEngine.mika, src/engine_test.mika, src/physics_test.mika, src/MikaMath.mika, src/math_test.mika, src/MikaTerrain.mika, src/terrain_test.mika도 각각 검사할 수 있다.
 - PowerShell에서 ./tools/build.ps1 -Test는 실행 파일을 다시 빌드하고 테스트 도구를 실행한다. tests/parity.sh는 Git Bash 환경에서 즉시 실행과 컴파일 실행의 700틱 상태를 비교한다. 상태 출력은 src/core/trial.mika에 정의되어 있어 화면과 오디오 전체의 일치까지 보장하지는 않는다.
+
+## 작업 흐름 (2026-12-28 사용자 지시)
+
+엔진이나 CLI에 변경이 생기면 묻지 않고 끝까지 진행한다.
+
+1. main에서 새 브랜치를 만들어 작업한다.
+2. mika --check src/main.mika와 관련 UI 시험(bin/tester/mikatest.exe --cli 이름)을 통과시킨다. 실패하면 병합하지 않고 결과를 알린다.
+3. 바뀐 동작에 맞춰 README.md, README.en.md, docs/를 같은 작업에서 갱신한다.
+4. 커밋하고 main에 병합한다.
+5. 마지막에 main 폴더에서 ./tools/build.ps1로 최종 빌드한다.
+
+- 푸시는 자동으로 하지 않는다. 사용자가 요청할 때만 한다.
+- 다른 작업의 커밋 안 된 파일과 *.cer는 건드리거나 커밋하지 않는다. git reset과 git stash는 쓰지 않는다.
+- docs/PROJECT_FORMAT.md는 빌드가 만드는 파일이고, docs/dev/DESIGN_HANDOFF.md는 지난 인계 기록이라 고치지 않는다.

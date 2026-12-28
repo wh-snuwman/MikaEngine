@@ -27,6 +27,8 @@ The detailed guides in `docs/` are written in Korean.
 ## Features
 
 - **Blocks and code**: edit the same file as blocks or as code. Code that blocks cannot express is kept as it is.
+- **Code editor**: completion, file tabs, per-file undo and familiar shortcuts.
+- **Projects and git**: create and open projects in any folder; the editor terminal starts there.
 - **2D and 3D**: scenes, hierarchy, physics and cameras. In 3D there are terrain, models, light and shadows, first person and climbing.
 - **Online**: build multiplayer games with server and join blocks. In code you can use WebSocket, TCP, UDP, web requests and a web server.
 - **Database and live variables**: use database blocks to store and query rows. Inspect game variables and object fields in the editor while a game is running.
@@ -52,7 +54,7 @@ To build games by talking to an AI in the terminal, run the CLI.
 ## Documentation
 
 - [Getting started](docs/guide/getting-started.md): requirements, build, run, folders
-- [Editor guide](docs/guide/editor.md): shortcuts, menus, window layout, scenes, hierarchy
+- [Editor guide](docs/guide/editor.md): projects, terminal and git, code editor, window layout, scenes, hierarchy
 - [Blocks and code](docs/guide/blocks-and-code.md): game folder, variables, windows, exe build
 - [CLI](docs/guide/cli.md): make games with AI in the terminal
 - [Online](docs/ONLINE.md): server, join and network blocks

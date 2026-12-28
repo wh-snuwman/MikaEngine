@@ -19,9 +19,10 @@
   1. `session.mika`의 `Session`: 상태와 어디서나 쓰는 작은 동작
   2. 화면과 기능 파일: `Session app`을 받는 함수들. `stageview.stage(app, ...)`처럼 파일 이름을 붙여 부릅니다
   3. `editor.mika`의 `Editor : Session`: 화면 배치와 한 프레임
-- 화면: `chrome`(아이콘 단추, 탭, 파일 목록, 상태 줄), `topbar`, `hierarchy`, `stageview`, `inspector`, `workspace`(블록과 코드), `dockview`(콘솔, 문제 창), `termview`(터미널, AI 창)
+- 화면: `chrome`(아이콘 단추, 탭, 파일 목록, 상태 줄), `tabs`(코드 영역의 파일 탭), `topbar`, `hierarchy`, `stageview`, `inspector`, `workspace`(블록과 코드), `dockview`(콘솔, 문제 창), `termview`(터미널, AI 창)
 - 창 배치: `layout.mika`(나눔과 탭의 구조, 크기 나누기, `data/layout.json` 저장), `docking.mika`(처음 배치의 크기, 탭 줄, 끌어 놓기, 경계), `floats.mika`(별도 창을 진짜 창으로 여닫기). 그리는 창은 `UI.turn`으로 바꾸고, 마우스는 한 번에 한 창(`UI.hand`)에만 있습니다. 새 창을 더하려면 `layout.names`와 처음 배치, `docking.cellOf`, `editor.mika`의 `body`에 적습니다
 - 창과 메뉴: `popups`, `preferences`, `objectbox`, `sourcebox`, `funcbox`, `finder`, `widgets`(틀)
+- 코드 편집기: `codeedit.mika`(글, 파일별 되돌리기, 자동 완성), 최근 프로젝트 목록: `recent.mika`
 - 동작: `project`, `saving`, `sync`(코드와 블록 잇기), `player`(실행과 빌드), `objects`, `assets`, `transfer`, `args`, `zones`, `actions`(단축키), `idle`(쉬는 동안 덜 그리기)
 - 터미널과 AI 탭: `tools/cli/Pane.cs`가 보이지 않는 콘솔에서 프로그램을 돌리고 화면(`Grid.cs`)을 줄 단위로 보냅니다. `src/editor/pane.mika`가 이 컴퓨터 안의 소켓(암호 확인)으로 받아 `termview`가 그립니다
 - 바깥 AI용 설명서와 검사: `ai.mika`
@@ -42,7 +43,7 @@
 블록 <-> `code.mika` <-> 오브젝트별 `.mika` 파일 -> 즉시 실행(`runtime`) 또는 컴파일(`MikaEngine`) -> 같은 `world.mika`
 
 ## 데이터와 설정
-게임은 `projects/<게임>`(커밋 안 함), 형식은 `docs/PROJECT_FORMAT.md`, 편집기 설정은 `data/settings.json`, 창 배치는 `data/layout.json`(둘 다 커밋 안 함). 배치 파일을 지우면 처음 배치로 열립니다.
+게임은 사용자가 고른 폴더(예전 게임은 `projects/<게임>`, 커밋 안 함)에 있고 최근 목록은 `data/projects.txt`, 저장한 창 배치는 `data/layouts`, 형식은 `docs/PROJECT_FORMAT.md`, 편집기 설정은 `data/settings.json`, 창 배치는 `data/layout.json`(둘 다 커밋 안 함). 배치 파일을 지우면 처음 배치로 열립니다.
 
 ## 시험
 빠른 검사는 `mika --check src/main.mika`, 화면 시험은 `bin/tester/mikatest.exe --cli <이름>`, 전체는 `tools\build.ps1 -Test`.

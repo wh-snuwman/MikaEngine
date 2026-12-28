@@ -7,7 +7,7 @@
 | 문서 | 내용 |
 |---|---|
 | [시작하기](guide/getting-started.md) | 필요한 것, 빌드와 실행, 시험, 폴더 구성, 한계 |
-| [편집기 사용법](guide/editor.md) | 단축키, 상단 메뉴, 창 배치, 오브젝트 추가, 장면, 계층 |
+| [편집기 사용법](guide/editor.md) | 프로젝트, 터미널과 git, 코드 편집기, 단축키, 창 배치, 장면, 계층 |
 | [블록과 코드](guide/blocks-and-code.md) | 블록과 코드의 관계, 게임 폴더, 변수, 창, exe 빌드, AI 탭과 터미널 |
 | [Mika Engine CLI](guide/cli.md) | 터미널에서 AI와 이야기하며 게임 만들기 |
 | [게임 안의 설정 창](guide/settings-menu.md) | 게임에 넣는 소리, 화면 설정 창 |
