@@ -168,6 +168,7 @@ class Script {
             layout.Board b = e.layout.boardOf(what[6:])
             return floats.reachable(b.x, b.y, b.w) ? "yes" : "no"
         }
+        if (what == "childfits") { return e.childFits() ? "yes" : "no" }
         if (what == "childkeys") { return input.hasFocus(e.childWindow()) ? "yes" : "no" }
         if (what == "childhome") { return e.childWindow() == 0 ? "none" : (e.runHost == e.window ? "main" : "float") }
         if (what == "fits") { return this.fits(e) }

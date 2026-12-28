@@ -271,6 +271,7 @@ function launch(Session app) -> void {
     app.runParent = app.embed ? app.window : 0
     app.runHost = app.runParent
     app.runRect = stageRect(app)
+    app.runSeen = 0.0
     app.childAway = false
     string embed = app.runParent == 0 ? "" : " --embed ${app.runParent} ${app.runRect}"
     string exe = "\"%~dp0..\\" + app.readyExe.replace("/", "\\") + "\""
@@ -302,12 +303,23 @@ function pollRun(Session app) -> void {
     }
     // 게임은 늘 본 창에 끼워져 켜진다. 무대가 다른 창에 있거나 옮겨 갔으면 따라간다
     if (app.runHost != 0 && app.childWindow() != 0 && app.runHost != app.stageWindow()) { app.hostChild(app.stageWindow()) }
+    // 게임 창은 켜고 조금 뒤에 생긴다. 그사이에 바뀐 자리를 잊지 않게, 정말로 옮겼을 때만 적는다
     string rect = stageRect(app)
-    if (rect != app.runRect) {
-        app.runRect = rect
-        int child = app.childWindow()
-        float k = app.g.scale
-        if (child != 0) { MoveWindow(child, int(app.sx * k), int(app.sy * k), int(app.sw * k), int(app.sh * k), 1) }
+    int child = rect != app.runRect || app.runSeen >= 0.0 ? app.childWindow() : 0
+    if (child != 0) {
+        // 갓 생긴 창은 켤 때 받은 자리로 스스로 옮기므로 잠시 뒤에 한 번 더 맞춘다
+        if (app.runSeen == 0.0) {
+            app.runSeen = time.now()
+            app.runRect = ""
+        } else if (app.runSeen > 0.0 && time.now() - app.runSeen > 0.5) {
+            app.runSeen = -1.0
+            app.runRect = ""
+        }
+        if (rect != app.runRect) {
+            app.runRect = rect
+            float k = app.g.scale
+            MoveWindow(child, int(app.sx * k), int(app.sy * k), int(app.sw * k), int(app.sh * k), 1)
+        }
     }
     app.hideChild(!app.big && (app.layout.carry || !app.seen("장면")))
     string end = files.finished(app.runDone)

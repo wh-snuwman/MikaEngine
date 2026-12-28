@@ -77,4 +77,23 @@ expect native yes
 childkey 116 63
 until native no
 expect console mika
+# 게임이 켜지는 사이에 크게 보기를 눌러도 게임 창이 무대를 꼭 채운다
+play
+wait 1
+big
+until child yes
+wait 60
+expect childfits yes
+stop
+until native no
+wait 5
+play
+until child yes
+wait 60
+expect childfits yes
+big
+wait 20
+expect childfits yes
+stop
+until native no
 say

@@ -26,6 +26,9 @@ import editor.layout
 
 extern function FindWindowExA(int, int, string, string) -> int
 extern function MoveWindow(int, int, int, int, int, int) -> int
+extern function GetClientRect(int, string) -> int
+extern function SetRect(string, int, int, int, int) -> int
+extern function EqualRect(string, string) -> int
 extern function PostMessageA(int, int, int, int) -> int
 extern function ShowWindow(int, int) -> int
 extern function IsWindowVisible(int) -> int
@@ -146,7 +149,8 @@ class Session {
         int this.runTurn = 0           // 실행할 때마다 바뀌는 파일 번호
         int this.runLog = 0
         int this.runPrint = 0
-        string this.runRect = ""
+        string this.runRect = ""        // 게임 창을 마지막으로 맞춘 자리
+        float this.runSeen = 0.0        // 게임 창이 처음 보인 때. 0이면 아직 없다
         // 무대 위치
         float this.sx = 0.0
         float this.sy = 0.0
@@ -311,6 +315,20 @@ class Session {
         }
     }
     function childWindow() -> int { return this.runParent == 0 ? 0 : FindWindowExA(this.runHost, 0, "GLFW30", "MikaPlay${this.runParent}") }
+    // 끼운 게임이 무대의 자리를 꼭 채우고 있는가 (자동 시험용)
+    function childFits() -> bool {
+        int child = this.childWindow()
+        if (child == 0) { return false }
+        float k = this.g.scale
+        // 게임 창의 왼쪽 위가 무대가 있는 창의 어디인가. 아래 16비트가 x, 위가 y다
+        int spot = MapWindowPoints(child, this.runHost, "................", 1) % 4294967296
+        if (spot < 0) { spot += 4294967296 }
+        string now = "................".replace(".", "  ")
+        string want = "................".replace(".", "   ")
+        GetClientRect(child, now)
+        SetRect(want, 0, 0, int(this.sw * k), int(this.sh * k))
+        return spot % 65536 == int(this.sx * k) && spot / 65536 == int(this.sy * k) && EqualRect(now, want) != 0
+    }
     // 끼운 게임을 다른 창으로 옮긴다
     function hostChild(int window) -> void {
         int child = this.childWindow()
