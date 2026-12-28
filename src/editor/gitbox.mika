@@ -1,0 +1,136 @@
+// 상태줄과 왼쪽 아이콘에서 여는 git 메뉴. 브랜치 이름은 .git을 읽어서 알고, git은 메뉴를 누를 때만 실행한다
+from editor.ui import UI
+import editor.files
+import editor.widgets
+from editor.session import Session
+
+// 그 폴더가 든 저장소의 폴더. 상대 경로는 엔진 폴더 기준이라 마지막에 "."까지 올라간다. 없으면 ""
+function rootOf(string folder) -> string {
+    string dir = folder
+    for i in (0..10) {
+        if (file.isDir(dir + "/.git") || file.exists(dir + "/.git")) { return dir }
+        list<string> parts = dir.split("/")
+        if (parts.len() >= 2) { dir = "/".join(parts[0:parts.len() - 1]) } else if (dir != "." && !(":" in dir) && dir != "") { dir = "." } else { break }
+    }
+    return ""
+}
+// .git이 가리키는 실제 자리. 작업 트리와 서브모듈은 .git이 파일이다
+function gitDir(string root) -> string {
+    string git = root + "/.git"
+    if (file.isDir(git)) { return git }
+    string to = (file.read(git) else "").trim()
+    if (!to.startsWith("gitdir:")) { return "" }
+    to = to[7:].trim().replace("\\", "/")
+    return ":" in to ? to : root + "/" + to
+}
+function branchOf(string folder) -> string {
+    string root = rootOf(folder)
+    if (root == "") { return "" }
+    string head = (file.read(gitDir(root) + "/HEAD") else "").trim()
+    if (head.startsWith("ref: refs/heads/")) { return head[16:] }
+    return head.len() > 7 ? head[0:7] : head
+}
+// 프로젝트 폴더가 스스로 저장소인가. 아니면 바깥 저장소를 건드리지 않는다
+function own(Session app) -> bool { return app.folder != "" && rootOf(app.folder) == app.folder }
+
+// git 명령을 프로젝트 폴더에서 실행하고 나온 글을 준다
+function run(Session app, string args) -> string {
+    string out = files.work() + "/git.txt"
+    file.write(out, "") else false
+    files.shell("git -C ${files.quoted(app.folder)} -c core.quotepath=false -c core.fsmonitor=false -c core.hooksPath=NUL ${args} > \"%~dp0git.txt\" 2>&1")
+    return (file.read(out) else "").replace("\r", "").trim()
+}
+// 브랜치 이름에 쓸 수 있는 글자만 있는가
+function safeRef(string name) -> bool {
+    if (name == "" || name.startsWith("-") || ".." in name || name.endsWith("/")) { return false }
+    for i in (0..name.len() - 1) {
+        if (name[i] in " \"'`&|<>^%!*?[]{}()~:;\\$,=+#@") { return false }
+    }
+    return true
+}
+function open(Session app, float x, float y) -> void {
+    app.gitBranches = []
+    app.gitChanged = 0
+    if (own(app)) {
+        for line in run(app, "branch --format=%%(refname:short)").split("\n") {
+            string name = line.trim()
+            if (safeRef(name)) { app.gitBranches.push(name) }
+        }
+        string changed = run(app, "status --porcelain")
+        app.gitChanged = changed == "" ? 0 : changed.split("\n").len()
+    }
+    app.openPopup("git", x, y)
+}
+function init(Session app) -> void {
+    string got = run(app, "init")
+    app.branchAt = 0.0
+    app.say(own(app) ? "이 폴더에 git 저장소를 만들었어요" : "git을 시작하지 못했어요: " + got)
+}
+function menu(Session app) -> void {
+    list<string> labels = []
+    if (!own(app)) {
+        if (rootOf(app.folder) != "") { labels.push("!바깥 저장소의 브랜치예요: " + branchOf(app.folder)) }
+        labels.push("이 폴더에서 git 시작")
+        labels.push("터미널 열기")
+    } else {
+        labels.push("커밋... (바뀐 파일 ${app.gitChanged}개)")
+        labels.push("새 브랜치...")
+        labels.push("터미널 열기")
+        labels.push("-")
+        string now = branchOf(app.folder)
+        for name in app.gitBranches { labels.push("브랜치로 바꾸기: " + name + (name == now ? "\t지금" : "")) }
+    }
+    int got = widgets.menu(app, labels, "", 300.0)
+    if (got < 0) { return }
+    string what = labels[got]
+    float x = app.popX
+    float y = app.popY
+    app.closePopup()
+    if (what == "이 폴더에서 git 시작") {
+        init(app)
+    } else if (what == "터미널 열기") {
+        app.reveal("터미널")
+    } else if (what.startsWith("커밋") || what == "새 브랜치...") {
+        app.fresh = ""
+        app.openPopup(what == "새 브랜치..." ? "gitBranch" : "gitCommit", x, y)
+        app.ui.startEdit("fresh", "")
+    } else if (what.startsWith("브랜치로 바꾸기: ") && !what.endsWith("\t지금")) {
+        string name = what[10:]
+        if (!safeRef(name)) { return }
+        string said = run(app, "switch " + name)
+        app.branchAt = 0.0
+        app.say(branchOf(app.folder) == name ? "브랜치를 바꿨어요: " + name : "바꾸지 못했어요: " + said.split("\n")[0])
+    }
+}
+// 메시지나 이름을 묻는 창. saved는 커밋 전에 편집기 내용을 저장한 뒤에 true
+function ask(Session app, bool commit) -> void {
+    widgets.panel(app, app.popX, app.popY, 380.0, 74.0)
+    app.g.text(commit ? "커밋 메시지 (이 폴더의 바뀐 것을 모두 담는다)" : "새 브랜치 이름", app.popX + 10.0, app.popY + 8.0, 12.0, app.t.dim)
+    app.fresh = app.ui.field("fresh", app.popX + 10.0, app.popY + 32.0, 288.0, 30.0, app.fresh, commit ? "무엇을 바꿨나" : "feature/이름")
+    if (!(app.ui.submitted || app.ui.button(app.popX + 306.0, app.popY + 32.0, 64.0, 30.0, "확인", "main"))) { return }
+    app.ui.submitted = false
+    string text = app.fresh.trim()
+    if (text == "") { return }
+    app.closePopup()
+    if (commit) {
+        file.write(files.work() + "/gitmsg.txt", text + "\n") else false
+        run(app, "add -A -- .")
+        string said = run(app, "commit -F \"%~dp0gitmsg.txt\"")
+        app.say(said.split("\n")[0])
+    } else if (!safeRef(text)) {
+        app.say("브랜치 이름에 쓸 수 없는 글자가 있어요")
+    } else {
+        string said = run(app, "switch -c " + text)
+        app.say(branchOf(app.folder) == text ? "새 브랜치로 옮겼어요: " + text : "만들지 못했어요: " + said.split("\n")[0])
+    }
+    app.branchAt = 0.0
+}
+// 갈라지는 가지 모양
+function mark(Session app, float x, float y, string color) -> void {
+    app.g.rect(x + 3.0, y + 2.0, 1.5, 11.0, 0.0, color)
+    app.g.rect(x + 4.0, y + 8.0, 7.0, 1.5, 0.0, color)
+    app.g.rect(x + 9.5, y + 3.0, 1.5, 6.0, 0.0, color)
+    app.g.rect(x + 1.25, y - 0.5, 5.0, 5.0, 2.5, color)
+    app.g.rect(x + 1.25, y + 10.5, 5.0, 5.0, 2.5, color)
+    app.g.rect(x + 7.75, y + 0.5, 5.0, 5.0, 2.5, color)
+}

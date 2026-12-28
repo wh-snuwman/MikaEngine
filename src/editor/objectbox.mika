@@ -9,6 +9,7 @@ import editor.assets
 import editor.transfer
 import editor.widgets
 import editor.thumbs
+import editor.sourcebox
 from editor.session import Session
 
 // library 폴더의 그림(png jpg bmp)과 오브젝트(.mika). 하위 폴더 이름이 분류가 된다
@@ -34,6 +35,12 @@ function readLibrary(Session app) -> void {
         }
     }
 }
+// 소스 칸을 골라 연다
+function openSources(Session app) -> void {
+    openObjects(app)
+    app.sure = 0
+    app.addTab = 1
+}
 function openObjects(Session app) -> void {
     readLibrary(app)
     app.openPopup("objects", 0.0, 0.0)
@@ -41,12 +48,13 @@ function openObjects(Session app) -> void {
 }
 function objectsPopup(Session app) -> void {
     UI u = app.ui
-    if (!widgets.dialog(app, "오브젝트 추가", 700.0, 500.0)) { return }
+    if (!widgets.dialog(app, "에셋: 오브젝트와 소스", 900.0, 680.0)) { return }
     float x = app.popX + 18.0
     float y = app.popY + 58.0
     float w = app.boxW - 36.0
-    list<string> tabs = ["오브젝트", "가져오기", "새로 만들기"]
-    int at = u.segments(x, y, 330.0, 30.0, tabs, app.addTab)
+    list<string> tabs = ["오브젝트", "소스", "가져오기", "새로 만들기"]
+    int at = u.segments(x, y, 420.0, 30.0, tabs, app.addTab)
+    for i in (0..tabs.len() - 1) { u.spot("asset:" + tabs[i], x + 105.0 * float(i), y, 105.0, 30.0) }
     if (at != app.addTab) {
         app.addTab = at
         u.scrolls["objects.grid"] = 0.0
@@ -75,6 +83,8 @@ function objectsPopup(Session app) -> void {
             transfer.bring(app, "library/" + got)
         }
     } else if (at == 1) {
+        sourcebox.sourcesPanel(app, x, y, w, app.popY + app.boxH - 14.0)
+    } else if (at == 2) {
         app.g.frame(x, y, w, 120.0, app.t.round, app.t.edit, app.t.line, 1.0)
         app.g.textCenter(app.p.space ? "3D 모델(GLB, GLTF, OBJ), 그림(PNG, JPG, BMP), 오브젝트 파일(.mika)" : "그림(PNG, JPG, BMP)이나 다른 프로젝트의 오브젝트 파일(.mika)", x, y + 18.0, w, 22.0, 13.0, false, app.t.ink)
         app.g.textCenter("창으로 끌어다 놓아도 됩니다", x, y + 40.0, w, 20.0, 12.0, false, app.t.dim)

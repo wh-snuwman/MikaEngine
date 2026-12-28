@@ -78,3 +78,30 @@ wait 3
 tap menu:배치 불러오기: 코딩
 wait 5
 shot 5_layout
+# 설정 찾기와 모두 초기화, 에셋 창
+press ESC
+wait 3
+tap top:설정
+wait 3
+tap field:set.find
+type 줄 번호
+wait 5
+tap set:numbers:off
+wait 5
+expect set:numbers off
+shot 6_settings
+tap 모두 초기화
+wait 3
+tap 모두 초기화
+wait 5
+expect set:numbers on
+press ESC
+wait 3
+press ESC
+wait 3
+tap 에셋 (오브젝트와 소스)
+wait 3
+tap asset:소스
+wait 4
+expect popup objects
+shot 7_assets

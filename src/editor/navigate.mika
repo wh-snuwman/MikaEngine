@@ -185,7 +185,7 @@ function steer(Session app) -> bool {
             v.flatX -= dx / v.k
             v.flatY += dy / v.k
         }
-        if (over && u.wheel != 0.0) { v.zoomTo(v.zoom * pow(1.14, u.wheel), u.mx, u.my) }
+        if (over && u.wheel != 0.0) { v.zoomTo(v.zoom * pow(app.set.num("wheelZoom"), app.set.on("wheelBack") ? -u.wheel : u.wheel), u.mx, u.my) }
         v.settle()
         desk(app)
     }

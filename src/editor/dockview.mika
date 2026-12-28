@@ -3,7 +3,6 @@ from editor.ui import UI
 import editor.player
 import editor.termview
 import editor.watchview
-import editor.dbview
 from editor.session import Session, Note
 
 function title(Session app, string name) -> string { return name == "문제" && app.problems.len() > 0 ? "문제 ${app.problems.len()}" : name }
@@ -44,10 +43,6 @@ function body(Session app, string name, float x, float y, float w, float h) -> v
         watchview.draw(app, x, y, w, h)
         return
     }
-    if (name == "DB") {
-        dbview.draw(app, x, y, w, h)
-        return
-    }
     app.g.rect(x, y, w, h, 0.0, app.t.bg)
     float vh = h - 2.0
     list<Note> lines = name == "문제" ? app.problems : app.console
@@ -56,17 +51,19 @@ function body(Session app, string name, float x, float y, float w, float h) -> v
         return
     }
     string id = "dock:" + name
-    float content = float(lines.len()) * 21.0 + 8.0
+    float size = app.set.num("conSize")
+    float each = size + 8.0
+    float content = float(lines.len()) * each + 8.0
     float at = u.scroll(id, x, y, w, vh, content)
     app.g.clip(x, y, w, vh)
-    int first = maxInt(int(at / 21.0), 0)
-    for i in (first..minInt(first + int(vh / 21.0) + 1, lines.len() - 1)) {
+    int first = maxInt(int(at / each), 0)
+    for i in (first..minInt(first + int(vh / each) + 1, lines.len() - 1)) {
         Note n = lines[i]
-        float ly = y + 2.0 + float(i) * 21.0 - at
-        bool hot = n.object != "" && u.over(x, ly, w, 21.0)
-        if (hot) { app.g.rect(x + 8.0, ly, w - 20.0, 21.0, app.t.round, app.t.soft) }
+        float ly = y + 2.0 + float(i) * each - at
+        bool hot = n.object != "" && u.over(x, ly, w, each)
+        if (hot) { app.g.rect(x + 8.0, ly, w - 20.0, each, app.t.round, app.t.soft) }
         app.g.rect(x + 18.0, ly + 5.0, 3.0, 11.0, 1.0, n.kind == "problem" ? app.t.stop : app.t.faint)
-        app.g.mono(app.g.monoFit(n.text.replace("\n", "  "), 13.0, w - 50.0), x + 30.0, ly + 2.0, 13.0, n.kind == "problem" ? app.t.problem : app.t.ink)
+        app.g.mono(app.g.monoFit(n.text.replace("\n", "  "), size, w - 50.0), x + 30.0, ly + 2.0, size, n.kind == "problem" ? app.t.problem : app.t.ink)
         if (i == 0) { u.spot("note", x + 30.0, ly, 60.0, 20.0) }
         if (hot && u.pressed) { player.goTo(app, n) }
     }

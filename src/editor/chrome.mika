@@ -3,6 +3,7 @@ from editor.session import Session
 from editor.ui import UI
 import editor.ai
 import editor.files
+import editor.gitbox
 
 function icon(Session app, int cell, float x, float y, float size, float alpha) -> void {
     app.g.imageCell(app.g.image("src/assets/icons/workspace.png"), x, y, size, size, 0.0, alpha, false, 8, 3, cell)
@@ -23,6 +24,15 @@ function dbTool(Session app, float x, float y, bool active) -> bool {
     for i in (0..2) { app.g.frame(x + 8.0, y + 8.0 + float(i) * 6.0, 16.0, 5.0, 2.5, active ? app.t.pick : app.t.bg, ink, 1.0) }
     app.ui.spot("DB 열기", x, y, 32.0, 32.0)
     app.ui.hint(x, y, 32.0, 32.0, "DB")
+    return hot && app.ui.pressed
+}
+// git 메뉴. 가지 모양 아이콘
+function gitTool(Session app, float x, float y) -> bool {
+    bool hot = app.ui.over(x, y, 32.0, 32.0)
+    if (hot) { app.g.rect(x, y, 32.0, 32.0, app.t.round, app.t.soft) }
+    gitbox.mark(app, x + 10.0, y + 9.0, hot ? app.t.bright : app.t.dim)
+    app.ui.spot("git", x, y, 32.0, 32.0)
+    app.ui.hint(x, y, 32.0, 32.0, "git")
     return hot && app.ui.pressed
 }
 function tab(Session app, int cell, string label, float x, float y, float width, bool on) -> bool {
@@ -70,33 +80,6 @@ function filesPanel(Session app, float x, float y, float w, float h) -> void {
     app.g.unclip()
     app.ui.scrollBar("files:" + app.scene().name, x + w - 7.0, top, height, offset, float(app.scene().objects.len()) * 25.0)
 }
-// .git/HEAD에서 지금 브랜치를 읽는다. git을 실행하지 않는다. 저장소가 아니면 ""
-function branchOf(string folder) -> string {
-    string dir = folder
-    for i in (0..8) {
-        string git = dir + "/.git"
-        string head = ""
-        if (file.isDir(git)) {
-            head = file.read(git + "/HEAD") else ""
-        } else if (file.exists(git)) {
-            // 작업 트리와 서브모듈은 .git이 다른 곳을 가리키는 파일이다
-            string to = (file.read(git) else "").trim()
-            if (to.startsWith("gitdir:")) {
-                to = to[7:].trim().replace("\\", "/")
-                head = file.read((":" in to ? to : dir + "/" + to) + "/HEAD") else ""
-            }
-        }
-        head = head.trim()
-        if (head != "") {
-            if (head.startsWith("ref: refs/heads/")) { return head[16:] }
-            return head.len() > 7 ? head[0:7] : head
-        }
-        list<string> parts = dir.split("/")
-        if (parts.len() < 2) { break }
-        dir = "/".join(parts[0:parts.len() - 1])
-    }
-    return ""
-}
 // 게임을 만드는 컴파일러의 버전. 한 번만 뒤에서 물어본다
 function compiler(Session app) -> string {
     if (app.mikaVer != "") { return app.mikaVer }
@@ -127,23 +110,17 @@ function status(Session app, float w, float y) -> void {
     float x = 0.0
     if (time.now() >= app.branchAt) {
         app.branchAt = time.now() + 2.0
-        app.branch = branchOf(app.folder)
+        app.branch = gitbox.branchOf(app.folder)
     }
-    if (app.branch != "") {
-        string name = app.g.fit(app.branch, 12.0, false, 180.0)
+    if (app.set.on("stGit")) {
+        string name = app.g.fit(app.branch == "" ? "git 없음" : app.branch, 12.0, false, 220.0)
         float bw = app.g.textWidth(name, 12.0, false) + 34.0
         if (u.over(x, y + 1.0, bw, 23.0)) { app.g.rect(x, y + 1.0, bw, 23.0, 0.0, app.t.soft) }
-        // 갈라지는 가지
-        app.g.rect(x + 12.0, y + 7.0, 1.5, 11.0, 0.0, app.t.main)
-        app.g.rect(x + 13.0, y + 13.0, 7.0, 1.5, 0.0, app.t.main)
-        app.g.rect(x + 18.5, y + 8.0, 1.5, 6.0, 0.0, app.t.main)
-        app.g.rect(x + 10.25, y + 4.5, 5.0, 5.0, 2.5, app.t.main)
-        app.g.rect(x + 10.25, y + 15.5, 5.0, 5.0, 2.5, app.t.main)
-        app.g.rect(x + 16.75, y + 5.5, 5.0, 5.0, 2.5, app.t.main)
-        app.g.text(name, x + 26.0, y + 4.0, 12.0, app.t.ink)
+        gitbox.mark(app, x + 8.0, y + 5.0, app.branch == "" ? app.t.faint : app.t.main)
+        app.g.text(name, x + 26.0, y + 4.0, 12.0, app.branch == "" ? app.t.faint : app.t.ink)
         u.spot("branch", x, y, bw, 24.0)
-        u.hint(x, y, bw, 24.0, "git 브랜치. 누르면 터미널")
-        if (u.clicked(x, y, bw, 24.0)) { app.reveal("터미널") }
+        u.hint(x, y, bw, 24.0, "git")
+        if (u.clicked(x, y, bw, 24.0)) { gitbox.open(app, 8.0, y - 240.0) }
         x += bw + 4.0
     }
     int count = app.problems.len()
@@ -154,12 +131,16 @@ function status(Session app, float w, float y) -> void {
     x += 58.0
 
     float right = w - 6.0
-    right = cell(app, app.mikaWhere == "" ? compiler(app) : "${compiler(app)} (${app.mikaWhere})", right, y, "게임을 만드는 컴파일러")
-    if (w > 760.0) {
+    if (app.set.on("stCompiler")) {
+        string version = compiler(app).replace("mika ", "Mika ")
+        if (app.mikaWhere != "") { version += app.mikaWhere == "내장" ? " Inner" : " External" }
+        right = cell(app, version, right, y, "게임을 만드는 컴파일러. Inner는 엔진에 든 것이다")
+    }
+    if (w > 760.0 && app.set.on("stEncoding")) {
         right = cell(app, "Mika", right, y, "언어")
         right = cell(app, "UTF-8", right, y, "인코딩")
     }
-    if (app.view > 0 && app.obj() != null) {
+    if (app.set.on("stPos") && app.view > 0 && app.obj() != null) {
         if (w > 860.0) { right = cell(app, "공백 4", right, y, "들여쓰기") }
         int picked = app.code.selection().len()
         string at = "줄 ${app.code.row + 1}, 열 ${app.code.col + 1}"

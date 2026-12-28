@@ -54,6 +54,16 @@ function shortcuts(Session app) -> void {
         }
         return
     }
+    // DB 페이지에서는 편집기의 단축키를 쓰지 않는다. 키는 표의 것이다
+    if (app.dbPage && app.popup == "") {
+        // Esc는 쓰던 칸을 버리는 데 먼저 쓴다
+        if (u.key(256) && u.focus != "") {
+            u.dropEdit()
+            app.sheetCell = ""
+            u.keys = u.keys.filter(function(int k) -> bool { return k != 256 })
+        }
+        return
+    }
     if (u.key(256)) {
         if (app.popup != "") {
             app.closePopup()
@@ -229,7 +239,7 @@ function appAct(Session app, string what) -> bool {
     } else if (what == "objects") {
         if (!app.running()) { objectbox.openObjects(app) }
     } else if (what == "sourceStore") {
-        sourcebox.openSources(app)
+        objectbox.openSources(app)
     } else if (what == "keyHelp") {
         app.openPopup("keyHelp", app.g.width() / 2.0 - 380.0, 60.0)
     } else if (what == "quickAdd") {

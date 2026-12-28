@@ -223,17 +223,30 @@ class Session {
         bool this.sheetSlide = false
         float this.sheetPull = 0.0
         float this.sheetUsed = 0.0
+        bool this.dbPage = false                // 편집기 대신 DB 페이지를 보인다
+        int this.sheetFromId = 0                // 고른 칸의 처음과 끝. 열이 -1이면 고른 것이 없다
+        int this.sheetFromCol = 0
+        int this.sheetAtId = 0
+        int this.sheetAtCol = -1
+        bool this.sheetDrag = false
+        list<list<list<string>>> this.sheetUndo = []
+        dict<string:float> this.sheetSizes = {}  // 끌어서 바꾼 열 너비
+        string this.sheetSizing = ""
         float this.sheetRetry = 0.0
         string this.watchKey = ""               // 고치고 있는 줄
         bool this.watchSeen = false             // 이번에 탭을 그렸다
         bool this.childKeys = false     // 숨기기 전에 키를 받고 있었나
         bool this.childAway = false     // 끼운 게임 창을 잠깐 숨겼나
         string this.lastScript = ""
+        list<string> this.gitBranches = []
+        int this.gitChanged = 0
         string this.branch = ""             // 상태줄의 git 브랜치
         float this.branchAt = 0.0
         string this.mikaVer = ""            // 상태줄의 컴파일러 버전
         string this.mikaJob = ""
         string this.mikaWhere = ""
+        string this.setFind = ""            // 설정 창에서 찾는 글
+        float this.resetAsked = 0.0         // 모두 초기화를 한 번 누른 때
         dict<string:bool> this.insShut = {}  // 속성 창에서 접은 제목
         float this.insHigh = 0.0            // 속성 창 내용의 높이
         list<string> this.tabs = []         // 코드 영역에 연 파일 "장면/오브젝트"
@@ -286,7 +299,7 @@ class Session {
         list<string> this.shelfCats = []
         string this.shelfCat = "전체"
         this.view = int(this.set.text("view")) else 1
-        for name in ["콘솔", "문제", "터미널", "AI", "변수", "DB"] {
+        for name in ["콘솔", "문제", "터미널", "AI", "변수"] {
             if (this.layout.seen(name)) { this.dock = name }
         }
         this.apply()
@@ -299,12 +312,12 @@ class Session {
     function minimize(bool on) -> void { ShowWindow(this.window, on ? 7 : 4) }
     function say(string text) -> void {
         this.status = text
-        this.statusEnd = time.now() + 5.0
+        this.statusEnd = time.now() + this.set.num("toast")
     }
     function print_(string kind, string text) -> void {
         this.console.push(Note(kind, text))
-        if (this.console.len() > 500) { this.console.pop(0) }
-        this.ui.scrolls["dock:콘솔"] = 1000000.0
+        while (this.console.len() > int(this.set.num("conLines"))) { this.console.pop(0) }
+        if (this.set.on("conFollow")) { this.ui.scrolls["dock:콘솔"] = 1000000.0 }
     }
     function scene() -> Scene {
         this.sceneAt = minInt(maxInt(this.sceneAt, 0), this.p.scenes.len() - 1)
@@ -378,6 +391,28 @@ class Session {
         this.canvas.near = s.num("near")
         this.canvas.grid = s.num("grid")
         this.code.helps = s.on("suggest")
+        this.code.popups = s.on("popup")
+        this.code.enterTakes = s.on("enterTakes")
+        this.code.pairs = s.on("pairs")
+        this.code.lineMark = s.text("lineMark")
+        this.code.numbers = s.text("numbers")
+        this.code.caretKind = s.text("caretKind")
+        this.code.caretWide = s.num("caretWide")
+        this.code.blink = s.on("blink")
+        this.code.guides = s.on("guides")
+        this.code.ruler = int(s.num("ruler"))
+        this.code.sameWord = s.on("sameWord")
+        this.code.brackets = s.on("brackets")
+        this.code.dots = s.on("dots")
+        this.code.wheelStep = s.num("wheelStep")
+        this.code.tail = s.on("tail")
+        if (this.code.spacing != s.num("spacing")) {
+            this.code.spacing = s.num("spacing")
+            this.code.resize(this.code.size)
+        }
+        this.t.round = s.num("round")
+        this.t.roundBox = s.num("round") + 1.0
+        this.ui.barWide = s.num("scrollbar")
         if (this.code.size != s.num("size")) { this.code.resize(s.num("size")) }
         this.sound.setMute(!s.on("sound"))
         this.ui.watchKeys = []
@@ -446,6 +481,19 @@ class Session {
         if ((name == "계층" || name == "파일") && !this.treeOpen()) { this.set.set("tree", "on") }
         if (layout.isLow(name)) { this.dock = name }
         this.layout.reveal(name)
+    }
+    // 설정, 단축키, 창 배치, 화면 상태를 처음으로
+    function resetAll() -> void {
+        this.set.reset()
+        this.resetLayout()
+        this.insShut = {}
+        this.sheetSizes = {}
+        this.sheetKey = ""
+        this.setFind = ""
+        this.resetAsked = 0.0
+        this.view = int(this.set.text("view")) else 2
+        this.apply()
+        this.say("모두 처음으로 되돌렸어요")
     }
     function resetLayout() -> void {
         this.layout.reset()

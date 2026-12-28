@@ -1,3 +1,4 @@
+import editor.gitbox
 import editor.hierarchy
 // 파일, 편집, 색, 도형, 값 고르기 메뉴와 창 고르기
 import core.gfx
@@ -636,8 +637,6 @@ function popups(Session app) -> void {
         shapePopup(app, o)
     } else if (kind == "objects") {
         objectbox.objectsPopup(app)
-    } else if (kind == "sources") {
-        sourcebox.sourcesPopup(app)
     } else if (kind == "func") {
         funcbox.funcPopup(app)
     } else if (kind == "find" || kind == "replace" || kind == "gotoLine" || kind == "quickOpen") {
@@ -648,6 +647,10 @@ function popups(Session app) -> void {
         fileMenu(app)
     } else if (kind == "windows") {
         windowsMenu(app)
+    } else if (kind == "git") {
+        gitbox.menu(app)
+    } else if (kind == "gitCommit" || kind == "gitBranch") {
+        gitbox.ask(app, kind == "gitCommit")
     } else if (kind == "saveLayout") {
         saveLayout(app)
     } else if (kind == "dropLayout") {

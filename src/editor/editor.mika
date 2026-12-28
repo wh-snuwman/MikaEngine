@@ -1,3 +1,4 @@
+import editor.gitbox
 import editor.chrome
 import editor.objectbox
 import editor.sourcebox
@@ -117,6 +118,12 @@ class Editor : Session {
             floats.sync(this)
             u.turn(u.faces[0])
             stageview.stage(this, 0.0, top, w, bottom - top)
+        } else if (this.dbPage) {
+            this.layout.release()
+            floats.sync(this)
+            u.turn(u.faces[0])
+            stageview.refreshPreview(this)
+            dbview.page(this, 0.0, top, w, bottom - top)
         } else {
             // 끌기로 배치가 바뀌었으면 이번 프레임부터 새 자리에 그린다
             docking.steer(this, docking.room(this, w, top, bottom))
@@ -158,7 +165,7 @@ class Editor : Session {
                 this.camOn = false
                 if (!(next in this.also)) { this.also = [] }
             }
-            this.bodies(sheets, ["콘솔", "문제", "터미널", "AI", "변수", "DB", "편집"])
+            this.bodies(sheets, ["콘솔", "문제", "터미널", "AI", "변수", "편집"])
             if (!("편집" in fronts)) {
                 if (u.focus == "code") { u.stopEdit() }
                 workspace.away(this)
@@ -177,11 +184,15 @@ class Editor : Session {
                 // 다른 탭 뒤에 있으면 닫지 않고 꺼낸다
                 if (tree) { hierarchy.toggleTree(this) } else { this.reveal("계층") }
             }
-            if (chrome.tool(this, 1, "오브젝트 추가 창", 6.0, top + 44.0, false) && !this.running()) { objectbox.openObjects(this) }
-            if (chrome.tool(this, 2, "소스 관리", 6.0, top + 84.0, false)) { sourcebox.openSources(this) }
-            if (chrome.dbTool(this, 6.0, top + 124.0, this.seen("DB"))) {
-                if (this.seen("DB")) { this.reveal("콘솔") } else { this.reveal("DB") }
+            // 오브젝트와 소스는 한 창에서 다룬다. 실행 중에는 소스만 연다
+            if (chrome.tool(this, 1, "에셋 (오브젝트와 소스)", 6.0, top + 44.0, this.popup == "objects")) {
+                if (this.running()) { objectbox.openSources(this) } else { objectbox.openObjects(this) }
             }
+            if (chrome.dbTool(this, 6.0, top + 84.0, false)) {
+                u.stopEdit()
+                this.dbPage = true
+            }
+            if (chrome.gitTool(this, 6.0, top + 124.0)) { gitbox.open(this, 44.0, top + 120.0) }
             if (chrome.tool(this, 5, "환경 설정", 6.0, bottom - 38.0, false)) { this.openPopup("settings", 42.0, top) }
             docking.lines(this, this.layout.boards[0])
             docking.ghost(this, this.layout.boards[0])

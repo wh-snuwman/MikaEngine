@@ -71,7 +71,7 @@ function agreed(Session app) -> bool {
     }
     if (fresh.len() == 0) { return true }
     for r in fresh[0:minInt(fresh.len(), 20)] { app.print_("problem", "실행하기 전에 확인하세요: " + r) }
-    app.reveal("콘솔")
+    if (app.set.on("conOpen")) { app.reveal("콘솔") }
     app.say("컴퓨터의 파일이나 프로그램을 다룰 수 있는 코드가 있어요. 믿을 수 있으면 실행을 한 번 더 누르세요")
     return false
 }
@@ -89,7 +89,7 @@ function play(Session app, bool here) -> void {
     for s in app.p.scenes {
         for o in s.objects {
             if (o.broken != "") {
-                app.reveal("문제")
+                if (app.set.on("probOpen")) { app.reveal("문제") }
                 app.say("코드 오류를 먼저 고쳐 주세요")
                 return
             }
@@ -211,7 +211,7 @@ function pollBuild(Session app) -> void {
     app.problems.push(n)
     app.print_("problem", n.text)
     if (purpose != "warm") {
-        app.reveal("문제")
+        if (app.set.on("probOpen")) { app.reveal("문제") }
         goTo(app, n)
     }
 }
@@ -332,7 +332,7 @@ function export(Session app) -> void {
     sync.readCode(app)
     recheck(app)
     if (app.problems.len() > 0) {
-        app.reveal("문제")
+        if (app.set.on("probOpen")) { app.reveal("문제") }
         app.say("문제를 먼저 고쳐 주세요")
         return
     }

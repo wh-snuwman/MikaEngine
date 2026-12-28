@@ -1880,7 +1880,7 @@ class Canvas {
         // 보고 있는 분류가 바뀌면 그 칸이 보이게 따라간다
         if (now != this.catNow) {
             this.catNow = now
-            int on = this.cat.cats.index(now)
+            int on = now in this.cat.cats ? this.cat.cats.index(now) : -1
             if (on >= 0 && tall > vh) {
                 down = maxFloat(minFloat(down, float(on) * cell), float(on + 1) * cell - vh)
                 this.ui.scrolls["cats"] = down

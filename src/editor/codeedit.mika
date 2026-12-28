@@ -48,6 +48,7 @@ class Doc {
     }
 }
 
+function absInt(int n) -> int { return n < 0 ? -n : n }
 class CodeEdit {
     function init(UI ui) {
         UI this.ui = ui
@@ -99,6 +100,23 @@ class CodeEdit {
         bool this.listed = false        // 목록이 떠 있다
         bool this.asking = false        // Ctrl+Space로 열었다. 한 글자도 없어도 보인다
         string this.stem = ""           // 목록을 만든 앞 낱말
+        // 설정에서 고르는 것
+        string this.lineMark = "outline"    // 현재 줄: outline fill off
+        string this.numbers = "on"          // 줄 번호: on rel off
+        bool this.guides = true
+        bool this.pairs = true              // 괄호와 따옴표 자동 짝
+        bool this.popups = true             // 치는 동안 자동 완성 목록
+        bool this.enterTakes = true         // Enter로 목록의 것을 받는다
+        string this.caretKind = "line"      // line block under
+        bool this.blink = true
+        float this.caretWide = 2.0
+        float this.spacing = 9.0            // 줄 높이에서 글자 크기를 뺀 것
+        int this.ruler = 0                  // 세로 눈금선의 글자 수. 0이면 없다
+        bool this.sameWord = true           // 커서의 낱말과 같은 낱말 표시
+        bool this.brackets = true           // 짝 괄호 표시
+        bool this.dots = false              // 공백 표시
+        float this.wheelStep = 3.0          // 휠 한 칸에 움직이는 줄
+        bool this.tail = true               // 마지막 줄 아래를 비워 더 내릴 수 있게
         this.recolor()
     }
     function on() -> bool { return this.ui.focus == "code" }
@@ -179,7 +197,7 @@ class CodeEdit {
     }
     function resize(float size) -> void {
         this.size = size
-        this.high = size + 9.0
+        this.high = size + this.spacing
         this.recolor()
     }
     function top() -> void {
@@ -567,7 +585,7 @@ class CodeEdit {
                 this.suggest()
                 continue
             }
-            if (this.listed && (combo == "257" || combo == "335" || combo == "258") && this.choices[this.pick].name != this.prefix()) {
+            if (this.listed && (combo == "258" || this.enterTakes && (combo == "257" || combo == "335")) && this.choices[this.pick].name != this.prefix()) {
                 this.take()
                 continue
             }
@@ -586,7 +604,10 @@ class CodeEdit {
         string open = "([{\""
         string close = ")]}\""
         this.typing = true
-        if (text.len() == 1 && this.selected() && text in open) {
+        if (!this.pairs) {
+            this.insert(text)
+            this.drop()
+        } else if (text.len() == 1 && this.selected() && text in open) {
             // 고른 글을 감싼다
             string inner = this.selection()
             this.insert(text + inner + close[open.indexOf(text)])
@@ -1032,6 +1053,69 @@ class CodeEdit {
         }
     }
 
+    // 커서가 있는 낱말(두 글자 이상)과 같은 낱말에 옅은 바탕
+    function showSame(int first, int last, float left, float base) -> void {
+        if (this.selected()) { return }
+        string s = this.lines[this.row]
+        int a = this.wordLeft(this.col)
+        int b = this.wordRight(a)
+        if (a >= s.len() || b - a < 2 || this.col < a || this.col > b || !expr.isNameChar(s[a])) { return }
+        string word = s[a:b]
+        for r in (first..last) {
+            string line = this.lines[r]
+            int i = 0
+            while (i + word.len() <= line.len()) {
+                if (line[i:i + word.len()] == word && (i == 0 || !expr.isNameChar(line[i - 1])) && (i + word.len() == line.len() || !expr.isNameChar(line[i + word.len()]))) {
+                    float at = this.g.monoWidth(line[0:i], this.size)
+                    this.g.rectAlpha(left + at, base + float(r) * this.high, this.g.monoWidth(word, this.size), this.high, 2.0, this.ui.t.faint, 0.22)
+                    i += word.len()
+                } else {
+                    i += 1
+                }
+            }
+        }
+    }
+    // 커서 앞이나 뒤의 괄호와 그 짝에 테두리
+    function showPair(float left, float base) -> void {
+        string s = this.lines[this.row]
+        int at = -1
+        if (this.col < s.len() && s[this.col] in "()[]{}") { at = this.col } else if (this.col > 0 && this.col <= s.len() && s[this.col - 1] in "()[]{}") { at = this.col - 1 }
+        if (at < 0) { return }
+        string one = s[at]
+        string opens = "([{"
+        string closes = ")]}"
+        bool forward = one in opens
+        string other = forward ? closes[opens.indexOf(one)] : opens[closes.indexOf(one)]
+        int r = this.row
+        int c = at
+        int deep = 0
+        for n in (0..4000) {
+            string line = this.lines[r]
+            if (c >= 0 && c < line.len()) {
+                if (line[c] == one) { deep += 1 }
+                if (line[c] == other) { deep -= 1 }
+                if (deep == 0) {
+                    this.outlineAt(this.row, at, left, base)
+                    this.outlineAt(r, c, left, base)
+                    return
+                }
+            }
+            c += forward ? 1 : -1
+            if (c >= line.len() && forward) {
+                r += 1
+                c = 0
+                if (r >= this.lines.len()) { return }
+            } else if (c < 0 && !forward) {
+                r -= 1
+                if (r < 0) { return }
+                c = this.lines[r].len() - 1
+            }
+        }
+    }
+    function outlineAt(int r, int c, float left, float base) -> void {
+        float at = this.g.monoWidth(this.lines[r][0:c], this.size)
+        this.g.outline(left + at, base + float(r) * this.high + 1.0, this.g.cell(this.size), this.high - 2.0, this.ui.t.faint, 1.0)
+    }
     function colAt(int row, float px) -> int {
         string s = this.lines[row]
         int guess = minInt(maxInt(int(px / this.g.cell(this.size) + 0.5), 0), s.len())
@@ -1046,13 +1130,13 @@ class CodeEdit {
         var t = u.t
         u.spot("code", x + 60.0, y + 10.0, 20.0, 20.0)
         this.g.rect(x, y, w, h, 0.0, t.edit)
-        float gutter = 46.0
+        float gutter = this.numbers == "off" ? 14.0 : 46.0
         float left = x + gutter + 6.0
         bool over = u.over(x, y, w, h)
-        float content = float(this.lines.len()) * this.high + 60.0
+        float content = float(this.lines.len()) * this.high + (this.tail ? maxFloat(h - this.high * 3.0, 60.0) : 60.0)
         if (u.grabbed != null && u.grabbed.id == "code") { this.y = u.scrolls["code"] }
         if (u.wheel != 0.0 && over) {
-            if (u.shift) { this.x -= u.wheel * 50.0 } else { this.y -= u.wheel * 60.0 }
+            if (u.shift) { this.x -= u.wheel * 50.0 } else { this.y -= u.wheel * this.high * this.wheelStep }
         }
         // 고치기 전의 커서. 되돌리면 여기로 온다
         this.clean.row = this.row
@@ -1103,7 +1187,7 @@ class CodeEdit {
             this.typedAt = time.now()
         }
         this.suggest()
-        if (opening && this.ghost != null) { this.listed = true }
+        if (opening && this.ghost != null && this.popups) { this.listed = true }
         if (mark != "" || !this.on()) { this.listed = false }
         if (mark != "") { this.ghost = null }
         if (this.follow) {
@@ -1122,19 +1206,28 @@ class CodeEdit {
         int first = maxInt(int((this.y - 6.0) / this.high), 0)
         int last = minInt(first + int(h / this.high) + 1, this.lines.len() - 1)
         float base = y + 6.0 - this.y
+        // 고른 블록의 줄은 왼쪽에 색 띠로만. 코드만 보거나 글을 쓰는 동안에는 바탕을 칠하지 않는다
         if (this.markFrom > 0) {
             float my = base + float(this.markFrom - 1) * this.high
             float mh = float(this.markTo - this.markFrom + 1) * this.high
-            this.g.rectAlpha(x, my, w, mh, 0.0, this.markColor, 0.2)
+            if (!this.on()) { this.g.rectAlpha(x, my, w, mh, 0.0, this.markColor, 0.1) }
             this.g.rect(x, my, 3.0, mh, 0.0, this.markColor)
-        } else if (this.on()) {
-            this.g.rectAlpha(x, base + float(this.row) * this.high, w, this.high, 0.0, t.main, 0.12)
+        }
+        if (this.on() && !this.selected() && this.lineMark != "off") {
+            float ry = base + float(this.row) * this.high
+            if (this.lineMark == "fill") {
+                this.g.rectAlpha(x + gutter, ry, w - gutter, this.high, 0.0, t.faint, 0.1)
+            } else {
+                this.g.rectAlpha(x + gutter, ry, w - gutter - 8.0, 1.0, 0.0, t.faint, 0.3)
+                this.g.rectAlpha(x + gutter, ry + this.high - 1.0, w - gutter - 8.0, 1.0, 0.0, t.faint, 0.3)
+            }
         }
         for r in (first..last) {
             float ly = base + float(r) * this.high
             bool bad = r + 1 == this.errorLine
             if (bad) { this.g.rectAlpha(x, ly, w, this.high, 0.0, t.stop, 0.16) }
-            string n = "${r + 1}"
+            if (this.numbers == "off") { continue }
+            string n = this.numbers == "rel" && r != this.row ? "${absInt(r - this.row)}" : "${r + 1}"
             this.g.mono(n, x + gutter - 10.0 - this.g.monoWidth(n, 12.0), ly + 3.0, 12.0, bad ? t.stop : (r == this.row && this.on() ? t.main : t.faint))
         }
         this.g.clip(x + gutter, y, w - gutter, h)
@@ -1153,6 +1246,18 @@ class CodeEdit {
         float cx = left - this.x + this.g.monoWidth(this.lines[this.row][0:this.col], this.size)
         float cy = base + float(this.row) * this.high
         float mw = mark == "" ? 0.0 : this.g.monoWidth(mark, this.size)
+        float cellW = this.g.cell(this.size)
+        if (this.ruler > 0) { this.g.rectAlpha(left - this.x + cellW * float(this.ruler), y, 1.0, h, 0.0, t.faint, 0.25) }
+        if (this.sameWord && this.on()) { this.showSame(first, last, left - this.x, base) }
+        if (this.brackets && this.on() && !this.selected()) { this.showPair(left - this.x, base) }
+        if (this.dots) {
+            for r in (first..last) {
+                string s = this.lines[r]
+                for i in (0..s.len() - 1) {
+                    if (s[i] == " ") { this.g.rectAlpha(left - this.x + this.g.monoWidth(s[0:i], this.size) + cellW / 2.0 - 1.0, base + float(r) * this.high + this.high / 2.0, 2.0, 2.0, 1.0, t.faint, 0.6) }
+                }
+            }
+        }
         for r in (first..last) {
             for s in this.segs[r] {
                 if (mark != "" && r == this.row) {
@@ -1184,13 +1289,22 @@ class CodeEdit {
         // 들여쓰기 안내선
         float step = this.g.cell(this.size) * 4.0
         for r in (first..last) {
+            if (!this.guides) { break }
             int deep = this.indent(r).len() / 4
             for k in (1..deep - 1) {
                 if (k > deep - 1) { break }
                 this.g.rectAlpha(left - this.x + step * float(k), base + float(r) * this.high, 1.0, this.high, 0.0, t.faint, 0.22)
             }
         }
-        if (this.on() && int((time.now() - this.typedAt) * 2.0) % 2 == 0) { this.g.rect(cx, cy + 1.0, 2.0, this.high - 2.0, 0.0, t.bright) }
+        if (this.on() && (!this.blink || int((time.now() - this.typedAt) * 2.0) % 2 == 0)) {
+            if (this.caretKind == "block") {
+                this.g.rectAlpha(cx, cy + 1.0, cellW, this.high - 2.0, 0.0, t.bright, 0.45)
+            } else if (this.caretKind == "under") {
+                this.g.rect(cx, cy + this.high - 3.0, cellW, 2.0, 0.0, t.bright)
+            } else {
+                this.g.rect(cx, cy + 1.0, this.caretWide, this.high - 2.0, 0.0, t.bright)
+            }
+        }
         if (this.errorLine > 0 && this.errorText != "" && this.errorLine <= this.lines.len()) {
             float ex = left - this.x + this.g.monoWidth(this.lines[this.errorLine - 1], this.size) + 18.0
             if (!(this.ghost != null && this.row == this.errorLine - 1)) { this.g.text(this.errorText, ex, base + float(this.errorLine - 1) * this.high + 3.0, 12.0, t.stop) }

@@ -141,7 +141,9 @@ expect picked 상자
 bring tests/files/house.glb
 wait 6
 expect sources 1
-tap 소스 관리
+tap 에셋 (오브젝트와 소스)
+wait 3
+tap asset:소스
 wait 10
 tap 격자 보기
 wait 4
@@ -153,7 +155,9 @@ tap use:house
 wait 6
 expect popup
 expect picked house2
-tap 소스 관리
+tap 에셋 (오브젝트와 소스)
+wait 3
+tap asset:소스
 wait 3
 tap 리스트 보기
 wait 3

@@ -56,6 +56,6 @@ function retitle(Session app) -> void {
     // 떼어 둔 창에 뜬 칸에서 이름을 바꿨을 수도 있다
     int was = graphics.activeWindow()
     graphics.setActiveWindow(app.ui.faces[0].handle)
-    graphics.setWindowTitle("${app.p.name} - Mika Engine")
+    graphics.setWindowTitle("Mika Engine - ${app.p.name}")
     graphics.setActiveWindow(was)
 }

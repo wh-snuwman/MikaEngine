@@ -126,10 +126,13 @@ pick 플레이어
 ctrl 82
 expect unsaved no
 expect saved yes
-# 모두 기본값으로
+# 모두 초기화
 tap top:파일
 tap menu:설정...
-tap 모두 기본값으로
+tap 모두 초기화
+wait 3
+tap 모두 초기화
+wait 5
 expect bg #0d0f14
 expect kept:key.save C+83
 expect set:autosave on

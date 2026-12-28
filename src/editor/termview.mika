@@ -108,7 +108,7 @@ function draw(Session app, string dock, float x, float y, float w, float h) -> v
     UI u = app.ui
     Pane p = paneOf(app, dock)
     string id = "term:" + dock
-    float size = 13.0
+    float size = app.set.num("termSize")
     float cw = app.g.cell(size)
     float lh = 18.0
     int wide = maxInt(int((w - 28.0) / cw), 20)

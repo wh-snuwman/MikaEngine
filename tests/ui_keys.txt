@@ -30,7 +30,7 @@ wait 3
 expect popup
 press A+S
 wait 3
-expect popup sources
+expect popup objects
 shot k1_empty
 bring src/assets/logo.png
 wait 3

@@ -9,11 +9,11 @@ from editor.session import Session
 function settingsPopup(Session app) -> void {
     UI u = app.ui
     settings.Settings s = app.set
-    if (!widgets.dialog(app, "설정", 780.0, 560.0)) { return }
+    if (!widgets.dialog(app, "설정", 880.0, 640.0)) { return }
     float x = app.popX
     float y = app.popY + 46.0
     float h = app.boxH - 46.0
-    list<string> tabs = ["일반", "화면", "블록", "코드", "무대", "실행", "프로젝트", "단축키"]
+    list<string> tabs = ["일반", "화면", "블록", "코드", "무대", "실행", "콘솔", "터미널", "DB", "프로젝트", "단축키"]
     app.g.rect(x + 150.0, y, 1.0, h, 0.0, app.t.line)
     for i in (0..tabs.len() - 1) {
         float ty = y + 8.0 + float(i) * 32.0
@@ -28,11 +28,17 @@ function settingsPopup(Session app) -> void {
             app.keyWait = ""
         }
     }
-    if (u.button(x + 8.0, y + h - 38.0, 134.0, 28.0, "모두 기본값으로", "ghost")) {
-        s.reset()
-        app.apply()
-        app.say("설정을 기본값으로 되돌렸어요")
+    // 설정, 단축키, 창 배치, 화면 상태를 모두 처음으로. 게임은 건드리지 않는다
+    bool armed = time.now() - app.resetAsked < 4.0
+    if (u.button(x + 8.0, y + h - 38.0, 134.0, 28.0, armed ? "한 번 더 누르기" : "모두 초기화", armed ? "stop" : "ghost")) {
+        if (armed) {
+            app.resetAll()
+        } else {
+            app.resetAsked = time.now()
+            app.say("설정, 단축키, 창 배치를 모두 처음으로 되돌려요. 게임은 그대로예요")
+        }
     }
+    u.spot("모두 초기화", x + 8.0, y + h - 38.0, 134.0, 28.0)
     float rx = x + 170.0
     float rw = app.boxW - 190.0
     float ry = y + 10.0
@@ -44,14 +50,32 @@ function settingsPopup(Session app) -> void {
         keySettings(app, rx, ry, rw)
         return
     }
+    // 찾는 글이 있으면 갈피와 상관없이 모든 설정에서 찾는다
+    app.setFind = u.field("set.find", rx, ry - 2.0, rw, 28.0, app.setFind, "설정 찾기")
+    ry += 36.0
+    string word = app.setFind.trim().lower()
+    list<settings.Option> shown = []
     for o in s.all {
-        if (o.tab != app.setTab) { continue }
-        settingRow(app, o, rx, ry, rw)
-        ry += 54.0
+        if (word == "" ? o.tab == app.setTab : word in o.label.lower() || word in o.help.lower() || word in o.tab.lower() || word in o.id.lower()) { shown.push(o) }
     }
-    if (app.setTab == "화면") {
-        if (u.button(rx, ry + 8.0, 170.0, 28.0, "기본 배치로 되돌리기", "plain")) { app.resetLayout() }
+    float room = y + h - ry - 8.0
+    float extra = app.setTab == "화면" && word == "" ? 48.0 : 0.0
+    float content = float(shown.len()) * 54.0 + extra
+    string id = "settings:" + app.setTab + word
+    float at = u.scroll(id, rx - 6.0, ry, rw + 12.0, room, content)
+    app.g.clip(rx, ry, rw + 8.0, room)
+    float ly = ry - at
+    for o in shown {
+        // 화면 밖의 줄은 그리지도 누르지도 않는다
+        if (ly + 54.0 > ry && ly < ry + room && (ly >= ry - 20.0 && ly + 34.0 <= ry + room)) { settingRow(app, o, rx, ly, rw - 10.0) }
+        ly += 54.0
     }
+    if (extra > 0.0 && ly + 36.0 <= ry + room) {
+        if (u.button(rx, ly + 8.0, 170.0, 28.0, "기본 배치로 되돌리기", "plain")) { app.resetLayout() }
+    }
+    app.g.unclip()
+    u.scrollBar(id, rx + rw - 3.0, ry, room, at, content)
+    if (shown.len() == 0) { app.g.text("맞는 설정이 없어요", rx, ry + 8.0, 13.0, app.t.faint) }
 }
 function rowText(Session app, string label, string help, float x, float y, float w, float room) -> void {
     app.g.text(label, x, y + (help == "" ? 13.0 : 5.0), 13.0, app.t.ink)

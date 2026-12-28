@@ -52,9 +52,17 @@ class Settings {
         this.toggle("일반", "watch", "바깥에서 고친 파일 불러오기", "on", "VS Code 같은 다른 편집기에서 고치면 바로 반영한다")
 
         this.pick("화면", "zoom", "step", "화면 크기", "100", "글자와 단추를 모두 키우거나 줄인다", "80 90 100 110 125 150", "80%|90%|100%|110%|125%|150%")
-        this.pick("화면", "theme", "pick", "바탕색", "navy", "", "navy gray black", "남색|회색|검정")
-        this.pick("화면", "accent", "color", "강조색", "#c396ff", "고른 것과 주요 단추의 색", "#c396ff #2467ff #7950f2 #0c919c #2a9d63 #d9730d #d6336c", "미카|파랑|보라|청록|초록|주황|분홍")
+        this.pick("화면", "theme", "pick", "바탕색", "navy", "", "navy gray black dark ocean forest", "남색|회색|검정|VS 다크|바다|숲")
+        this.pick("화면", "accent", "color", "강조색", "#c396ff", "고른 것과 주요 단추의 색", "#c396ff #2467ff #7950f2 #0c919c #2a9d63 #d9730d #d6336c #e03131", "미카|파랑|보라|청록|초록|주황|분홍|빨강")
         this.toggle("화면", "tips", "도움말 풍선", "on", "마우스를 올렸을 때 나오는 설명")
+        this.pick("화면", "round", "pick", "모서리", "2", "단추와 칸의 둥글기", "0 2 5 8", "각지게|보통|둥글게|아주 둥글게")
+        this.pick("화면", "scrollbar", "pick", "스크롤 막대 굵기", "5", "", "3 5 8 11", "얇게|보통|굵게|아주 굵게")
+        this.pick("화면", "toast", "pick", "알림이 남는 시간", "5", "상태줄의 안내 글", "3 5 8 15", "3초|5초|8초|15초")
+        this.pick("화면", "insWide", "pick", "속성 칸의 최대 폭", "380", "속성 창을 넓혀도 입력 칸은 이보다 길어지지 않는다", "320 380 480 4000", "좁게|보통|넓게|제한 없음")
+        this.toggle("화면", "stGit", "상태줄: git", "on", "")
+        this.toggle("화면", "stPos", "상태줄: 커서 위치", "on", "")
+        this.toggle("화면", "stEncoding", "상태줄: 언어와 인코딩", "on", "")
+        this.toggle("화면", "stCompiler", "상태줄: 컴파일러", "on", "")
 
         this.toggle("블록", "chain", "끌 때 아래 블록도 함께", "on", "끄면 하나만 떼어진다. Ctrl을 누르면 반대로 동작한다")
         this.pick("블록", "near", "pick", "붙는 거리", "26", "이만큼 가까이 가면 다른 블록에 붙는다", "14 26 44", "가깝게|보통|멀리")
@@ -63,6 +71,22 @@ class Settings {
         this.pick("코드", "view", "pick", "처음 보이는 화면", "2", "", "0 1 2", "블록|분할|코드")
         this.pick("코드", "size", "step", "코드 글자 크기", "13", "", "11 12 13 14 15 16 18 20", "11|12|13|14|15|16|18|20")
         this.toggle("코드", "suggest", "자동 완성 제안", "on", "Tab으로 받아들이는 흐린 글")
+        this.toggle("코드", "popup", "치는 동안 자동 완성 목록", "on", "끄면 Ctrl+Space로만 연다")
+        this.toggle("코드", "enterTakes", "Enter로 목록에서 받기", "on", "끄면 Enter는 줄바꿈만 한다. Tab으로 받는다")
+        this.toggle("코드", "pairs", "괄호와 따옴표 자동 짝", "on", "")
+        this.pick("코드", "lineMark", "pick", "현재 줄 표시", "outline", "", "outline fill off", "테두리|바탕|끔")
+        this.pick("코드", "numbers", "pick", "줄 번호", "on", "상대는 커서에서 몇 줄 떨어졌는지 보인다", "on rel off", "켬|상대|끔")
+        this.pick("코드", "spacing", "pick", "줄 간격", "9", "", "5 9 13 17", "좁게|보통|넓게|아주 넓게")
+        this.pick("코드", "caretKind", "pick", "커서 모양", "line", "", "line block under", "세로줄|네모|밑줄")
+        this.pick("코드", "caretWide", "pick", "커서 굵기", "2", "세로줄 커서일 때", "1 2 3 4", "1|2|3|4")
+        this.toggle("코드", "blink", "커서 깜빡임", "on", "")
+        this.toggle("코드", "guides", "들여쓰기 안내선", "on", "")
+        this.pick("코드", "ruler", "pick", "세로 눈금선", "0", "글자 수", "0 80 100 120", "끔|80|100|120")
+        this.toggle("코드", "sameWord", "같은 낱말 표시", "on", "커서가 있는 낱말")
+        this.toggle("코드", "brackets", "짝 괄호 표시", "on", "")
+        this.toggle("코드", "dots", "공백 보이기", "off", "")
+        this.pick("코드", "wheelStep", "pick", "휠 속도", "3", "휠 한 칸에 넘기는 줄", "1 3 5 8", "1줄|3줄|5줄|8줄")
+        this.toggle("코드", "tail", "마지막 줄 아래 여백", "on", "마지막 줄도 가운데까지 올릴 수 있다")
 
         this.pick("무대", "showGrid", "pick", "격자 보이기", "0", "편집할 때만 보인다", "0 20 40 80", "끔|20|40|80")
         this.toggle("무대", "grid3", "3D 바닥 격자", "on", "3D 프로젝트를 편집할 때 높이 0인 바닥에 그린다")
@@ -74,6 +98,21 @@ class Settings {
         this.toggle("실행", "bigPlay", "실행하면 크게 보기", "off", "")
         this.toggle("실행", "clear", "실행할 때 콘솔 비우기", "on", "")
         this.toggle("실행", "warm", "미리 컴파일", "on", "코드 블록이 있는 게임을 쉬는 동안 컴파일해 둔다. 끄면 실행할 때만 한다")
+
+        this.pick("콘솔", "conSize", "step", "글자 크기", "13", "콘솔과 문제 창", "11 12 13 14 15 16 18", "11|12|13|14|15|16|18")
+        this.pick("콘솔", "conLines", "step", "남기는 줄 수", "500", "", "100 500 2000 5000", "100|500|2000|5000")
+        this.toggle("콘솔", "conFollow", "새 줄을 따라 내리기", "on", "")
+        this.toggle("콘솔", "conOpen", "실행하면 콘솔 열기", "on", "")
+        this.toggle("콘솔", "probOpen", "오류가 나면 문제 창 열기", "on", "")
+
+        this.pick("터미널", "termSize", "step", "글자 크기", "13", "터미널과 AI 탭", "11 12 13 14 15 16 18", "11|12|13|14|15|16|18")
+
+        this.pick("DB", "dbRow", "pick", "행 높이", "27", "", "23 27 34", "좁게|보통|넓게")
+        this.pick("DB", "dbSize", "step", "글자 크기", "13", "", "11 12 13 14 15 16", "11|12|13|14|15|16")
+        this.toggle("DB", "dbZebra", "줄무늬", "off", "한 줄 걸러 바탕색")
+
+        this.pick("무대", "wheelZoom", "pick", "휠 확대 속도", "1.14", "", "1.07 1.14 1.3", "느리게|보통|빠르게")
+        this.toggle("무대", "wheelBack", "휠 방향 뒤집기", "off", "")
 
         // 설정 화면에는 없지만 함께 저장하는 값: 영역마다의 배율과 계층 창
         list<string> this.quiet = ["zone.계층", "zone.속성", "zone.블록 목록", "zone.블록", "zone.코드", "zone.콘솔", "tree", "sourceGrid"]

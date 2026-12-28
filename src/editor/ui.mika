@@ -112,6 +112,7 @@ class UI {
         Bar this.grabbed = null
         float this.grabAt = 0.0
         // 자동 시험이 넣는 입력
+        float this.barWide = 5.0        // 스크롤 막대의 굵기
         bool this.fake = false
         int this.fakeAt = 0
         float this.fakeX = 0.0
@@ -603,7 +604,7 @@ class UI {
         if (content > h) {
             if (this.live) { this.bars.push(Bar(this.at, id, x, y, h, content, this.k)) }
             float bar = maxFloat(h * h / content, 24.0)
-            this.g.rectAlpha(x, y + (h - bar) * at / (content - h), 5.0, bar, 2.0, this.t.scroll, this.grabbed != null && this.grabbed.id == id ? 0.7 : 0.35)
+            this.g.rectAlpha(x + 5.0 - this.barWide, y + (h - bar) * at / (content - h), this.barWide, bar, 2.0, this.t.scroll, this.grabbed != null && this.grabbed.id == id ? 0.7 : 0.35)
         }
     }
     function drawTip() -> void {

@@ -14,10 +14,10 @@ import editor.assets
 from editor.session import Session
 
 function dropFiles(Session app) -> void {
-    if (app.popup == "objects") { app.closePopup() }
+    if (app.popup == "objects" && app.addTab != 1) { app.closePopup() }
     for i in (0..graphics.droppedFileCount() - 1) {
         string path = graphics.droppedFilePath(i).replace("\\", "/")
-        if (app.popup == "sources") { addSource(app, path) } else { bring(app, path) }
+        if (app.popup == "objects") { addSource(app, path) } else { bring(app, path) }
     }
 }
 function showFolder(Session app) -> void {

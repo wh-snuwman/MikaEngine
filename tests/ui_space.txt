@@ -93,7 +93,9 @@ expect size3 160,160,160
 pull axis0 100 0
 wait 3
 shot models
-tap 소스 관리
+tap 에셋 (오브젝트와 소스)
+wait 3
+tap asset:소스
 wait 3
 shot sources
 key 256

@@ -31,7 +31,7 @@ function inspector(Session app, float x, float y, float w, float h) -> void {
     float at = u.scroll("inspector", x, y, w, h, content)
     app.g.clip(x, y, w, h)
     float cx = x + 14.0
-    float iw = w - 28.0
+    float iw = minFloat(w - 28.0, app.set.num("insWide"))
     float half = (iw - 12.0) / 2.0
     float right = cx + half + 12.0
     float cy = y + 8.0 - at

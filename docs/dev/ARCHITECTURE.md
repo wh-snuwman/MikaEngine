@@ -30,6 +30,7 @@
 - 블록 필드와 끌기: `src/editor/canvas.mika`, 블록 겉모양: `src/editor/skin.mika`
 - 색과 모서리의 둥글기: `src/editor/theme.mika`. 화면 파일에는 색을 직접 적지 않습니다. 블록 종류마다의 색만 `src/core/blocks.mika`의 `colors`에 있습니다
 - 단추, 글 칸, 스크롤: `src/editor/ui.mika`. 단축키: `keymap.mika`, `settings.mika`
+- git 메뉴는 `src/editor/gitbox.mika`, DB 화면은 `src/editor/dbview.mika`, 설정 항목은 `src/editor/settings.mika`에 있습니다.
 - 실행 중 변수 패널은 `src/editor/watchview.mika`에서 그립니다. 통신과 DB의 실행 상태는 `src/core/online.mika`와 `src/core/tables.mika`가 관리합니다. 코드용 통신 모듈은 `src/MikaNet.mika`입니다.
 - 블록 명세: `src/core/blocks.mika`. 변환: `code.mika`, `expr.mika`. 저장: `store.mika`
 - 즉시 실행: `src/core/runtime.mika`. 물리와 배우: `src/core/world.mika`

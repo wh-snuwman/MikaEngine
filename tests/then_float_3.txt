@@ -1,6 +1,6 @@
 # 화면 밖이거나 이상한 자리는 고쳐서 열고, 모르는 창과 두 번 나온 창은 버린다
 wait 10
-expect layout (계층|[장면/편집]) ~ 속성+파일 ~ 콘솔+문제+터미널+AI+변수+DB
+expect layout (계층|[장면/편집]) ~ 속성+파일 ~ 콘솔+문제+터미널+AI+변수
 expect floats 2
 expect reach:속성 yes
 expect reach:콘솔 yes
@@ -11,7 +11,7 @@ closefloat 콘솔
 wait 5
 closefloat 속성
 wait 5
-expect layout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI+변수+DB]|속성)
+expect layout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI+변수]|속성)
 expect floats 0
 expect fits yes
 # 본 창의 배치가 없으면 처음 배치다
