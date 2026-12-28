@@ -102,7 +102,7 @@ function reporters() -> list<Reporter> {
     for row in [["dbFound", "찾은 행이 몇 개인지"], ["dbGet(1, \"이름\")", "찾은 행의 값. 1이 첫 번째 행"], ["dbNumber(1, \"점수\")", "찾은 행의 값을 숫자로"], ["dbRow(1)", "찾은 행 전체. 메시지로 보내면 받는 쪽이 netField로 읽는다"],
             ["dbRows(\"플레이어\")", "표의 행이 모두 몇 개인지"], ["dbSum(\"점수\")", "찾은 행들의 합계"], ["dbAverage(\"점수\")", "찾은 행들의 평균"], ["dbMax(\"점수\")", "찾은 행들 가운데 가장 큰 값"], ["dbMin(\"점수\")", "찾은 행들 가운데 가장 작은 값"],
             ["dbLast", "마지막에 추가한 행의 번호"], ["dbError", "DB 문제. 잘 되었으면 빈 글"]] { out.push(Reporter("DB", row[0], row[1])) }
-    for row in [["winWidth", "창 너비"], ["winHeight", "창 높이"], ["screenWidth", "화면 너비"], ["screenHeight", "화면 높이"],
+    for row in [["winWidth", "게임이 보이는 창의 너비(픽셀). 창 크기를 바꾸면 달라진다"], ["winHeight", "게임이 보이는 창의 높이(픽셀). 창 크기를 바꾸면 달라진다"], ["screenWidth", "모니터 전체의 너비(픽셀)"], ["screenHeight", "모니터 전체의 높이(픽셀)"],
             ["winFocused", "창을 보고 있는지"], ["winMinimized", "창을 내렸는지"], ["winIsFull", "전체 화면인지"]] { out.push(Reporter("창", row[0], row[1])) }
     return out
 }

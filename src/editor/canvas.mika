@@ -78,7 +78,32 @@ class Hole {
         float this.y = y
         float this.w = w
         float this.h = h
+        bool this.bare = false          // 값 블록이 들지 않은 칸
     }
+}
+// 자판으로 옮겨 다니는 입력 칸 하나
+class Stop {
+    function init(Block block, int param, string mode, list<int> path, string kind, bool skip) {
+        Block this.block = block
+        int this.param = param
+        string this.mode = mode
+        list<int> this.path = path
+        string this.kind = kind
+        bool this.skip = skip           // 고칠 글이 없는 값 블록. 차례만 안다
+    }
+}
+function same(list<int> a, list<int> b) -> bool {
+    if (a.len() != b.len()) { return false }
+    for i in (0..a.len()) {
+        if (i < a.len() && a[i] != b[i]) { return false }
+    }
+    return true
+}
+// 점이 네모에서 떨어진 거리
+function apart(float px, float py, Hole h) -> float {
+    float dx = maxFloat(maxFloat(h.x - px, px - h.x - h.w), 0.0)
+    float dy = maxFloat(maxFloat(h.y - py, py - h.y - h.h), 0.0)
+    return sqrt(dx * dx + dy * dy)
 }
 // 누른 값 블록. from_이 없으면 목록이나 매개변수에서 꺼낸 것
 class Pull {
@@ -210,6 +235,13 @@ class Canvas {
         list<int> this.askPath = []
         string this.askMode = "expr"
         string this.askKind = ""
+        int this.askedOf = 0            // 마지막으로 칸을 연 블록. Tab은 그 칸 다음으로 간다
+        Stop this.goal = null           // 자판으로 열려는 칸. 그릴 때 자리를 알아내어 연다
+        int this.goalWait = 0
+        int this.pickAt = 0             // 찾기에서 Enter로 넣을 블록의 차례
+        string this.pickWord = ""
+        string this.wantCat = ""        // 목록을 이 분류로 옮긴다
+        bool this.center = false        // 고른 블록을 화면 가운데로
         bool this.askFunc = false       // 함수 만들기 창
         Block this.askDef = null        // 고칠 함수. 없으면 새로 만든다
         // 설정에서 정하는 것
@@ -587,8 +619,8 @@ class Canvas {
             return
         }
         gfx.Color fill = this.skin.shade(color, on ? -0.38 : (hot ? -0.40 : -0.43))
-        gfx.Color edge = on ? this.g.color(this.ui.t.blockFocus) : this.skin.shade(color, -0.25)
-        this.skin.draw(f, x, y, fill, edge, on ? 1.0 : 0.9, 1.0)
+        gfx.Color edge = on ? this.g.color(this.ui.t.drop) : this.skin.shade(color, -0.25)
+        this.skin.draw(f, x, y, fill, edge, on ? 1.6 : 0.9, 1.0)
     }
     // 머리 블록의 표시: 무엇이 시작시키는지
     function badge(string op, float x, float y) -> void {
@@ -631,6 +663,7 @@ class Canvas {
             float fy = mid - 10.0
             float tall = bit.node == null ? 20.0 : bit.node.h
             bool over = live && this.hover && this.drag.len() == 0 && this.carried == null && this.ui.over(cx, mid - tall / 2.0 - 1.0, bit.w, tall + 2.0)
+            if (live && bit.node == null && this.wants(b, bit.param, [])) { this.arrive(cx, top + high) }
             if (live) { this.ui.spot("arg:${b.op}:${bit.param}", cx, fy, bit.w, 20.0) }
             if (bit.node != null) {
                 this.tree(bit.node, cx, mid, bit.w, b, bit, live)
@@ -644,7 +677,7 @@ class Canvas {
             string back = over ? this.ui.t.slotHot : this.ui.t.slot
             gfx.Color c = this.g.color(back)
             if (bit.look == "pill") {
-                this.g.rect(cx, fy, bit.w, 20.0, 4.0, back)
+                this.socket(false, cx, mid, bit.w, 20.0, back, this.ui.t.shadow, 0.7)
                 this.g.mono(bit.text, cx + (bit.w - this.g.monoWidth(bit.text, this.size)) / 2.0, ty - 0.5, this.size, this.ui.t.slotInk)
             } else if (bit.look == "cond") {
                 this.g.shapeAt(12, cx + bit.w / 2.0, fy + 10.0, bit.w, 20.0, 0.0, c, 1.0, 0.0, c, 0.0)
@@ -692,10 +725,102 @@ class Canvas {
         this.askMode = mode
         this.askPath = path
         this.askKind = kind
+        this.askedOf = b.id
         this.askX = x
         this.askY = y
         this.selected = b.id
     }
+    // ---- 자판으로 칸 옮겨 다니기 ----
+
+    function wants(Block b, int param, list<int> path) -> bool {
+        return this.goal != null && this.goal.block.id == b.id && this.goal.param == param && same(this.goal.path, path)
+    }
+    function arrive(float x, float y) -> void {
+        Stop to = this.goal
+        this.goal = null
+        this.ask(to.block, to.param, to.mode, to.path, to.kind, x, y)
+    }
+    function stopsIn(reporter.Node n, Block b, Bit bit, list<Stop> out) -> void {
+        list<int> path = bit.mode == "args" && n.path.len() == 0 ? [bit.sub] : n.path
+        if (n.look == "rep") {
+            out.push(Stop(b, bit.param, bit.mode, path, "", true))
+            for p in n.parts {
+                if (p.kid != null) { this.stopsIn(p.kid, b, bit, out) }
+            }
+        } else {
+            out.push(Stop(b, bit.param, bit.mode, path, this.kindOf(n), n.want == "none"))
+        }
+    }
+    // 이 오브젝트의 입력 칸을 위에서부터
+    function stops(list<Block> all) -> list<Stop> {
+        list<Stop> out = []
+        for b in all {
+            if (b.op == "loose" || this.isCode(b)) { continue }
+            if (b.op == "spare") {
+                reporter.Node n = this.spareNode(b)
+                if (n != null) { this.stopsIn(n, b, Bit("", 0, "tree", n.w), out) }
+                continue
+            }
+            Spec s = this.cat.find(b.op)
+            if (s == null) { continue }
+            for bit in this.measure(b, s).bits {
+                if (bit.param < 0 || bit.param == blocks.FORM() || bit.look == "chip" || bit.look == "fname") { continue }
+                if (bit.node != null) {
+                    this.stopsIn(bit.node, b, bit, out)
+                } else {
+                    out.push(Stop(b, bit.param, "expr", [], s.params[bit.param].kind, false))
+                }
+            }
+        }
+        return out
+    }
+    // 다음(1)이나 앞(-1)의 입력 칸을 연다. 방금 고친 칸이 있으면 그 칸에서, 없으면 고른 블록에서 센다
+    function step(int way) -> void {
+        list<Block> all = []
+        code.flat(this.obj.scripts, all)
+        list<Stop> list_ = this.stops(all)
+        int n = list_.len()
+        int at = -1
+        if (this.askedOf == this.selected && this.selected != 0) {
+            for i in (0..n) {
+                if (i >= n) { break }
+                Stop s = list_[i]
+                if (s.block.id != this.selected || s.param != this.askParam || !this.within(this.askPath, s.path)) { continue }
+                // 그 칸에 식을 써 넣었으면 식 안의 칸까지 지나간다
+                if (at < 0 || way > 0) { at = i }
+            }
+        }
+        if (at < 0) {
+            int here = -1
+            for i in (0..all.len() - 1) {
+                if (i < all.len() && all[i].id == this.selected) { here = i }
+            }
+            // 고른 블록의 첫 칸(앞으로 갈 때는 그 앞 블록의 끝 칸)
+            dict<int:int> order = {}
+            for i in (0..all.len() - 1) {
+                if (i < all.len()) { order[all[i].id] = i }
+            }
+            at = way > 0 ? n - 1 : 0
+            for i in (0..n) {
+                if (i >= n) { break }
+                if (order[list_[i].block.id] >= maxInt(here, 0)) {
+                    at = way > 0 ? i - 1 : i
+                    break
+                }
+            }
+        }
+        for i in (1..n + 1) {
+            if (i > n) { break }
+            Stop s = list_[((at + way * i) % n + n) % n]
+            if (s.skip) { continue }
+            this.goal = s
+            this.goalWait = 3
+            this.selected = s.block.id
+            this.follow = true
+            return
+        }
+    }
+
     function kindOf(reporter.Node n) -> string {
         if (n.look == "pick") { return n.pick }
         return n.want
@@ -734,6 +859,23 @@ class Canvas {
         }
         this.ask(b, bit.param, bit.mode, path, this.kindOf(n), nx, mid + n.h / 2.0 + 4.0)
     }
+    // 값이 들어가는 칸. 들어갈 블록과 같은 모양이다: 참/거짓은 육각형, 나머지는 양끝이 둥글다
+    function socket(bool logic, float x, float mid, float w, float h, string fill, string line, float thick) -> void {
+        this.capsule(logic, x, mid, w, h, this.g.color(fill), this.g.color(line), thick)
+    }
+    function capsule(bool logic, float x, float mid, float w, float h, gfx.Color fill, gfx.Color line, float thick) -> void {
+        this.g.shapeAt(logic ? 12 : 0, x + w / 2.0, mid, w, h, 0.0, fill, 1.0, logic ? 0.0 : minFloat(h / 2.0, 12.0) * this.g.scale, line, thick)
+    }
+    // 값 블록이나 칸의 테두리만
+    function rim(bool logic, float x, float mid, float w, float h, gfx.Color c, float thick) -> void {
+        this.capsule(logic, x, mid, w, h, gfx.Color(c.r, c.g, c.b, 0.0), c, thick)
+    }
+    // 이 자리의 값 블록을 들고 있는가. 들고 있는 동안 원래 자리는 빈칸이다
+    function away(Block b, int param, list<int> path) -> bool {
+        if (b == null || this.carried == null || this.carried.from_ == null) { return false }
+        Hole from_ = this.carried.from_
+        return from_.block.id == b.id && from_.param == param && same(from_.path, path)
+    }
     function chip(string text, bool logic, float x, float mid, float w, bool over) -> void {
         string fill = over ? this.ui.t.dataHot : this.ui.t.data
         gfx.Color c = this.g.color(fill)
@@ -750,9 +892,18 @@ class Canvas {
         if (this.ghost) { return }
         float left = x + (room - n.w) / 2.0
         float top = mid - n.h / 2.0
-        if (live && n.want != "none" && b != null) {
+        if (live && b != null) {
             list<int> path = bit.mode == "args" && n.path.len() == 0 ? [bit.sub] : n.path
-            this.holes.push(Hole(b, bit.param, bit.mode, path, n.want, left, top, n.w, n.h))
+            if (n.want != "none") {
+                Hole spot = Hole(b, bit.param, bit.mode, path, n.want, left, top, n.w, n.h)
+                spot.bare = n.look != "rep"
+                this.holes.push(spot)
+            }
+            if (this.wants(b, bit.param, path)) { this.arrive(left, mid + n.h / 2.0 + 4.0) }
+            if (this.away(b, bit.param, path)) {
+                this.socket(n.logic, left, mid, n.w, n.h, this.ui.t.slot, this.ui.t.shadow, 0.7)
+                return
+            }
         }
         if (n.look == "rep") {
             string body = this.cat.colors[n.mine ? "함수" : this.valueCats.get(n.name, n.logic ? "판단" : "연산")]
@@ -777,8 +928,7 @@ class Canvas {
         }
         float ty = mid - 7.5
         if (n.look == "hole") {
-            gfx.Color dark = this.g.color(this.ui.t.shadow)
-            this.g.shapeAt(12, left + n.w / 2.0, mid, n.w, 18.0, 0.0, dark, 0.35, 0.0, dark, 0.0)
+            this.socket(true, left, mid, n.w, 20.0, this.ui.t.slot, this.ui.t.shadow, 0.7)
         } else if (n.look == "var") {
             this.chip(n.text, false, left, mid, n.w, false)
         } else if (n.look == "pick") {
@@ -791,21 +941,38 @@ class Canvas {
             this.g.shapeAt(12, left + n.w / 2.0, mid, n.w, 20.0, 0.0, white, 1.0, 0.0, white, 0.0)
             this.g.mono(n.text, left + (n.w - this.g.monoWidth(n.text, this.size)) / 2.0, ty, this.size, this.ui.t.slotInk)
         } else {
-            this.g.rect(left, mid - 10.0, n.w, 20.0, 4.0, this.ui.t.slot)
+            this.socket(false, left, mid, n.w, 20.0, this.ui.t.slot, this.ui.t.shadow, 0.7)
             this.g.mono(n.text, left + (n.w - this.g.monoWidth(n.text, this.size)) / 2.0, ty, this.size, this.ui.t.slotInk)
         }
     }
 
     // ---- 값 블록 끌기 ----
 
-    function holeAt(reporter.Node moving) -> Hole {
+    // 들고 있는 값이 들어갈 수 있는 칸인가. 제 안쪽 칸에는 못 들어간다
+    function takes(Hole h) -> bool {
+        Hole from_ = this.carried.from_
+        if (from_ != null && from_.block.id == h.block.id && from_.param == h.param && this.within(from_.path, h.path)) { return false }
+        return reporter.fits(h.want, this.carried.e)
+    }
+    // 값이 들지 않았고 모양까지 맞는 칸인가. 이런 칸만 알리고 끌어당긴다
+    function suits(Hole h) -> bool { return h.bare && (!reporter.isBool(this.carried.e) || h.want == "cond") && this.takes(h) }
+    // 마우스 아래의 칸. 없으면 마우스나 끌던 블록의 앞머리에서 가까운 칸
+    function holeAt(float headX, float headY) -> Hole {
         Hole best = null
-        Pull c = this.carried
         for h in this.holes {
-            if (!this.ui.over(h.x - 3.0, h.y - 3.0, h.w + 6.0, h.h + 6.0) || !reporter.fits(h.want, c.e)) { continue }
-            Hole from_ = c.from_
-            if (from_ != null && from_.block.id == h.block.id && from_.param == h.param && this.within(from_.path, h.path)) { continue }
+            if (!this.ui.over(h.x - 3.0, h.y - 3.0, h.w + 6.0, h.h + 6.0) || !this.takes(h)) { continue }
             if (best == null || h.w * h.h < best.w * best.h) { best = h }
+        }
+        Hole from_ = this.carried.from_
+        if (best != null || from_ != null && this.ui.over(from_.x, from_.y, from_.w, from_.h)) { return best }
+        float least = 20.0
+        for h in this.holes {
+            if (!this.suits(h)) { continue }
+            float d = minFloat(apart(this.ui.mx, this.ui.my, h), apart(headX, headY, h))
+            if (d < least) {
+                least = d
+                best = h
+            }
         }
         return best
     }
@@ -861,15 +1028,22 @@ class Canvas {
         Pull c = this.carried
         reporter.Node n = reporter.build(c.e, [], "any", this.funcs(expr.short(c.e, [])), this.g, this.size)
         bool inside = this.ui.over(x, y, w, h)
-        Hole target = inside ? this.holeAt(n) : null
+        float bx = this.ui.mx - (c.from_ == null ? n.w / 2.0 : this.grabX)
+        float mid = this.ui.my - (c.from_ == null ? 0.0 : this.grabY - n.h / 2.0)
+        Hole target = inside ? this.holeAt(bx + 8.0, mid) : null
         bool trash = !inside && this.ui.over(px, y, pw, h)
         if (trash && c.from_ != null) {
             this.g.rectAlpha(px, y, pw, h, 0.0, this.ui.t.trash, 0.86)
             this.g.textCenter("여기에 놓으면 삭제", px, y, pw, h, 14.0, true, this.ui.t.trashInk)
         }
-        if (target != null) { this.g.frame(target.x - 3.0, target.y - 3.0, target.w + 6.0, target.h + 6.0, 8.0, this.ui.t.bright, this.ui.t.drop, 2.0) }
-        float bx = this.ui.mx - (c.from_ == null ? n.w / 2.0 : this.grabX)
-        float mid = this.ui.my - (c.from_ == null ? 0.0 : this.grabY - n.h / 2.0)
+        // 들어갈 수 있는 빈칸을 옅게, 놓으면 들어갈 칸을 짙게 알린다
+        gfx.Color mark = this.g.color(this.ui.t.drop)
+        this.g.clip(x, y, w, h)
+        for one in this.holes {
+            if (this.suits(one)) { this.rim(one.want == "cond", one.x, one.y + one.h / 2.0, one.w, one.h, gfx.Color(mark.r, mark.g, mark.b, 0.5), 1.0) }
+        }
+        if (target != null) { this.capsule(target.want == "cond", target.x - 3.0, target.y + target.h / 2.0, target.w + 6.0, target.h + 6.0, gfx.Color(mark.r, mark.g, mark.b, 0.35), mark, 2.0) }
+        this.g.unclip()
         Bit bit = Bit("", 0, "tree", n.w)
         this.tree(n, bx, mid, n.w, null, bit, false)
         if (this.ui.down) { return }
@@ -915,6 +1089,7 @@ class Canvas {
             this.selected = b.id
         }
         if (hot && !onArg && this.ui.pressed) {
+            this.askedOf = 0
             this.hold(b, x, y, false)
             this.selected = b.id
         }
@@ -1015,7 +1190,7 @@ class Canvas {
         }
         gfx.Color edge = this.skin.shade(this.cat.colors["함수"], -0.48)
         bool on = live && b.id == this.selected
-        this.skin.draw(f, x, y, this.g.color(this.ui.t.bg), on ? this.g.color(this.ui.t.blockFocus) : edge, on ? 1.0 : 0.7, 1.0)
+        this.skin.draw(f, x, y, this.g.color(this.ui.t.bg), on ? this.g.color(this.ui.t.drop) : edge, on ? 1.6 : 0.7, 1.0)
         this.g.clip(x, y, w - 8.0, h)
         for i in (0..n - 1) { this.g.mono(i == 11 && lines.len() > 12 ? "..." : lines[i], x + 14.0, y + 7.0 + float(i) * 17.0, rawCodeSize(), hot ? this.ui.t.ink : this.ui.t.rawInk) }
         this.g.unclip()
@@ -1036,7 +1211,6 @@ class Canvas {
         if (live) {
             this.blockSpot(b.op, x, y, h - 12.0)
             this.widest = maxFloat(this.widest, x + w - this.origin)
-            if (b.id == this.selected) { this.g.frame(x - 3.0, y - 3.0, w + 6.0, h + 6.0, 10.0, this.ui.t.bright, this.ui.t.drop, 2.0) }
         }
         bool inner = false
         reporter.Node n = this.spareNode(b)
@@ -1056,6 +1230,10 @@ class Canvas {
                     this.press(b, bit, n, x, mid)
                 }
             }
+        }
+        if (live && b.id == this.selected && !this.away(b, 0, [])) {
+            // 고른 블록은 제 모양의 테두리로 알린다
+            this.rim(n != null && n.logic, x, mid, n == null ? w : n.w, n == null ? 20.0 : n.h, this.g.color(this.ui.t.drop), 1.6)
         }
         this.grab(b, x, y, hot, inner)
         return h
@@ -1509,6 +1687,11 @@ class Canvas {
         for i in (0..s.params.len() - 1) { out = out.replace("{${i}}", "…") }
         return s.op == "if" ? "만약 … 아니면" : out.replace("  ", " ")
     }
+    // 찾는 말이 이 블록의 이름에 있는가. 띄어쓰기는 보지 않고, 모아 둔 블록은 원래 이름으로도 찾는다
+    function matches(Spec s, string word) -> bool {
+        string names = this.shortLabel(s) + "|" + s.label.replace("{0}", "")
+        return word.replace(" ", "") in names.lower().replace(" ", "") || word in s.method.lower() || word in s.op || word in s.cat
+    }
     function sample(Spec s) -> Block {
         if (!(s.op in this.samples)) {
             this.samples[s.op] = model.newBlock(s)
@@ -1540,7 +1723,7 @@ class Canvas {
             list<string> shown = []
             for s in this.cat.all {
                 if (s.cat != name || s.op == "def" || s.op == "call" || blocks.unlisted(s.op) || !this.cat.offers(s)) { continue }
-                if (word != "" && !(word in this.shortLabel(s).lower() || word in s.method.lower() || word in s.op || word in s.cat)) { continue }
+                if (word != "" && !this.matches(s, word)) { continue }
                 // 비슷한 블록은 하나만 내놓는다
                 if (s.op in shown) { continue }
                 blocks.Family kin = this.cat.familyOf(s.op)
@@ -1668,7 +1851,13 @@ class Canvas {
         float top = y + 42.0
         float vh = h - 42.0
         list<Item> shown = this.items(word)
+        int chosen = this.quick(shown, word)
+        int row = -1
         float content = this.topOf(shown, "") + 20.0
+        if (this.wantCat != "") {
+            this.ui.scrolls["palette"] = this.topOf(shown, this.wantCat)
+            this.wantCat = ""
+        }
         float strip = 50.0
         float at = this.ui.scroll("palette", x, top, w, vh, content)
         // 지금 보고 있는 분류
@@ -1712,6 +1901,12 @@ class Canvas {
                 last = it.cat
             }
             float bh = this.itemHeight(it)
+            row += 1
+            if (row == chosen) {
+                if (by < top) { this.ui.scrolls["palette"] = maxFloat(at - (top - by) - 34.0, 0.0) }
+                if (by + bh > top + vh) { this.ui.scrolls["palette"] = at + by + bh - top - vh + 12.0 }
+                this.g.rect(x + strip + 2.0, by - 4.0, 3.0, bh + 8.0, 1.0, t.drop)
+            }
             if (by > top - bh - 8.0 && by < top + vh) {
                 bool hot = free && this.ui.over(x + strip, by, w - strip - 8.0, bh)
                 if (it.kind == "make") {
@@ -1764,6 +1959,115 @@ class Canvas {
         this.g.unclip()
         this.ui.scrollBar("palette", x + w - 7.0, top, vh, at, content)
         this.g.rect(x + w - 1.0, y, 1.0, h, 0.0, t.line)
+    }
+
+    // 찾기에 글을 쓰고 있으면 위아래로 고르고 Enter로 넣는다. 고른 줄의 번호, 없으면 -1
+    function quick(list<Item> shown, string word) -> int {
+        if (word != this.pickWord) {
+            this.pickWord = word
+            this.pickAt = 0
+        }
+        if (this.ui.focus != "find" || word == "" || this.obj == null || this.obj.broken != "") { return -1 }
+        list<int> able = []
+        for i in (0..shown.len()) {
+            if (i < shown.len() && shown[i].kind == "block") { able.push(i) }
+        }
+        if (able.len() == 0) { return -1 }
+        if (this.ui.key(264)) { this.pickAt += 1 }
+        if (this.ui.key(265)) { this.pickAt -= 1 }
+        this.pickAt = maxInt(minInt(this.pickAt, able.len() - 1), 0)
+        if (!this.ui.submitted) { return able[this.pickAt] }
+        Item it = shown[able[this.pickAt]]
+        this.append(it.block.op == "call" || it.ready ? model.copyBlock(it.block) : this.fresh(it.spec))
+        this.askedOf = 0
+        this.find = ""
+        this.ui.buffer = ""
+        this.ui.stopEdit()
+        return -1
+    }
+
+    // ---- 자판으로 고치기 ----
+
+    // 이름난 블록 하나를 고른 블록 뒤에 넣는다
+    function add(string op) -> void {
+        Spec s = this.cat.find(op)
+        if (s == null) { return }
+        this.append(this.fresh(s))
+        this.askedOf = 0
+    }
+    // 다른 블록의 칸이나 묶음의 머리가 아니라 문장으로 놓인 블록인가
+    function loosened(Block b) -> bool {
+        for one in this.obj.scripts {
+            if (one.id == b.id) { return false }
+        }
+        return this.whole(b).id == b.id
+    }
+    // 고른 블록을 op 블록으로 감싼다
+    function wrap(Block b, string op) -> void {
+        if (!this.loosened(b)) { return }
+        Place at = this.locate(b.id)
+        Block out = this.fresh(this.cat.find(op))
+        out.body = [at.parent.pop(at.index)]
+        at.parent.insert(at.index, out)
+        this.selected = out.id
+        this.askedOf = 0
+        this.changed = true
+    }
+    // 감싼 블록을 없애고 안의 블록을 모두 그 자리에 남긴다
+    function unwrap(Block b) -> void {
+        Spec s = this.cat.find(b.op)
+        if (s == null || s.bodies == 0 || !this.loosened(b)) { return }
+        Place at = this.locate(b.id)
+        list<Block> inside = b.body[0:]
+        for o in b.other {
+            for k in o.body { inside.push(k) }
+        }
+        at.parent.pop(at.index)
+        for i in (0..inside.len()) {
+            if (i < inside.len()) { at.parent.insert(at.index + i, inside[i]) }
+        }
+        this.sweep()
+        this.selected = inside.len() > 0 ? inside[0].id : 0
+        this.changed = true
+    }
+    // 고른 블록만 빼서 옆에 떼어 둔다. 지우지 않고 잠깐 끌 때 쓴다
+    function detach(Block b) -> void {
+        if (!this.loosened(b)) { return }
+        float y = 16.0
+        for u in this.units {
+            float to = this.yOf(u.blocks, b.id, u.y)
+            if (to >= 0.0) { y = to }
+        }
+        for u in this.units { this.settle(u.head, u.x, u.y) }
+        Place at = this.locate(b.id)
+        Block head = Block("loose")
+        head.body = [at.parent.pop(at.index)]
+        this.sweep()
+        this.addTop([head], -1)
+        this.settle(head, this.widest + 40.0, y)
+        this.follow = true
+        this.changed = true
+    }
+    // 고른 블록부터 그 아래에 붙은 블록을 모두 지운다
+    function cutBelow(Block b) -> void {
+        Place at = this.locate(b.id)
+        if (this.loosened(b)) {
+            while (at.index < at.parent.len()) { at.parent.pop(at.index) }
+            this.sweep()
+            this.changed = true
+        } else {
+            this.remove(this.whole(b).id)
+        }
+        this.selected = 0
+    }
+    // 고른 블록 위에 설명을 단다
+    function note(Block b) -> void {
+        Place at = this.locate(this.whole(b).id)
+        Block made = this.fresh(this.cat.find("comment"))
+        at.parent.insert(at.index, made)
+        this.selected = made.id
+        this.askedOf = 0
+        this.changed = true
     }
 
     function yOf(list<Block> bs, int id, float y) -> float {
@@ -1860,10 +2164,11 @@ class Canvas {
                 float to = this.yOf(u.blocks, this.selected, u.y)
                 if (to < 0.0) { continue }
                 float now = this.ui.scrolls.get("scripts", 0.0)
-                if (to < now + 10.0 || to > now + h - 60.0) { this.ui.scrolls["scripts"] = maxFloat(to - h * 0.35, 0.0) }
+                if (this.center || to < now + 10.0 || to > now + h - 60.0) { this.ui.scrolls["scripts"] = maxFloat(to - h * 0.35, 0.0) }
                 if (u.x < this.side || u.x > this.side + w - 90.0) { this.side = maxFloat(u.x - 16.0, 0.0) }
             }
         }
+        this.center = false
         float extra = roomy ? w * 0.6 : 30.0
         // 끌고 가장자리에 가면 그쪽으로 흘러간다
         if (dragging && this.ui.over(x, y, w, h)) {
@@ -1947,6 +2252,10 @@ class Canvas {
         }
         this.hover = true
         this.firm = false
+        if (this.goal != null) {
+            this.goalWait -= 1
+            if (this.goalWait <= 0) { this.goal = null }
+        }
         if (dragging && this.target != null && this.target.part == 3) {
             this.ghost = true
             float gy = this.target.y - this.reach()

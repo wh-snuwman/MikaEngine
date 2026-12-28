@@ -75,7 +75,10 @@ class Editor : Session {
         player.pollRun(this)
         float now = time.now()
         if (this.world != null) {
-            this.world.advance(now - this.last)
+            // 자리를 재기 전에 움직이면 '시작 시'가 창 크기를 0으로 읽는다
+            if (this.world.screenW == 0.0 && this.sizeWait <= 0) { player.seeSize(this) }
+            this.sizeWait -= 1
+            if (this.world.screenW > 0.0) { this.world.advance(now - this.last) }
             player.pullLog(this)
         }
         this.last = now

@@ -212,6 +212,33 @@ function colorPopup(Session app, string current) -> string {
     if (got != "") { app.closePopup() }
     return got
 }
+// 단축키 한눈에 보기
+function keyHelp(Session app) -> void {
+    list<string> left = ["#블록을 골랐을 때", "Tab / Shift+Tab\t다음 / 앞 입력 칸", "Space, F2\t첫 입력 칸 열기", "A, Insert\t블록 찾아 넣기 (Enter로 넣기)",
+        "위 / 아래\t앞 / 다음 블록", "왼쪽 / 오른쪽\t바깥 / 안쪽 블록", "PageUp / PageDown\t앞 / 다음 묶음", "Alt+위 / 아래\t블록 순서 옮기기",
+        "I  R  E\t만약, 반복, 무한 반복으로 감싸기", "O\t감싼 블록 풀기", "U\t떼어 두기 (실행 안 함)", "/\t설명 달기", "Ctrl+Delete\t아래까지 모두 삭제",
+        "F\t고른 블록을 가운데로", "Q\t블록 정리", "1 ~ 9, 0\t블록 분류로 가기", "Enter\t코드에서 보기"]
+    list<string> right = ["#블록 바로 넣기", "Shift+I  R  E\t만약, 반복, 무한 반복", "Shift+W  V  M\t대기, 변수 바꾸기, 신호 전송", "Shift+L  T  S\t콘솔 로그, 말풍선, 효과음", "Shift+N  U  K\t시작 시, 매 프레임, 키 입력 시",
+        "#어디서나", "F1\t이 표", app.keyHint("run") + "\t실행 / 정지", "Ctrl+Space\t블록 찾아 넣기", app.keyHint("undo") + " / " + app.keyHint("redo") + "\t되돌리기 / 다시 하기", app.keyHint("duplicate") + "\t복제",
+        "Ctrl+1  2  3\t블록, 분할, 코드", "Ctrl+Tab\t다음 오브젝트", "Alt+1 ~ 9\t장면으로 가기", "F8\t다음 문제로",
+        "#오브젝트를 골랐을 때", "B\t블록 고치기로", "방향키\t옮기기", "N  T\t새 오브젝트, 글상자", "F2\t이름 바꾸기"]
+    float h = float(maxInt(left.len(), right.len())) * 23.0 + 28.0
+    widgets.panel(app, app.popX, app.popY, 760.0, h)
+    for side in (0..1) {
+        float x = app.popX + 18.0 + float(side) * 372.0
+        float y = app.popY + 14.0
+        for line in side == 0 ? left : right {
+            if (line.startsWith("#")) {
+                app.g.bold(line[1:], x, y + 2.0, 13.0, app.t.main)
+            } else {
+                list<string> parts = line.split("\t")
+                app.g.text(parts[0], x, y + 2.0, 13.0, app.t.ink)
+                app.g.text(parts[1], x + 142.0, y + 2.0, 13.0, app.t.dim)
+            }
+            y += 23.0
+        }
+    }
+}
 // 키 칸을 열어 두고 누른 키. 없으면 "". Esc는 창을 닫는 데 쓴다
 function tappedKey(Session app) -> string {
     UI u = app.ui
@@ -509,6 +536,8 @@ function popups(Session app) -> void {
         }
     } else if (kind == "scene") {
         scenePopup(app)
+    } else if (kind == "keyHelp") {
+        keyHelp(app)
     } else if (kind == "newProject") {
         newProject(app)
     } else if (kind == "samples") {

@@ -13,6 +13,8 @@ import editor.watchview
 import editor.dbview
 from editor.session import Session, Note
 
+extern function GetSystemMetrics(int) -> int
+
 function recheck(Session app) -> void {
     if (!app.checkStale) { return }
     app.checkStale = false
@@ -109,8 +111,14 @@ function play(Session app, bool here) -> void {
         return
     }
     app.world = Runner(app.p, app.folder, app.cat, app.sound)
+    app.sizeWait = 3
     app.world.start(here ? app.scene().name : "")
     app.last = time.now()
+}
+// 게임이 보이는 자리의 크기. exe에서는 게임 창이 하는 일이다
+function seeSize(Session app) -> void {
+    float k = app.g.scale
+    app.world.sized(floor(app.sw * k), floor(app.sh * k), float(GetSystemMetrics(0)), float(GetSystemMetrics(1)))
 }
 function pullLog(Session app) -> void {
     if (app.world == null) { return }

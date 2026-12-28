@@ -518,19 +518,12 @@ function sense(Game game, int window) -> void {
     float h = float(graphics.windowHeight())
     bool first = game.screenW == 0.0
     bool turned = focus != game.winFocus
-    bool resized = !small && (w != game.winW || h != game.winH)
-    game.screenW = float(GetSystemMetrics(0))
-    game.screenH = float(GetSystemMetrics(1))
     game.winFocus = focus
     game.winMin = small
     game.winFull = game.full
-    if (!small) {
-        game.winW = w
-        game.winH = h
-    }
-    if (first) { return }
-    if (turned) { game.signal(focus ? "on_win_focus" : "on_win_blur") }
-    if (resized) { game.signal("on_win_resize") }
+    if (turned && !first) { game.signal(focus ? "on_win_focus" : "on_win_blur") }
+    // 내려 둔 창의 크기는 뜻이 없다. 내리기 전의 크기를 그대로 둔다
+    game.sized(small ? game.winW : w, small ? game.winH : h, float(GetSystemMetrics(0)), float(GetSystemMetrics(1)))
 }
 // 창 블록이 바란 것
 function grant(Game game, int window) -> void {
@@ -707,7 +700,10 @@ function run(Game game) -> void {
             game.closedAt = time.now()
             graphics.cancelClose()
         }
-        if (alone) { sense(game, own) }
+        if (alone) { sense(game, own) } else {
+            // 편집기 안에서는 게임이 보이는 자리가 창이다
+            game.sized(float(graphics.windowWidth()), float(graphics.windowHeight()), float(GetSystemMetrics(0)), float(GetSystemMetrics(1)))
+        }
         if (watched != "" && time.now() - peeked > 0.15) {
             peeked = time.now()
             serveWatch(game, watched)

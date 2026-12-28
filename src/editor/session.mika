@@ -117,6 +117,7 @@ class Session {
         list<string> this.blockOps = []
         int this.shownBlock = 0
 
+        int this.sizeWait = 0           // 게임이 보일 자리가 정해지기를 기다리는 프레임
         Runner this.world = null        // 바로 실행 중인 게임
         Runner this.preview = null      // 멈춰 있을 때 보여 주는 장면
         bool this.stale = true
@@ -162,6 +163,7 @@ class Session {
         float this.popH = 0.0
         int this.popAt = 0              // 팝업을 띄운 창
         bool this.popNew = false
+        int this.menuAt = -1            // 메뉴에서 자판으로 고른 줄
         string this.menuPanel = ""      // 창 메뉴를 연 탭
         Block this.editBlock = null
         int this.editParam = 0
@@ -364,6 +366,7 @@ class Session {
         this.popW = 0.0
         this.popAt = this.ui.at
         this.popNew = true
+        this.menuAt = -1
         this.ui.scrolls["popup"] = 0.0
     }
     function closePopup() -> void {

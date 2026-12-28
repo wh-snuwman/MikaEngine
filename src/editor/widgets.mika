@@ -123,12 +123,47 @@ function panel(Session app, float x, float y, float w, float h) -> void {
     }
 }
 // 이름 목록에서 하나 고르기. 고르면 번호, 아니면 -1. "-"는 구분선, "!"로 시작하면 고를 수 없고, 탭 뒤는 오른쪽에 흐리게 적는다
+// 메뉴를 자판으로: 위아래로 옮기고 Enter로 고른다. 고른 줄, 없으면 -1
+function menuKeys(Session app, list<string> labels, string current, float h) -> int {
+    UI u = app.ui
+    if (app.popNew || u.focus != "") { return -1 }
+    int n = labels.len()
+    int way = u.key(264) ? 1 : (u.key(265) ? -1 : 0)
+    if (way != 0) {
+        int at = app.menuAt
+        if (at < 0) {
+            for i in (0..n - 1) {
+                if (labels[i] == current) { at = i }
+            }
+            if (at < 0 && way < 0) { at = 0 }
+        }
+        for i in (1..n) {
+            int to = ((at + way * i) % n + n) % n
+            if (labels[to] == "-" || labels[to].startsWith("!")) { continue }
+            app.menuAt = to
+            break
+        }
+        // 고른 줄이 보이게 민다
+        float y = 5.0
+        for i in (0..app.menuAt) {
+            if (i < app.menuAt) { y += labels[i] == "-" ? 9.0 : 28.0 }
+        }
+        float now = u.scrolls.get("popup", 0.0)
+        if (y < now + 5.0) { u.scrolls["popup"] = y - 5.0 }
+        if (y + 33.0 > now + h) { u.scrolls["popup"] = y + 33.0 - h }
+    }
+    if ((u.key(257) || u.key(335)) && app.menuAt >= 0 && app.menuAt < n) {
+        u.keys = []
+        return app.menuAt
+    }
+    return -1
+}
 function menu(Session app, list<string> labels, string current, float w) -> int {
     float content = 10.0
     for l in labels { content += l == "-" ? 9.0 : 28.0 }
     float h = minFloat(content, minFloat(460.0, app.g.height() - 16.0))
     panel(app, app.popX, app.popY, w, h)
-    int got = -1
+    int got = menuKeys(app, labels, current, h)
     float at = app.ui.scroll("popup", app.popX, app.popY, w, h, content)
     app.g.clip(app.popX, app.popY + 4.0, w, h - 8.0)
     float y = app.popY + 5.0 - at
@@ -142,7 +177,9 @@ function menu(Session app, list<string> labels, string current, float w) -> int 
         list<string> parts = (off ? labels[i][1:] : labels[i]).split("\t")
         bool hot = !off && app.ui.over(app.popX + 5.0, y, w - 10.0, 27.0)
         app.ui.spot("menu:" + parts[0], app.popX + 5.0, y, w - 10.0, 27.0)
-        if (hot || labels[i] == current) { app.g.rect(app.popX + 5.0, y, w - 10.0, 27.0, app.t.round, hot ? app.t.soft : app.t.pick) }
+        bool on = hot || i == app.menuAt
+        if (on || labels[i] == current) { app.g.rect(app.popX + 5.0, y, w - 10.0, 27.0, app.t.round, on ? app.t.soft : app.t.pick) }
+        if (i == app.menuAt) { app.g.rect(app.popX + 5.0, y + 5.0, 3.0, 17.0, 1.0, app.t.main) }
         float side = parts.len() > 1 ? app.g.textWidth(parts[1], 12.0, false) : 0.0
         app.g.text(app.g.fit(parts[0], 13.0, false, w - 30.0 - side), app.popX + 15.0, y + 5.0, 13.0, off ? app.t.faint : app.t.ink)
         if (parts.len() > 1) { app.g.text(parts[1], app.popX + w - 16.0 - side, y + 6.0, 12.0, app.t.faint) }

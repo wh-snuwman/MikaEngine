@@ -3,6 +3,7 @@ import core.blocks
 import core.model
 import core.code
 import editor.keymap
+import editor.args
 import editor.files
 from core.blocks import Spec
 from core.model import Scene, Obj, Block
@@ -71,6 +72,10 @@ function shortcuts(Session app) -> void {
             app.camOn = false
         }
     }
+    if (app.popup == "arg" && u.key(258) && app.editKind != "key") {
+        stepArg(app, u.shift ? -1 : 1)
+        return
+    }
     if (app.popup != "") { return }
     if (u.focus == "" || u.focus == "code") {
         if (app.hit("undo")) { project.undo(app, true) } else if (app.hit("redo")) { project.undo(app, false) }
@@ -101,6 +106,34 @@ function shortcuts(Session app) -> void {
         act(app, scope, what)
         if (app.popup != "" || app.quit) { return }
     }
+}
+// 쓰던 칸을 마치고 다음이나 앞의 입력 칸으로 간다
+function stepArg(Session app, int way) -> void {
+    UI u = app.ui
+    if (app.popup == "arg") {
+        if (u.focus != "" && u.focus == args.argId(app)) {
+            // Tab과 함께 들어온 글자까지 넣는다
+            u.editKeys()
+            if (u.buffer != args.argValue(app)) { args.setArg(app, u.buffer) }
+        }
+        u.typed = ""
+        app.closePopup()
+    }
+    u.keys = []
+    if (app.obj() == null || app.obj().broken != "") { return }
+    app.canvas.obj = app.obj()
+    app.reveal("편집")
+    if (app.view == 2) { app.view = 1 }
+    app.canvas.step(way)
+}
+// 블록 찾기를 연다. 이름을 쓰고 Enter를 누르면 고른 블록 뒤에 들어간다
+function quickAdd(Session app) -> void {
+    if (app.obj() == null) { return }
+    app.reveal("편집")
+    if (app.view == 2) { app.view = 1 }
+    app.canvas.find = ""
+    app.ui.startEdit("find", "")
+    app.ui.typed = ""
 }
 // 단축키 하나가 하는 일. 모르는 이름이면 false
 function act(Session app, string scope, string what) -> bool {
@@ -182,6 +215,10 @@ function appAct(Session app, string what) -> bool {
         if (!app.running()) { objectbox.openObjects(app) }
     } else if (what == "sourceStore") {
         sourcebox.openSources(app)
+    } else if (what == "keyHelp") {
+        app.openPopup("keyHelp", app.g.width() / 2.0 - 380.0, 60.0)
+    } else if (what == "quickAdd") {
+        quickAdd(app)
     } else if (what == "findBlock") {
         if (app.view == 2) { app.view = 1 }
         u.startEdit("find", "")
@@ -208,7 +245,12 @@ function appAct(Session app, string what) -> bool {
     return true
 }
 function blockAct(Session app, string what) -> bool {
-    if (!(what in ["delete", "copy", "cut", "paste", "prevBlock", "nextBlock", "parentBlock", "childBlock", "firstBlock", "lastBlock", "blockUp", "blockDown", "showCode", "editArg", "tidy"])) { return false }
+    if (what == "quickAdd") {
+        quickAdd(app)
+        return true
+    }
+    bool more = what.startsWith("wrap:") || what.startsWith("add:") || what.startsWith("cat") || what in ["nextArg", "prevArg", "prevStack", "nextStack", "focusBlock", "unwrap", "detach", "note", "deleteBelow"]
+    if (!more && !(what in ["delete", "copy", "cut", "paste", "prevBlock", "nextBlock", "parentBlock", "childBlock", "firstBlock", "lastBlock", "blockUp", "blockDown", "showCode", "editArg", "tidy"])) { return false }
     Obj o = app.obj()
     if (o == null || o.broken != "") { return true }
     app.canvas.obj = o
@@ -223,7 +265,14 @@ function blockAct(Session app, string what) -> bool {
     for k in (0..all.len() - 1) {
         if (now != null && all[k].id == now.id) { i = k }
     }
-    if (what == "paste") {
+    if (what.startsWith("cat")) {
+        int n = (int(what[3:]) else 1) - 1
+        if (n < app.cat.cats.len()) { app.canvas.wantCat = app.cat.cats[n] }
+    } else if (what.startsWith("add:")) {
+        app.canvas.add(what[4:])
+    } else if (what == "nextArg" || what == "prevArg") {
+        stepArg(app, what == "nextArg" ? 1 : -1)
+    } else if (what == "paste") {
         if (app.blockClip != null) {
             Block made = model.copyBlock(app.blockClip)
             app.canvas.append(made)
@@ -236,6 +285,28 @@ function blockAct(Session app, string what) -> bool {
         if (all.len() > 0) { app.canvas.selected = all[what == "firstBlock" ? 0 : all.len() - 1].id }
     } else if (now == null) {
         return true
+    } else if (what.startsWith("wrap:")) {
+        app.canvas.wrap(now, what[5:])
+    } else if (what == "unwrap") {
+        app.canvas.unwrap(now)
+    } else if (what == "detach") {
+        app.canvas.detach(now)
+    } else if (what == "note") {
+        app.canvas.note(now)
+    } else if (what == "deleteBelow") {
+        app.canvas.cutBelow(now)
+    } else if (what == "focusBlock") {
+        app.canvas.follow = true
+        app.canvas.center = true
+    } else if (what == "prevStack" || what == "nextStack") {
+        // 고른 블록이 든 묶음의 앞이나 뒤 묶음
+        list<Block> heads = o.scripts.filter(function(Block b) -> bool { return b.op != "loose" || b.body.len() > 0 })
+        int k = -1
+        for j in (0..heads.len() - 1) {
+            if (app.canvas.locateIn([heads[j]], now.id) != null) { k = j }
+        }
+        int to = maxInt(minInt(k + (what == "nextStack" ? 1 : -1), heads.len() - 1), 0)
+        app.canvas.selected = heads[to].op == "loose" ? heads[to].body[0].id : heads[to].id
     } else if (what == "delete") {
         app.canvas.remove(now.id)
         app.canvas.selected = 0
@@ -270,19 +341,19 @@ function blockAct(Session app, string what) -> bool {
     } else if (what == "showCode") {
         app.canvas.codeBlock = now
     } else if (what == "editArg") {
+        app.canvas.askedOf = 0
         Spec s = app.cat.find(now.op)
         if (now.op == "def") {
             funcbox.openFunc(app, now)
         } else if (s != null && s.params.len() > 0) {
             app.reveal("편집")
-            app.canvas.askMode = "expr"
-            app.canvas.askPath = []
-            app.canvas.askKind = s.params[0].kind
-            app.canvas.askBlock = now
-            app.canvas.askParam = 0
-            app.canvas.askX = (app.midX + app.midW * 0.5) / app.zoneOf("블록")
-            app.canvas.askY = (app.scriptY + 50.0) / app.zoneOf("블록")
+            app.canvas.step(1)
         }
+    }
+    // 자판으로 고른 블록이 화면 밖이면 따라간다
+    if (what in ["prevBlock", "nextBlock", "parentBlock", "childBlock", "firstBlock", "lastBlock", "prevStack", "nextStack", "blockUp", "blockDown"]) {
+        app.canvas.follow = true
+        app.canvas.askedOf = 0
     }
     return true
 }
@@ -372,6 +443,12 @@ function objectAct(Session app, string what) -> bool {
         }
         app.also = next
         app.picked = next.len() > 0 ? next[-1] : ""
+    } else if (what == "quickAdd") {
+        quickAdd(app)
+    } else if (what == "editBlocks") {
+        app.reveal("편집")
+        if (app.view == 2) { app.view = 1 }
+        blockAct(app, "firstBlock")
     } else if (what == "focusView") {
         navigate.focus(app)
     } else if (what == "deselect") {

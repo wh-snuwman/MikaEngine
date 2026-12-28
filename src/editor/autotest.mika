@@ -215,6 +215,19 @@ class Script {
             kept.leave()
             return out
         }
+        // 게임이 콘솔에 "크기 창너비 창높이 모니터너비 모니터높이 바뀐횟수"를 적었고, 그것이 보이는 자리와 맞는가
+        if (what == "sizeseen") {
+            for n in e.console {
+                int at = n.text.indexOf("크기 ")   // 바로 실행하면 앞에 오브젝트 이름이 붙는다
+                if (at < 0) { continue }
+                list<string> p = n.text[at:].split(" ")
+                float w = float(p[1]) else 0.0
+                float h = float(p[2]) else 0.0
+                bool near = fabs(w - e.sw * e.g.scale) < 2.0 && fabs(h - e.sh * e.g.scale) < 2.0
+                return near && (float(p[3]) else 0.0) >= 640.0 && (float(p[4]) else 0.0) >= 480.0 ? "yes" : n.text + " / ${e.sw * e.g.scale} ${e.sh * e.g.scale}"
+            }
+            return "none"
+        }
         if (what == "camon") { return e.camOn ? "yes" : "no" }
         if (what == "playing") { return e.running() ? "yes" : "no" }
         if (what == "child") { return e.childWindow() != 0 ? "yes" : "no" }
@@ -313,6 +326,13 @@ class Script {
             return ",".join(out)
         }
         if (what == "popup") { return e.popup }
+        // 열린 입력 칸: 블록:칸:안쪽 자리
+        if (what == "editing") {
+            if (e.popup != "arg") { return "none" }
+            string at = "${e.editBlock.op}:${e.editParam}"
+            for i in e.editPath { at += ".${i}" }
+            return at
+        }
         if (what == "log") { return string(e.problems.len()) }
         if (what == "name") { return e.p.name }
         if (what == "exported") { return file.exists("export/${e.p.name}/${e.p.name}.exe") ? "yes" : "no" }

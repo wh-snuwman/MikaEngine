@@ -11,6 +11,7 @@ A+1=scene1 A+2=scene2 A+3=scene3 A+4=scene4 A+5=scene5 A+6=scene6 A+7=scene7 A+8
 C+PAGEDOWN=nextScene C+PAGEUP=prevScene C+S+N=newScene C+TAB=nextObject C+S+TAB=prevObject
 A+F=fileMenu F10=fileMenu A+E=editMenu A+O=objects C+P=objects A+S=sourceStore C+S+R=sourceStore A+T=settings
 C+S+F=findBlock C+S+P=findBlock C+S+T=tidy C+EQUAL=zoomIn C+MINUS=zoomOut C+0=zoomReset C+KPADD=zoomIn C+KPSUB=zoomOut C+KP0=zoomReset
+F1=keyHelp C+SPACE=quickAdd
 C+QUOTE=toggleGrid C+S+QUOTE=toggleSnap C+A+T=nextTheme C+A+M=toggleSound C+S+Z=redo`
 }
 function codeKeys() -> string {
@@ -30,7 +31,11 @@ C+S+EQUAL=codeBigger C+S+MINUS=codeSmaller`
 function blockKeys() -> string {
     return `DELETE=delete BACKSPACE=delete C+C=copy C+X=cut C+V=paste C+INSERT=copy S+INSERT=paste S+DELETE=cut
 UP=prevBlock DOWN=nextBlock LEFT=parentBlock RIGHT=childBlock HOME=firstBlock END=lastBlock
-A+UP=blockUp A+DOWN=blockDown C+UP=blockUp C+DOWN=blockDown ENTER=showCode F2=editArg SPACE=editArg Q=tidy`
+A+UP=blockUp A+DOWN=blockDown C+UP=blockUp C+DOWN=blockDown ENTER=showCode F2=editArg SPACE=editArg Q=tidy
+TAB=nextArg S+TAB=prevArg A=quickAdd INSERT=quickAdd PAGEUP=prevStack PAGEDOWN=nextStack F=focusBlock
+I=wrap:if R=wrap:repeat E=wrap:forever O=unwrap U=detach SLASH=note C+SLASH=note C+DELETE=deleteBelow C+BACKSPACE=deleteBelow
+S+I=add:if S+R=add:repeat S+E=add:forever S+W=add:wait S+V=add:set_var S+M=add:send S+L=add:log S+T=add:say S+S=add:sound S+N=add:on_start S+U=add:on_update S+K=add:on_key
+1=cat1 2=cat2 3=cat3 4=cat4 5=cat5 6=cat6 7=cat7 8=cat8 9=cat9 0=cat10`
 }
 function objectKeys() -> string {
     return `DELETE=delete BACKSPACE=delete UP=nudgeUp DOWN=nudgeDown LEFT=nudgeLeft RIGHT=nudgeRight
@@ -44,7 +49,7 @@ R=rotateRight S+R=rotateLeft A+R=resetRotation 0=resetRotation
 EQUAL=bigger MINUS=smaller KPADD=bigger KPSUB=smaller S+EQUAL=muchBigger S+MINUS=muchSmaller
 1=alpha10 2=alpha20 3=alpha30 4=alpha40 5=alpha50 6=alpha60 7=alpha70 8=alpha80 9=alpha90 GRAVE=alpha100
 A+LEFT=alignLeft A+RIGHT=alignRight A+UP=alignTop A+DOWN=alignBottom A+H=alignCenter A+V=alignMiddle S+A+H=spreadH S+A+V=spreadV
-N=newObject INSERT=newObject T=newText`
+N=newObject INSERT=newObject T=newText A=quickAdd B=editBlocks`
 }
 
 function codeOf(string name) -> int {

@@ -1,0 +1,102 @@
+# 자판으로 블록 고치기: Tab으로 칸 옮기기, 찾아 넣기, 감싸기, 떼기. 예제 "점프 게임"에서 시작한다
+wait 10
+pick 별
+tap 분할
+wait 5
+code 12     function scripts() -> void { this.onStart(function() -> void { this.log("하나"); this.say("가", 2); if (false) { this.log("셋") } })
+wait 30
+expect problems 0
+tap 블록
+wait 5
+press ESC
+wait 2
+press ESC
+wait 3
+press B
+wait 3
+expect selected on_start
+# 첫 입력 칸이 열리고, 쓴 글은 Tab으로 넘어갈 때 들어간다
+press TAB
+wait 4
+expect editing log:0
+type 둘
+press TAB
+wait 4
+expect args:log 둘
+expect editing say:0
+press TAB
+wait 4
+expect editing say:1
+type 1 + 4
+press TAB
+wait 4
+# 칸에 식을 써 넣어도 그 안에 머물지 않고 다음 칸으로 간다
+expect args:say 가, 1 + 4
+expect editing if:0
+press S+TAB
+wait 4
+expect editing say:1.1
+press S+TAB
+wait 4
+expect editing say:1.0
+press ESC
+wait 3
+expect popup 
+# 찾아 넣기
+press A
+wait 3
+expect focus find
+type 초 대기
+wait 3
+key 257
+wait 4
+expect selected wait
+expect focus 
+expect inner say,wait,if,log,on_touch,add_var,sound,particles,delete
+# 감싸고 풀고, 떼어 두고, 설명을 단다
+press I
+wait 3
+expect selected if
+press O
+wait 3
+expect selected wait
+expect inner say,wait,if,log,on_touch,add_var,sound,particles,delete
+press U
+wait 4
+expect inner say,if,log,on_touch,add_var,sound,particles,delete,loose,wait
+press C+Z
+wait 5
+expect inner say,wait,if,log,on_touch,add_var,sound,particles,delete
+press S+L
+wait 4
+expect problems 0
+# 메뉴를 자판으로 고른다
+press S+S
+wait 3
+expect selected sound
+press TAB
+wait 4
+expect editing sound:0
+key 264
+wait 3
+key 257
+wait 4
+expect popup 
+expect args:sound hit
+press F1
+wait 4
+expect popup keyHelp
+shot keyhelp
+press ESC
+wait 3
+expect problems 0
+# 마우스가 칸을 조금 벗어나도 가까운 칸에 들어간다. 빈 곳에 놓은 값은 고른 채로 남는다
+tap cat:판단
+wait 5
+move value:x_==_0 arg:if:0 -8 26
+wait 5
+expect args:if x == 0
+move value:false_&&_false blank 300 -120
+wait 8
+expect selected spare
+expect problems 0

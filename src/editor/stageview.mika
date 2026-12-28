@@ -110,6 +110,7 @@ function playing(Session app, float x, float y, float w, float h) -> void {
         app.g.textCenter(text, app.sx, app.sy, app.sw, app.sh, 14.0, false, app.t.ink)
         return
     }
+    player.seeSize(app)
     float wx = (u.mx - app.sx - app.sw / 2.0) / s
     float wy = (app.sy + app.sh / 2.0 - u.my) / s
     bool over = u.over(app.sx, app.sy, app.sw, app.sh)

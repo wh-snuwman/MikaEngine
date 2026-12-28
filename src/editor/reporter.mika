@@ -46,7 +46,7 @@ function templates() -> dict<string:string> {
     }
 }
 function words() -> dict<string:string> {
-    return {"onGround": "바닥에 닿았는가", "visible": "보이는가", "mouseDown": "마우스를 눌렀는가", "mouseX": "마우스 x", "mouseY": "마우스 y", "time": "타이머", "w": "너비", "h": "높이", "d": "깊이", "scale": "배율", "rightDown": "오른쪽을 눌렀는가", "onScreen": "화면 안인가", "onWall": "벽에 붙었는가", "stateName": "상태", "stateTime": "상태 시간", "animFrame": "애니메이션 칸", "received": "받은 값", "clipName": "하고 있는 동작", "isLimp": "쓰러져 있는가", "isOnRope": "밧줄에 매달려 있는가", "isThrown": "던져져 날아가는가", "climbing": "벽을 타고 있는가", "climbStamina": "벽 타는 힘", "fallHeight": "떨어진 높이", "netData": "받은 글", "netWho": "보낸 손님", "netCount": "접속한 수", "netOnline": "연결되었는가", "netError": "통신 문제", "netStatus": "웹 상태 번호", "netRoom": "보낸 손님의 방", "netPath": "웹 경로", "netAddress": "보낸 주소", "netPort": "보낸 포트", "termInput": "입력한 글", "dbFound": "찾은 행 수", "dbLast": "추가한 행 번호", "dbError": "DB 문제", "winWidth": "창 너비", "winHeight": "창 높이", "screenWidth": "화면 너비", "screenHeight": "화면 높이", "winFocused": "창을 보고 있나", "winMinimized": "창을 내렸나", "winIsFull": "전체 화면인가"}
+    return {"onGround": "바닥에 닿았는가", "visible": "보이는가", "mouseDown": "마우스를 눌렀는가", "mouseX": "마우스 x", "mouseY": "마우스 y", "time": "타이머", "w": "너비", "h": "높이", "d": "깊이", "scale": "배율", "rightDown": "오른쪽을 눌렀는가", "onScreen": "화면 안인가", "onWall": "벽에 붙었는가", "stateName": "상태", "stateTime": "상태 시간", "animFrame": "애니메이션 칸", "received": "받은 값", "clipName": "하고 있는 동작", "isLimp": "쓰러져 있는가", "isOnRope": "밧줄에 매달려 있는가", "isThrown": "던져져 날아가는가", "climbing": "벽을 타고 있는가", "climbStamina": "벽 타는 힘", "fallHeight": "떨어진 높이", "netData": "받은 글", "netWho": "보낸 손님", "netCount": "접속한 수", "netOnline": "연결되었는가", "netError": "통신 문제", "netStatus": "웹 상태 번호", "netRoom": "보낸 손님의 방", "netPath": "웹 경로", "netAddress": "보낸 주소", "netPort": "보낸 포트", "termInput": "입력한 글", "dbFound": "찾은 행 수", "dbLast": "추가한 행 번호", "dbError": "DB 문제", "winWidth": "게임 창 너비", "winHeight": "게임 창 높이", "screenWidth": "모니터 너비", "screenHeight": "모니터 높이", "winFocused": "창을 보고 있나", "winMinimized": "창을 내렸나", "winIsFull": "전체 화면인가"}
 }
 
 function isBool(Expr e) -> bool {
@@ -73,7 +73,8 @@ function fits(string want, Expr e) -> bool {
 function leafNode(string look, string text, bool logic, Gfx g, float size) -> Node {
     Node n = Node(look, text, logic)
     float tw = g.monoWidth(text, size)
-    n.w = look == "hole" ? 34.0 : maxFloat(tw + (look == "pick" ? 26.0 : 14.0), 24.0)
+    // 빈칸은 값 블록이 들어갈 만한 길이로 둔다
+    n.w = look == "hole" || look == "lit" && text == "" ? 34.0 : maxFloat(tw + (look == "pick" ? 26.0 : 16.0), 24.0)
     return n
 }
 

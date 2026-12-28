@@ -1,0 +1,25 @@
+# 창과 모니터의 크기 값. 편집기에서 바로 실행하든 컴파일해서 실행하든 0이 아니라 보이는 자리의 크기다. 예제 "점프 게임"에서 시작한다
+wait 10
+pick 별
+tap 분할
+wait 5
+code 12     function scripts() -> void { this.onStart(function() -> void { this.log("크기 ${this.text(this.winWidth())} ${this.text(this.winHeight())} ${this.text(this.screenWidth())} ${this.text(this.screenHeight())}") })
+wait 30
+expect problems 0
+play
+wait 30
+expect native no
+expect sizeseen yes
+stop
+wait 10
+# 컴파일해서 실행
+embed
+code 12     function scripts() -> void { this.onStart(function() -> void { print("크기 ${this.text(this.winWidth())} ${this.text(this.winHeight())} ${this.text(this.screenWidth())} ${this.text(this.screenHeight())}") })
+wait 30
+play
+until native yes
+until child yes
+wait 60
+expect trouble no
+expect sizeseen yes
+stop

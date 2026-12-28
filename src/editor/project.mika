@@ -217,6 +217,14 @@ function undo(Session app, bool back) -> void {
         return
     }
     string text = source.pop()
+    // 블록은 새로 읽으면 번호가 바뀐다. 고른 블록은 차례로 기억해 둔다
+    int chosen = -1
+    string name = app.picked
+    list<model.Block> before = []
+    if (app.obj() != null) { code.flat(app.obj().scripts, before) }
+    for i in (0..before.len()) {
+        if (i < before.len() && before[i].id == app.canvas.selected) { chosen = i }
+    }
     int at = 0
     for i in (0..app.scene().objects.len() - 1) {
         if (app.scene().objects[i].name == app.picked) { at = i }
@@ -227,6 +235,19 @@ function undo(Session app, bool back) -> void {
     // 이름이 바뀐 것을 되돌렸으면 같은 자리의 오브젝트를 고른다
     if (app.obj() == null && at < app.scene().objects.len()) { app.picked = app.scene().objects[at].name }
     if (app.obj() == null) { app.pickFirst() }
+    if (chosen >= 0 && app.picked == name) {
+        list<model.Block> after = []
+        code.flat(app.obj().scripts, after)
+        if (chosen >= after.len() || after[chosen].op != before[chosen].op) {
+            // 자리가 바뀌었으면 같은 블록을 찾고, 되돌려서 사라졌으면 그 앞의 블록을 고른다
+            int moved = -1
+            for i in (0..after.len()) {
+                if (i < after.len() && moved < 0 && after[i].op == before[chosen].op && "|".join(after[i].args) == "|".join(before[chosen].args)) { moved = i }
+            }
+            chosen = moved >= 0 ? moved : minInt(chosen, after.len()) - 1
+        }
+        if (chosen >= 0) { app.canvas.selected = after[chosen].id }
+    }
     saving.retitle(app)
     saveLater(app)
 }
