@@ -1,7 +1,10 @@
-// 상태줄과 왼쪽 아이콘에서 여는 git 메뉴. 브랜치 이름은 .git을 읽어서 알고, git은 메뉴를 누를 때만 실행한다
+// 소스 제어: 왼쪽의 git 패널, 상태줄의 브랜치 메뉴. 브랜치 이름은 .git을 읽어서 알고, 나머지는 게임 폴더에서 git을 실행해 안다
 from editor.ui import UI
 import editor.files
 import editor.widgets
+import editor.saving
+import editor.sync
+import editor.project
 from editor.session import Session
 
 // 그 폴더가 든 저장소의 폴더. 상대 경로는 엔진 폴더 기준이라 마지막에 "."까지 올라간다. 없으면 ""
@@ -38,7 +41,11 @@ function run(Session app, string args) -> string {
     string out = files.work() + "/git.txt"
     file.write(out, "") else false
     files.shell("git -C ${files.quoted(app.folder)} -c core.quotepath=false -c core.fsmonitor=false -c core.hooksPath=NUL ${args} > \"%~dp0git.txt\" 2>&1")
-    return (file.read(out) else "").replace("\r", "").trim()
+    list<string> kept = []
+    for line in (file.read(out) else "").replace("\r", "").split("\n") {
+        if (!line.startsWith("warning:")) { kept.push(line) }
+    }
+    return "\n".join(kept).trim()
 }
 // 브랜치 이름에 쓸 수 있는 글자만 있는가
 function safeRef(string name) -> bool {
@@ -48,23 +55,291 @@ function safeRef(string name) -> bool {
     }
     return true
 }
-function open(Session app, float x, float y) -> void {
-    app.gitBranches = []
-    app.gitChanged = 0
-    if (own(app)) {
-        for line in run(app, "branch --format=%%(refname:short)").split("\n") {
-            string name = line.trim()
-            if (safeRef(name)) { app.gitBranches.push(name) }
-        }
-        string changed = run(app, "status --porcelain")
-        app.gitChanged = changed == "" ? 0 : changed.split("\n").len()
+// ---- 상태 조사 ----
+// 바뀐 파일, 브랜치, 기록, 원격과의 차이를 한 번에 적게 하는 명령
+function scanText(Session app) -> string {
+    string g = "git -C ${files.quoted(app.folder)} -c core.quotepath=false -c core.fsmonitor=false -c core.hooksPath=NUL"
+    return "${g} status --porcelain -uall > \"%~dp0git_status.txt\" 2>nul\r\n${g} diff HEAD --numstat > \"%~dp0git_real.txt\" 2>nul\r\n${g} branch --format=%%(refname:short) > \"%~dp0git_branch.txt\" 2>nul\r\n${g} log --pretty=format:%%h%%x09%%s%%x09%%an%%x09%%ar%%x09%%D -n 80 > \"%~dp0git_log.txt\" 2>nul\r\ndel \"%~dp0git_far.txt\" >nul 2>nul\r\n${g} rev-list --left-right --count @{u}...HEAD > \"%~dp0git_far.txt\" 2>nul"
+}
+function read(string name) -> list<string> {
+    string got = (file.read(files.work() + "/" + name) else "").replace("\r", "")
+    list<string> out = []
+    for line in got.split("\n") {
+        if (line != "") { out.push(line) }
     }
+    return out
+}
+function take(Session app) -> void {
+    app.gitFiles = []
+    // 줄바꿈 문자만 다른 파일도 status에는 M으로 나온다. 글이 정말 다른 것만 센다
+    dict<string:bool> real = {}
+    for line in read("git_real.txt") { real[line.split("\t")[-1].replace("\"", "")] = true }
+    for line in read("git_status.txt") {
+        if (line.len() < 4 || app.gitFiles.len() >= 500) { continue }
+        string mark = line.startsWith("??") ? "U" : (line[1] == " " ? line[0] : line[1])
+        string path = line[3:]
+        list<string> moved = path.split(" -> ")
+        path = moved[-1].replace("\"", "")
+        if (mark == "M" && !real.get(path, false)) { continue }
+        app.gitFiles.push([mark, path])
+    }
+    app.gitBranches = []
+    for line in read("git_branch.txt") {
+        if (safeRef(line.trim())) { app.gitBranches.push(line.trim()) }
+    }
+    app.gitLog = []
+    for line in read("git_log.txt") { app.gitLog.push(line.split("\t")) }
+    list<string> far = read("git_far.txt")
+    list<string> sides = []
+    if (far.len() > 0) { sides = far[0].split() }
+    app.gitBehind = sides.len() == 2 ? (int(sides[0]) else 0) : -1
+    app.gitAhead = sides.len() == 2 ? (int(sides[1]) else 0) : -1
+}
+function clear(Session app) -> void {
+    app.gitFiles = []
+    app.gitBranches = []
+    app.gitLog = []
+    app.gitAhead = -1
+    app.gitBehind = -1
+}
+// 지금 바로. 메뉴를 열거나 고친 뒤
+function refresh(Session app) -> void {
+    app.gitFor = app.folder
+    if (!own(app)) {
+        clear(app)
+        return
+    }
+    files.shell(scanText(app))
+    take(app)
+}
+// 프레임마다: 화면을 붙잡지 않고 가끔 다시 본다. 원격에 올리고 받는 일이 끝났는지도 본다
+function poll(Session app) -> void {
+    if (app.gitFor != app.folder) {
+        app.gitFor = app.folder
+        app.gitAt = 0.0
+        app.gitMsg = ""
+        app.gitJob = ""
+        clear(app)
+    }
+    if (app.gitNet != "" && files.finished(app.gitNet) != "") {
+        list<string> said = read("gitnet.txt")
+        app.say(files.finished(app.gitNet) == "0" ? "원격 저장소와 맞췄어요" : "원격 작업에 실패했어요: " + (said.len() > 0 ? said[-1] : "터미널에서 확인해 주세요"))
+        app.gitNet = ""
+        app.gitAt = 0.0
+        app.branchAt = 0.0
+    }
+    if (app.testing) { return }
+    if (app.gitJob != "") {
+        if (files.finished(app.gitJob) == "") { return }
+        app.gitJob = ""
+        take(app)
+    }
+    if (time.now() < app.gitAt) { return }
+    app.gitAt = time.now() + (app.side == "git" ? 3.0 : 15.0)
+    if (own(app)) { app.gitJob = files.startAside("gitscan", scanText(app)) }
+}
+function open(Session app, float x, float y) -> void {
+    refresh(app)
     app.openPopup("git", x, y)
 }
 function init(Session app) -> void {
     string got = run(app, "init")
+    // 편집기가 쓰는 줄바꿈과 git이 바꾸는 줄바꿈이 달라 안 고친 파일이 바뀐 것으로 보이지 않게 한다
+    string keep = app.folder + "/.gitattributes"
+    if (own(app) && !file.exists(keep)) { file.write(keep, "* text=auto eol=lf\n") else false }
     app.branchAt = 0.0
+    refresh(app)
     app.say(own(app) ? "이 폴더에 git 저장소를 만들었어요" : "git을 시작하지 못했어요: " + got)
+}
+// 편집기의 내용을 저장하고 게임 폴더의 바뀐 것을 모두 커밋한다
+function commit(Session app, string message) -> void {
+    string text = message.trim()
+    if (text == "") {
+        app.say("커밋 메시지를 먼저 써 주세요")
+        return
+    }
+    sync.readCode(app)
+    project.record(app)
+    if (app.unsaved || app.saveAt > 0.0) { saving.save(app) }
+    file.write(files.work() + "/gitmsg.txt", text + "\n") else false
+    run(app, "add -A -- .")
+    string said = run(app, "commit -F \"%~dp0gitmsg.txt\"")
+    app.gitMsg = ""
+    app.branchAt = 0.0
+    refresh(app)
+    app.say(said.split("\n")[0])
+}
+// 원격 저장소와 주고받는다. 오래 걸릴 수 있어 화면을 붙잡지 않는다. 암호는 묻지 않는다(git의 저장된 인증을 쓴다)
+function remote(Session app, bool push) -> void {
+    if (app.gitNet != "") { return }
+    if (run(app, "remote") == "") {
+        app.say("원격 저장소가 없어요. 터미널에서 git remote add origin 주소 를 먼저 하세요")
+        return
+    }
+    string what = push ? (app.gitAhead < 0 ? "push -u origin HEAD" : "push") : "pull --ff-only"
+    app.gitNet = files.startAside("gitnet", "set GIT_TERMINAL_PROMPT=0\r\ngit -C ${files.quoted(app.folder)} -c core.fsmonitor=false -c core.hooksPath=NUL ${what} > \"%~dp0gitnet.txt\" 2>&1")
+    app.say(push ? "올리는 중..." : "받는 중...")
+}
+// 파일 하나의 바뀐 내용
+function showDiff(Session app, string mark, string path) -> void {
+    app.gitDiffName = path
+    if (mark == "U") {
+        string body = file.read(app.folder + "/" + path) else ""
+        app.gitDiff = []
+        for line in body.replace("\r", "").split("\n") { app.gitDiff.push("+" + line) }
+    } else {
+        list<string> lines = run(app, "diff HEAD -- ${files.quoted(path)}").split("\n")
+        app.gitDiff = []
+        bool inside = false
+        for line in lines {
+            if (line.startsWith("@@")) { inside = true }
+            if (inside) { app.gitDiff.push(line) }
+        }
+        if (app.gitDiff.len() == 0) { app.gitDiff = lines }
+        if (app.gitDiff.len() == 0 || app.gitDiff.len() == 1 && app.gitDiff[0] == "") { app.gitDiff = ["(글은 같고 줄바꿈 문자나 파일 속성만 달라요)"] }
+    }
+    if (app.gitDiff.len() > 3000) { app.gitDiff = app.gitDiff[0:3000] }
+    app.ui.scrolls["gitDiff"] = 0.0
+    app.openPopup("gitDiff", 0.0, 0.0)
+}
+function diffPopup(Session app) -> void {
+    if (!widgets.dialog(app, "바뀐 내용: " + app.gitDiffName, 900.0, 640.0)) { return }
+    UI u = app.ui
+    float x = app.popX + 12.0
+    float y = app.popY + 52.0
+    float w = app.boxW - 24.0
+    float h = app.boxH - 64.0
+    app.g.rect(x, y, w, h, 0.0, app.t.edit)
+    float content = float(app.gitDiff.len()) * 19.0 + 8.0
+    float at = u.scroll("gitDiff", x, y, w, h, content)
+    app.g.clip(x, y, w, h)
+    int first = maxInt(int(at / 19.0), 0)
+    for i in (first..minInt(first + int(h / 19.0) + 1, app.gitDiff.len() - 1)) {
+        string line = app.gitDiff[i].replace("\t", "    ")
+        float ly = y + 4.0 + float(i) * 19.0 - at
+        string ink = app.t.ink
+        if (line.startsWith("+")) {
+            app.g.rectAlpha(x, ly, w, 19.0, 0.0, "#3fb950", 0.14)
+        } else if (line.startsWith("-")) {
+            app.g.rectAlpha(x, ly, w, 19.0, 0.0, "#f85149", 0.16)
+        } else if (line.startsWith("@@")) {
+            ink = app.t.faint
+        }
+        app.g.mono(app.g.monoFit(line, 13.0, w - 20.0), x + 8.0, ly + 2.0, 13.0, ink)
+    }
+    app.g.unclip()
+    u.scrollBar("gitDiff", x + w - 5.0, y, h, at, content)
+}
+
+// ---- 왼쪽 패널 ----
+function head(Session app, string title, float x, float y, float w) -> void {
+    app.g.rect(x, y, w, 30.0, 0.0, app.t.panel)
+    app.g.bold(title, x + 12.0, y + 7.0, 13.0, app.t.ink)
+}
+// 계층 자리: 메시지, 커밋, 바뀐 파일
+function panel(Session app, float x, float y, float w, float h) -> void {
+    UI u = app.ui
+    app.g.rect(x, y, w, h, 0.0, app.t.panel)
+    head(app, "소스 제어", x, y, w)
+    if (app.folder == "") { return }
+    if (!own(app)) {
+        string outer = rootOf(app.folder)
+        app.g.text(app.g.fit(outer == "" ? "이 게임은 아직 git 저장소가 아니에요" : "바깥 저장소의 브랜치: " + branchOf(app.folder), 12.0, false, w - 24.0), x + 12.0, y + 40.0, 12.0, app.t.dim)
+        if (u.button(x + 10.0, y + 62.0, w - 20.0, 30.0, "이 폴더에서 git 시작", "main")) { init(app) }
+        u.spot("이 폴더에서 git 시작", x + 10.0, y + 62.0, w - 20.0, 30.0)
+        return
+    }
+    string branch = branchOf(app.folder)
+    float bw = minFloat(app.g.textWidth(branch, 12.0, false) + 20.0, w - 110.0)
+    if (u.button(x + w - bw - 8.0, y + 3.0, bw, 24.0, app.g.fit(branch, 12.0, false, bw - 12.0), "ghost")) { open(app, x + w, y + 30.0) }
+    u.spot("git 브랜치", x + w - bw - 8.0, y + 3.0, bw, 24.0)
+    app.gitMsg = u.field("git.msg", x + 10.0, y + 36.0, w - 20.0, 30.0, app.gitMsg, "메시지 (Enter로 커밋)")
+    bool sent = u.submitted && u.focus == "git.msg"
+    bool pressed = u.button(x + 10.0, y + 72.0, w - 20.0, 30.0, "커밋", app.gitFiles.len() > 0 ? "main" : "plain")
+    u.spot("커밋", x + 10.0, y + 72.0, w - 20.0, 30.0)
+    if (sent || pressed) {
+        u.submitted = false
+        string message = app.gitMsg
+        u.stopEdit()
+        if (app.gitFiles.len() == 0) { app.say("커밋할 바뀐 파일이 없어요") } else { commit(app, message) }
+    }
+    app.g.text("변경 사항 ${app.gitFiles.len()}", x + 12.0, y + 112.0, 12.0, app.t.dim)
+    float top = y + 132.0
+    float room = h - 132.0
+    if (room < 20.0) { return }
+    float content = float(app.gitFiles.len()) * 24.0 + 6.0
+    float at = u.scroll("gitFiles", x, top, w, room, content)
+    app.g.clip(x, top, w, room)
+    for i in (0..app.gitFiles.len() - 1) {
+        float ly = top + float(i) * 24.0 - at
+        if (ly + 24.0 < top || ly > top + room) { continue }
+        list<string> one = app.gitFiles[i]
+        list<string> parts = one[1].split("/")
+        string name = parts[-1]
+        string dir = parts.len() > 1 ? "/".join(parts[0:parts.len() - 1]) : ""
+        bool hot = u.over(x, ly, w, 24.0) && u.over(x, top, w, room)
+        if (hot) { app.g.rect(x + 4.0, ly, w - 8.0, 24.0, app.t.round, app.t.soft) }
+        string ink = one[0] == "D" ? "#f85149" : (one[0] == "M" ? "#e2b93d" : "#3fb950")
+        string shown = app.g.fit(name, 13.0, false, w - 50.0)
+        app.g.text(shown, x + 14.0, ly + 4.0, 13.0, app.t.ink)
+        float after = x + 22.0 + app.g.textWidth(shown, 13.0, false)
+        if (dir != "" && x + w - 30.0 - after > 24.0) { app.g.text(app.g.fit(dir, 11.0, false, x + w - 30.0 - after), after, ly + 5.0, 11.0, app.t.faint) }
+        app.g.bold(one[0], x + w - 22.0, ly + 4.0, 12.0, ink)
+        u.spot("git:" + name, x, ly, w, 24.0)
+        u.hint(x, ly, w, 24.0, one[1])
+        if (hot && u.pressed) { showDiff(app, one[0], one[1]) }
+    }
+    app.g.unclip()
+    u.scrollBar("gitFiles", x + w - 5.0, top, room, at, content)
+}
+// 파일 자리: 커밋 기록과 원격
+function history(Session app, float x, float y, float w, float h) -> void {
+    UI u = app.ui
+    app.g.rect(x, y, w, h, 0.0, app.t.panel)
+    app.g.rect(x, y, w, 1.0, 0.0, app.t.line)
+    head(app, "그래프", x, y + 1.0, w)
+    if (app.folder == "" || !own(app)) { return }
+    list<string> names = [app.gitAhead > 0 ? "올리기 ${app.gitAhead}" : "올리기", app.gitBehind > 0 ? "받기 ${app.gitBehind}" : "받기"]
+    float right = x + w - 6.0
+    for i in (0..1) {
+        float bw = app.g.textWidth(names[i], 12.0, false) + 16.0
+        right -= bw
+        if (u.button(right, y + 4.0, bw, 24.0, names[i], "ghost")) { remote(app, i == 0) }
+        u.spot(i == 0 ? "올리기" : "받기", right, y + 4.0, bw, 24.0)
+        right -= 2.0
+    }
+    float top = y + 34.0
+    float room = h - 34.0
+    if (room < 20.0) { return }
+    if (app.gitLog.len() == 0) {
+        app.g.text("아직 커밋이 없어요", x + 12.0, top + 4.0, 12.0, app.t.faint)
+        return
+    }
+    float content = float(app.gitLog.len()) * 24.0 + 6.0
+    float at = u.scroll("gitLog", x, top, w, room, content)
+    app.g.clip(x, top, w, room)
+    for i in (0..app.gitLog.len() - 1) {
+        float ly = top + float(i) * 24.0 - at
+        if (ly + 24.0 < top || ly > top + room) { continue }
+        list<string> one = app.gitLog[i]
+        if (one.len() < 4) { continue }
+        if (i > 0) { app.g.rect(x + 15.5, ly - 2.0, 1.5, 9.0, 0.0, app.t.main) }
+        if (i < app.gitLog.len() - 1) { app.g.rect(x + 15.5, ly + 15.0, 1.5, 9.0, 0.0, app.t.main) }
+        app.g.rect(x + 12.0, ly + 7.0, 9.0, 9.0, 4.5, app.t.main)
+        if (i == 0) { app.g.rect(x + 14.5, ly + 9.5, 4.0, 4.0, 2.0, app.t.panel) }
+        float room_ = w - 40.0
+        if (one.len() > 4 && one[4] != "") {
+            string tag = app.g.fit(one[4].replace("HEAD -> ", ""), 11.0, false, w * 0.34)
+            float tw = app.g.textWidth(tag, 11.0, false) + 12.0
+            app.g.rect(x + w - tw - 8.0, ly + 3.0, tw, 18.0, 9.0, app.t.pick)
+            app.g.text(tag, x + w - tw - 2.0, ly + 5.0, 11.0, app.t.ink)
+            room_ -= tw + 8.0
+        }
+        app.g.text(app.g.fit(one[1], 13.0, false, room_), x + 30.0, ly + 4.0, 13.0, app.t.ink)
+        u.hint(x, ly, w, 24.0, "${one[0]}  ${one[2]}, ${one[3]}")
+    }
+    app.g.unclip()
+    u.scrollBar("gitLog", x + w - 5.0, top, room, at, content)
 }
 function menu(Session app) -> void {
     list<string> labels = []
@@ -73,7 +348,7 @@ function menu(Session app) -> void {
         labels.push("이 폴더에서 git 시작")
         labels.push("터미널 열기")
     } else {
-        labels.push("커밋... (바뀐 파일 ${app.gitChanged}개)")
+        labels.push("커밋... (바뀐 파일 ${app.gitFiles.len()}개)")
         labels.push("새 브랜치...")
         labels.push("터미널 열기")
         labels.push("-")
@@ -99,24 +374,22 @@ function menu(Session app) -> void {
         if (!safeRef(name)) { return }
         string said = run(app, "switch " + name)
         app.branchAt = 0.0
+        refresh(app)
         app.say(branchOf(app.folder) == name ? "브랜치를 바꿨어요: " + name : "바꾸지 못했어요: " + said.split("\n")[0])
     }
 }
 // 메시지나 이름을 묻는 창. saved는 커밋 전에 편집기 내용을 저장한 뒤에 true
-function ask(Session app, bool commit) -> void {
+function ask(Session app, bool asked) -> void {
     widgets.panel(app, app.popX, app.popY, 380.0, 74.0)
-    app.g.text(commit ? "커밋 메시지 (이 폴더의 바뀐 것을 모두 담는다)" : "새 브랜치 이름", app.popX + 10.0, app.popY + 8.0, 12.0, app.t.dim)
-    app.fresh = app.ui.field("fresh", app.popX + 10.0, app.popY + 32.0, 288.0, 30.0, app.fresh, commit ? "무엇을 바꿨나" : "feature/이름")
+    app.g.text(asked ? "커밋 메시지 (이 폴더의 바뀐 것을 모두 담는다)" : "새 브랜치 이름", app.popX + 10.0, app.popY + 8.0, 12.0, app.t.dim)
+    app.fresh = app.ui.field("fresh", app.popX + 10.0, app.popY + 32.0, 288.0, 30.0, app.fresh, asked ? "무엇을 바꿨나" : "feature/이름")
     if (!(app.ui.submitted || app.ui.button(app.popX + 306.0, app.popY + 32.0, 64.0, 30.0, "확인", "main"))) { return }
     app.ui.submitted = false
     string text = app.fresh.trim()
     if (text == "") { return }
     app.closePopup()
-    if (commit) {
-        file.write(files.work() + "/gitmsg.txt", text + "\n") else false
-        run(app, "add -A -- .")
-        string said = run(app, "commit -F \"%~dp0gitmsg.txt\"")
-        app.say(said.split("\n")[0])
+    if (asked) {
+        commit(app, text)
     } else if (!safeRef(text)) {
         app.say("브랜치 이름에 쓸 수 없는 글자가 있어요")
     } else {

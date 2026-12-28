@@ -323,6 +323,9 @@ static class Pane
                 Check(UpdateProcThreadAttribute(list, 0, 0x20016, console, IntPtr.Size, 0, 0));
                 var start = new Start { Size = Marshal.SizeOf<Start>(), Flags = 0x100, List = list };
                 Environment.SetEnvironmentVariable("MIKA_PANE", ask);
+                // 이 터미널은 색을 보인다. 엔진을 켠 프로그램이 잠깐 넣어 둔 NO_COLOR는 물려주지 않고, 사용자가 윈도우에 정해 둔 것만 따른다
+                if (Environment.GetEnvironmentVariable("NO_COLOR", EnvironmentVariableTarget.User) == null && Environment.GetEnvironmentVariable("NO_COLOR", EnvironmentVariableTarget.Machine) == null)
+                    Environment.SetEnvironmentVariable("NO_COLOR", null);
                 // Ctrl+C를 무시하는 설정은 물려받는다. 엔진을 켠 프로그램이 그랬더라도 여기서는 듣게 한다
                 SetConsoleCtrlHandler(0, false);
                 // 멈춘 채로 만들어 작업에 넣은 다음 돌린다

@@ -38,7 +38,7 @@ shot sheet_values
 tap DB 열기
 wait 5
 shot sheet_empty
-tap +_표
+tap 표 생성하기
 wait 3
 type 플레이어
 key 257

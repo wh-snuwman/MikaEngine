@@ -44,11 +44,12 @@ sealed class Prompt(IReadOnlyList<Order> orders)
             return next;
         }
         Draw();
+        int turns = Screen.Turns;
         while (true)
         {
             while (!Console.KeyAvailable)
             {
-                if (Stale) Draw();
+                if (Stale || turns != Screen.Turns) { turns = Screen.Turns; Draw(); }
                 Thread.Sleep(15);
             }
             switch (Press(Console.ReadKey(true)))
@@ -185,7 +186,7 @@ sealed class Prompt(IReadOnlyList<Order> orders)
     {
         leaving = false;
         Screen.Bare();
-        if (text.Trim() != "") Screen.Mine(Lay(text, 0).Rows);
+        if (text.Trim() != "") Screen.Block(() => Screen.Mine(Lay(text, 0).Rows));
     }
 
     /// 위아래로 고르기. 그만두면 -1
@@ -198,8 +199,14 @@ sealed class Prompt(IReadOnlyList<Order> orders)
             while (true)
             {
                 int n = Math.Min(items.Count, Math.Clamp(Console.WindowHeight - 7, 3, 15)), top = Math.Clamp(at - n / 2, 0, items.Count - n);
-                var rows = Enumerable.Range(top, n).Select(i => Screen.Fit(i == at ? Screen.Accent("> " + items[i]) : "  " + items[i], Screen.Wide));
-                Screen.Below(Screen.Frame([Screen.Bold(title), "", .. rows], "", ["  " + Screen.Dim("위아래 화살표로 고르고 Enter, 그만두려면 Esc")]), -1, 0);
+                void Show()
+                {
+                    var rows = Enumerable.Range(top, n).Select(i => Screen.Fit(i == at ? Screen.Accent("> " + items[i]) : "  " + items[i], Screen.Wide));
+                    Screen.Below(Screen.Frame([Screen.Bold(title), "", .. rows], "", ["  " + Screen.Dim("위아래 화살표로 고르고 Enter, 그만두려면 Esc")]), -1, 0);
+                }
+                Show();
+                for (int turns = Screen.Turns; !Console.KeyAvailable; Thread.Sleep(30))
+                    if (turns != Screen.Turns) { turns = Screen.Turns; Show(); }
                 var k = Console.ReadKey(true);
                 if (k.Key == ConsoleKey.UpArrow) at = (at + items.Count - 1) % items.Count;
                 else if (k.Key == ConsoleKey.DownArrow) at = (at + 1) % items.Count;

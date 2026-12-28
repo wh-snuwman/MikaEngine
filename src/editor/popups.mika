@@ -647,6 +647,8 @@ function popups(Session app) -> void {
         fileMenu(app)
     } else if (kind == "windows") {
         windowsMenu(app)
+    } else if (kind == "gitDiff") {
+        gitbox.diffPopup(app)
     } else if (kind == "git") {
         gitbox.menu(app)
     } else if (kind == "gitCommit" || kind == "gitBranch") {

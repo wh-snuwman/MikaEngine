@@ -1,28 +1,42 @@
-# 상태줄의 git 메뉴: 시작, 새 브랜치, 커밋. 시험 폴더의 프로젝트에만 만든다
+# 왼쪽의 git 패널: 시작, 커밋, 바뀐 내용, 새 브랜치. 시험 폴더의 프로젝트에만 만든다
 wait 10
-tap branch
+tap git
 wait 5
-expect popup git
 shot 1_none
-tap menu:이 폴더에서 git 시작
-wait 10
-tap branch
+tap 이 폴더에서 git 시작
+wait 200
+shot 2_changes
+tap field:git.msg
+type 첫 커밋
+press ENTER
+wait 250
+shot 3_committed
+pick 플레이어
 wait 5
+tap 분할
+wait 5
+code 6 super.init("플레이어", "box")
+wait 80
+tap git
+wait 5
+tap git
+wait 100
+shot 4_modified
+tap git:플레이어.mika
+wait 100
+expect popup gitDiff
+shot 5_diff
+press ESC
+wait 5
+tap git 브랜치
+wait 100
+expect popup git
 tap menu:새 브랜치...
 wait 5
 type feature/a
 press ENTER
 wait 200
-shot 2_branch
-tap git
+shot 6_branch
+tap DB 열기
 wait 10
-shot 3_menu
-tap menu:커밋... (바뀐 파일 4개)
-wait 5
-type 첫 커밋
-press ENTER
-wait 200
-shot 4_committed
-tap git
-wait 200
-shot 5_after
+shot 7_db

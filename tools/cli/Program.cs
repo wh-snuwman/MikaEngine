@@ -138,6 +138,7 @@ static class Program
             Use(ai, Named(models, model) ?? throw new InvalidOperationException("모르는 모델이에요: " + model + "  (" + string.Join(", ", models.Select(m => m.Id)) + ")"));
         }
         prompt = new Prompt(orders) { Side = Side, Turn = Plan, Example = "예: " + examples[Random.Shared.Next(examples.Length)] };
+        Screen.Turned += () => prompt.Stale = true;      // 창 크기가 바뀌면 입력 줄도 다시 그린다
         if (resume) Resume();
         if (once) return await Say(ask) ? 0 : 1;
 
@@ -228,6 +229,10 @@ static class Program
     static void Head()
     {
         Screen.Clear();
+        Screen.Block(Title);
+    }
+    static void Title()
+    {
         int wide = Screen.Wide, left = icons.Count == 0 ? 0 : icons.Max(l => Screen.Width(l)) + 4;
         string version = " v" + typeof(Program).Assembly.GetName().Version!.ToString(3);
         bool big = wide >= left + full[0].Length + 2;
@@ -249,21 +254,28 @@ static class Program
     /// 게임과 AI를 박스로 한눈에
     static void Status()
     {
-        int wide = Screen.Wide, half = wide / 2;
         var files = work.Files();
         var scenes = files.Keys.Where(f => f.StartsWith("scenes/")).GroupBy(f => f.Split('/')[1]).Select(g => (Name: g.Key, Count: g.Count(f => !f.EndsWith("/_scene.mika")))).ToList();
         int step = Array.FindIndex(efforts, e => e.Id == ai.Depth) + 1;
         string[] mind = [Screen.Pad("AI", 8) + $"{ai.Name} ({ai.Program})", Screen.Pad("모델", 8) + ai.ModelName,
             Screen.Pad("생각", 8) + (ai.HasEffort ? Screen.Meter(step / 5.0, 8) + " " + Label(efforts, ai.Depth) : "AI가 알아서") + (ai.Boost ? " · 부스트" : ""), Screen.Pad("대화", 8) + (ai.Session == "" ? "아직 없음" : "이어 가는 중")];
-        var all = Screen.Panel("게임", [Screen.Bold(work.Name) + "  " + Screen.Dim(Where), Screen.Dim($"장면 {scenes.Count}   오브젝트 {scenes.Sum(s => s.Count)}   코드 {files.Where(f => f.Key.EndsWith(".mika") && f.Key != "main.mika").Sum(f => f.Value.Count(c => c == '\n')):n0}줄")], wide);
-        all.AddRange(Screen.Panel("AI", mind, wide));
-        foreach (string l in all) Screen.Line(l);
+        Screen.Block(() =>
+        {
+            int wide = Screen.Wide;
+            var all = Screen.Panel("게임", [Screen.Bold(work.Name) + "  " + Screen.Dim(Where), Screen.Dim($"장면 {scenes.Count}   오브젝트 {scenes.Sum(s => s.Count)}   코드 {files.Where(f => f.Key.EndsWith(".mika") && f.Key != "main.mika").Sum(f => f.Value.Count(c => c == '\n')):n0}줄")], wide);
+            all.AddRange(Screen.Panel("AI", mind, wide));
+            foreach (string l in all) Screen.Line(l);
+        });
         Usages([ai]);
     }
     static void Usages(IEnumerable<Ai> some)
     {
-        int wide = Screen.Wide;
-        foreach (var a in some) foreach (string l in Screen.Panel(a.Name + " 사용량", a.Usage.Rows(wide - 4), wide, 0, 0, 0, a.Usage.Plan)) Screen.Line(l);
+        var all = some.ToList();
+        Screen.Block(() =>
+        {
+            int wide = Screen.Wide;
+            foreach (var a in all) foreach (string l in Screen.Panel(a.Name + " 사용량", a.Usage.Rows(wide - 4), wide, 0, 0, 0, a.Usage.Plan)) Screen.Line(l);
+        });
     }
     static List<string> icons = [];
     /// 아이콘을 글자로 바꾸고 주요 색도 거기서 가져온다. src\assets\cli.png 를 바꾸면 둘 다 따라 바뀐다
@@ -585,7 +597,8 @@ static class Program
                 if (png == null) break;
                 string file = Path.Combine(engine.Work, "look.png");
                 File.WriteAllBytes(file, png);
-                foreach (string l in new Art(file, true).Draw(Math.Min(Screen.Wide - 6, 96), true)) Screen.Line("     " + l);
+                var seen = new Art(file, true);
+                Screen.Block(() => { foreach (string l in seen.Draw(Math.Min(Screen.Wide - 6, 96), true)) Screen.Line("     " + l); });
                 break;
             case "/run":
                 int seconds = int.TryParse(rest, out int n) ? Math.Clamp(n, 1, 30) : 3;
@@ -730,7 +743,7 @@ static class Program
         if (at < 0) return;
         Screen.Under(hit[at]);
         var lines = files[hit[at]].TrimEnd().Split('\n');
-        for (int i = 0; i < lines.Length; i++) Screen.Line(Screen.Dim($"{i + 1,6}  ") + Screen.Fit(lines[i].TrimEnd().Replace("\t", "    "), Screen.Wide - 8));
+        Screen.Block(() => { for (int i = 0; i < lines.Length; i++) Screen.Line(Screen.Dim($"{i + 1,6}  ") + Screen.Fit(lines[i].TrimEnd().Replace("\t", "    "), Screen.Wide - 8)); });
     }
     static string trusted = "";      // 사람이 켜도 된다고 한 게임과 그 코드
     /// 컴퓨터를 건드릴 수 있는 코드가 있으면 켜기 전에 묻는다

@@ -110,7 +110,7 @@ function draw(Session app, string dock, float x, float y, float w, float h) -> v
     string id = "term:" + dock
     float size = app.set.num("termSize")
     float cw = app.g.cell(size)
-    float lh = 18.0
+    float lh = size + 5.0
     int wide = maxInt(int((w - 28.0) / cw), 20)
     int high = maxInt(int((h - 4.0) / lh), 3)
     if (app.folder != "" && (p.state == "off" || dock == "AI" && p.folder != app.folder)) { p.open(app.folder, wide, high) }

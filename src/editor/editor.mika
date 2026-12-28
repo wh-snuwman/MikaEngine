@@ -180,9 +180,13 @@ class Editor : Session {
             }
             u.turn(u.faces[0])
             this.g.rect(0.0, top, 44.0, bottom - top, 0.0, this.t.bg)
-            if (chrome.tool(this, 0, tree ? "접기" : "계층 열기", 6.0, top + 4.0, tree)) {
-                // 다른 탭 뒤에 있으면 닫지 않고 꺼낸다
-                if (tree) { hierarchy.toggleTree(this) } else { this.reveal("계층") }
+            bool gits = this.side == "git" && tree
+            if (chrome.tool(this, 0, tree && !gits ? "접기" : "계층 열기", 6.0, top + 4.0, tree && !gits)) {
+                // 다른 탭 뒤에 있거나 git을 보고 있으면 닫지 않고 꺼낸다
+                if (gits) { this.side = "files" } else if (tree) { hierarchy.toggleTree(this) } else {
+                    this.side = "files"
+                    this.reveal("계층")
+                }
             }
             // 오브젝트와 소스는 한 창에서 다룬다. 실행 중에는 소스만 연다
             if (chrome.tool(this, 1, "에셋 (오브젝트와 소스)", 6.0, top + 44.0, this.popup == "objects")) {
@@ -192,12 +196,20 @@ class Editor : Session {
                 u.stopEdit()
                 this.dbPage = true
             }
-            if (chrome.gitTool(this, 6.0, top + 124.0)) { gitbox.open(this, 44.0, top + 120.0) }
+            if (chrome.gitTool(this, 6.0, top + 124.0, gits)) {
+                if (gits) { this.side = "files" } else {
+                    u.stopEdit()
+                    this.side = "git"
+                    this.reveal("계층")
+                    gitbox.refresh(this)
+                }
+            }
             if (chrome.tool(this, 5, "환경 설정", 6.0, bottom - 38.0, false)) { this.openPopup("settings", 42.0, top) }
             docking.lines(this, this.layout.boards[0])
             docking.ghost(this, this.layout.boards[0])
         }
         topbar.topBar(this, w)
+        gitbox.poll(this)
         chrome.status(this, w, bottom)
         if (this.popup != "") {
             Face on = u.face(this.popAt)
@@ -258,7 +270,9 @@ class Editor : Session {
             this.area("계층#" + name, x, y, w, h)
             u.enter(k)
             this.g.clip(x / k, y / k, w / k, h / k)
-            if (name == "계층") { hierarchy.explorer(this, x / k, y / k, w / k, h / k) } else { chrome.filesPanel(this, x / k, y / k, w / k, h / k) }
+            if (this.side == "git") {
+                if (name == "계층") { gitbox.panel(this, x / k, y / k, w / k, h / k) } else { gitbox.history(this, x / k, y / k, w / k, h / k) }
+            } else if (name == "계층") { hierarchy.explorer(this, x / k, y / k, w / k, h / k) } else { chrome.filesPanel(this, x / k, y / k, w / k, h / k) }
             docking.hold(this, name, "", x / k, y / k, (w / k - (name == "계층" ? 62.0 : 0.0)), 30.0)
             this.g.unclip()
             u.leave()

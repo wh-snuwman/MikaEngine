@@ -28,7 +28,7 @@ The detailed guides in `docs/` are written in Korean.
 
 - **Blocks and code**: edit the same file as blocks or as code. Code that blocks cannot express is kept as it is.
 - **Code editor**: completion, file tabs, per-file undo and familiar shortcuts.
-- **Projects and git**: create and open projects in any folder; the editor terminal starts there. Commit and switch branches from the status bar.
+- **Projects and git**: create and open projects in any folder; the editor terminal starts there. Commit, branch, pull and push from the source control side bar.
 - **Settings and data**: many editor preferences with a one-step reset, and a spreadsheet-like database page.
 - **2D and 3D**: scenes, hierarchy, physics and cameras. In 3D there are terrain, models, light and shadows, first person and climbing.
 - **Online**: build multiplayer games with server and join blocks. In code you can use WebSocket, TCP, UDP, web requests and a web server.

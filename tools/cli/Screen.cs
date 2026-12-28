@@ -30,6 +30,8 @@ static class Screen
         Out();
         IntPtr input = GetStdHandle(-10);
         if (GetConsoleMode(input, out int first)) AppDomain.CurrentDomain.ProcessExit += (_, _) => SetConsoleMode(input, first);
+        (seenWide, seenHigh) = Size();
+        Painting();
     }
     /// 일하는 동안에는 창을 마우스로 눌러도 글자 선택이 시작되지 않게 한다. 선택하고 있으면 콘솔이 쓰기를 모두 멈춘다
     static void Mouse(bool pick)
@@ -59,6 +61,10 @@ static class Screen
             finally { if (--hold == 0) { if (status != "") Draw(); else Out(); } }
         }
     }
+    static void Painting()
+    {
+        if (painter == null) { painter = new Thread(Paints) { IsBackground = true, Name = "그리기" }; painter.Start(); }
+    }
     static void Paints()
     {
         for (int n = 1; ; n++)
@@ -68,11 +74,70 @@ static class Screen
             {
                 bool more;
                 lock (heard) more = heard.Length > 0;
+                Refit();
                 if (more) All(Hear);
                 else if (status != "" && n % 2 == 0) Spin();
             }
         }
     }
+    // ---- 창 크기가 바뀌면 지금까지의 글을 새 폭으로 다시 쓴다. 이미 쓴 줄은 터미널이 멋대로 접어서 커서 자리가 어긋난다 ----
+    static readonly List<Action> past = [];     // 다시 쓰는 법. 오래된 것부터
+    static readonly StringBuilder said = new(); // 지금 오는 중인 AI의 말
+    static int depth;                           // 겹쳐 부른 쓰기. 바깥 것만 남긴다
+    static bool replaying;
+    static int seenWide, seenHigh, nextWide, nextHigh;
+    static long turnedAt;
+    public static volatile int Turns;           // 다시 그린 횟수. 입력 줄은 이것이 바뀌면 다시 그린다
+    public static event Action? Turned;
+    static (int, int) Size() { try { return (Console.WindowWidth, Console.WindowHeight); } catch (IOException) { return (seenWide, seenHigh); } }
+    static void Record(Action again)
+    {
+        past.Add(again);
+        if (past.Count > 600) past.RemoveRange(0, 100);
+    }
+    /// 쓰고, 창이 바뀌면 다시 쓸 수 있게 남긴다
+    public static void Block(Action write) => All(() =>
+    {
+        depth++;
+        try { write(); }
+        finally { depth--; }
+        if (depth == 0 && !replaying && Keys) Record(write);
+    });
+    static void Refit()
+    {
+        if (!Keys) return;
+        var (w, h) = Size();
+        if (w == seenWide && h == seenHigh) { turnedAt = 0; return; }
+        // 끌고 있는 동안에는 기다렸다가 멈춘 뒤에 한 번만 그린다
+        if (turnedAt == 0 || w != nextWide || h != nextHigh) { (nextWide, nextHigh, turnedAt) = (w, h, Environment.TickCount64); return; }
+        if (Environment.TickCount64 - turnedAt < 150) return;
+        (seenWide, seenHigh, turnedAt) = (w, h, 0);
+        Replay();
+        Turns++;
+        Turned?.Invoke();
+    }
+    static void Replay()
+    {
+        replaying = true;
+        hold++;
+        try
+        {
+            pen.Clear().Append("\x1b[0m\x1b[?25l\x1b[H\x1b[2J\x1b[3J");
+            (drawn, away, textCol, rowOpen, column, talking, shown, bold, code, stars, wordWidth, blank, below) = (false, 0, 0, false, 0, false, "", false, false, 0, 0, true, []);
+            word.Clear();
+            foreach (var again in past.ToArray()) again();
+            if (said.Length > 0) { foreach (char c in said.ToString()) Take(c); }
+        }
+        finally
+        {
+            hold--;
+            replaying = false;
+        }
+        Out();
+        try { textCol = Console.CursorLeft; } catch (IOException) { }
+        if (status != "") Draw();
+    }
+
     [DllImport("kernel32")] static extern IntPtr GetStdHandle(int which);
     [DllImport("kernel32")] static extern bool GetConsoleMode(IntPtr h, out int mode);
     [DllImport("kernel32")] static extern bool SetConsoleMode(IntPtr h, int mode);
@@ -212,6 +277,7 @@ static class Screen
         lock (gate)
         {
             Wipe();
+            past.Clear();
             // 화면에 있던 글은 지우지 않고 위로 올려 보낸다
             pen.Append(new string('\n', Console.WindowHeight) + "\x1b[H");
             blank = true;
@@ -289,7 +355,7 @@ static class Screen
     static bool rowOpen;        // 글이 오는 중인 줄이 있다
     static int column;
     static bool blank = true;   // 바로 위가 빈 줄이다
-    public static void Line(string text = "") => All(() =>
+    public static void Line(string text = "") => Block(() =>
     {
         EndSay();
         Wipe();
@@ -298,20 +364,20 @@ static class Screen
         blank = text == "";
     });
     /// 한 덩어리의 첫 줄. 위를 한 줄 띄운다
-    public static void Head(string text) => All(() =>
+    public static void Head(string text) => Block(() =>
     {
         EndSay();
         if (Keys && !blank) Line();
         Line(text);
     });
     /// 바로 위에 딸린 글
-    public static void Under(string text) => All(() =>
+    public static void Under(string text) => Block(() =>
     {
         bool first = true;
         foreach (string l in Wrap(text, Wide - 6)) { Line((first ? Dim("  ⎿  ") : "     ") + l); first = false; }
     });
     /// 사용자가 한 말. 바탕색으로 구분한다
-    public static void Mine(IEnumerable<string> rows) => All(() =>
+    public static void Mine(IEnumerable<string> rows) => Block(() =>
     {
         if (!blank) Line();
         foreach (string r in rows) Line(color ? "\x1b[48;2;44;38;54m" + Fill(r.Replace("\x1b[0m", "\x1b[0;48;2;44;38;54m"), Wide) + "\x1b[0m" : r);
@@ -324,7 +390,7 @@ static class Screen
         {
             if (text != "" && status == "") { clock.Restart(); Mouse(false); }
             if (text == "" && status != "") { EndSay(); Mouse(true); }
-            if (painter == null) { painter = new Thread(Paints) { IsBackground = true, Name = "그리기" }; painter.Start(); }
+            Painting();
             status = text;
             if (text == "") Bare(); else Draw();
         }
@@ -345,15 +411,17 @@ static class Screen
         if (text != "")
         {
             Wipe();
-            foreach (char c in text)
-            {
-                if (char.IsControl(c) && c != '\n' && c != '\t' || !talking && word.Length == 0 && char.IsWhiteSpace(c)) continue;       // 말머리의 빈칸은 버린다
-                if (c == '*' && !code) { if (++stars == 2) { stars = 0; bold = !bold; word.Append(Style); } continue; }
-                if (stars == 1) { stars = 0; Put('*'); }
-                if (c == '`') { code = !code; word.Append(Style); continue; }
-                Put(c);
-            }
+            if (Keys) said.Append(text);
+            foreach (char c in text) Take(c);
         }
+    }
+    static void Take(char c)
+    {
+        if (char.IsControl(c) && c != '\n' && c != '\t' || !talking && word.Length == 0 && char.IsWhiteSpace(c)) return;       // 말머리의 빈칸은 버린다
+        if (c == '*' && !code) { if (++stars == 2) { stars = 0; bold = !bold; word.Append(Style); } return; }
+        if (stars == 1) { stars = 0; Put('*'); }
+        if (c == '`') { code = !code; word.Append(Style); return; }
+        Put(c);
     }
     static void Put(char c)
     {
@@ -402,7 +470,19 @@ static class Screen
     }
     public static void EndSay() => All(() =>
     {
+        if (replaying) return;
         Hear();
+        // 끝난 말은 한 덩어리로 남긴다
+        if (said.Length > 0)
+        {
+            string all = said.ToString();
+            said.Clear();
+            Record(() => { foreach (char c in all) Take(c); Close(); });
+        }
+        Close();
+    });
+    static void Close()
+    {
         if (!talking && word.Length == 0 && stars == 0) return;
         Wipe();
         if (stars == 1) word.Append('*');
@@ -411,10 +491,10 @@ static class Screen
         (bold, code, stars, wordWidth) = (false, false, 0, 0);
         if (rowOpen) { pen.Append((color ? "\x1b[0m" : "") + "\n"); blank = false; }
         (rowOpen, talking, shown) = (false, false, "");
-    });
+    }
 
     /// 바뀐 줄만 최대 몇 줄 보여 준다
-    public static void Changes(string before, string after, int most = 14) => All(() =>
+    public static void Changes(string before, string after, int most = 14) => Block(() =>
     {
         var lines = Compare(before.Split('\n'), after.Split('\n'));
         foreach (var (kind, text) in lines.Take(most)) Line("     " + Fit(kind == '+' ? Green("+ " + text) : Red("- " + text), Wide - 6));
