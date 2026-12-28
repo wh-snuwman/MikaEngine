@@ -51,8 +51,8 @@
 - AI에게 보내기 전에 편집기의 내용을 저장합니다. 문제 탭의 `AI로 고치기`는 `/fix`를 보냅니다.
 - 다른 게임을 열면 AI 탭은 그 게임으로 다시 켜집니다. CLI에서 `/open`으로 연 게임은 편집기에도 열립니다.
 
-다른 AI 도구로 게임의 `.mika` 파일을 직접 고쳐도 됩니다. 쓰는 법은 [`docs/PROJECT_FORMAT.md`](../PROJECT_FORMAT.md)(빌드할 때 자동 생성), 다음 명령은 저장소 루트에서 실행합니다. 터미널에 진단을 출력하는 콘솔용 편집기를 사용합니다.
+다른 AI 도구로 게임의 `.mika` 파일을 직접 고쳐도 됩니다. 쓰는 법은 [`docs/PROJECT_FORMAT.md`](../PROJECT_FORMAT.md)(빌드할 때 자동 생성), 다음 명령은 엔진 폴더에서 실행하고 게임 폴더의 경로를 넘깁니다. 터미널에 진단을 출력하는 콘솔용 편집기를 사용합니다.
 
 ```powershell
-bin\editor.exe --check "projects/게임 이름"
+bin\editor.exe --check "C:\Users\이름\Mika Projects\게임 이름"
 ```
