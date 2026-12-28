@@ -33,7 +33,7 @@ expect playing no
 expect console mika
 move grip:편집 side:장면:bottom
 wait 3
-expect layout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI+변수]|속성)
+expect layout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI+변수+DB]|속성)
 # 무대를 별도 창으로 떼면 끼운 게임도 따라가고, 닫으면 함께 돌아온다
 play
 until child yes
@@ -56,7 +56,7 @@ wait 60
 expect native yes
 stop
 until native no
-expect layout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI+변수]|속성)
+expect layout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI+변수+DB]|속성)
 # 무대가 별도 창에 있을 때 켜도 그 창에 끼워진다
 move grip:장면 away
 wait 5

@@ -1,6 +1,6 @@
 # 다시 켜도 옮긴 배치 그대로다. 되돌리면 처음 배치고, 처음 배치의 경계도 끌어서 바꾼다
 wait 10
-expect layout ([계층/파일]|[(편집|장면)/문제+터미널+AI+변수]|[속성/콘솔])
+expect layout ([계층/파일]|[(편집|장면)/문제+터미널+AI+변수+DB]|[속성/콘솔])
 expect seen:콘솔 yes
 expect fits yes
 shot dock_again
@@ -9,7 +9,7 @@ wait 3
 shot dock_menu
 tap menu:기본 배치로 되돌리기
 wait 4
-expect layout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI+변수]|속성)
+expect layout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI+변수+DB]|속성)
 expect seen:콘솔 no
 expect fits yes
 remember
@@ -27,7 +27,7 @@ move edge:계층:bottom edge:계층:bottom 0 -30
 wait 3
 expect grown:파일 40 30
 expect fits yes
-expect keptlayout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI+변수]|속성)
+expect keptlayout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI+변수+DB]|속성)
 tap dock:문제
 wait 4
 expect seen:문제 yes

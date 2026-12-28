@@ -29,6 +29,11 @@ class Slot {
     }
 }
 
+// 휠과 가장자리 흐름은 0부터 most까지만 간다. 이미 그 밖이면 안쪽으로만 움직인다
+function edge(float to, float now, float most) -> float {
+    return maxFloat(minFloat(to, maxFloat(maxFloat(most, 0.0), now)), minFloat(0.0, now))
+}
+
 // 블록 화면에 따로 놓이는 묶음 하나. x, y는 화면이 아니라 블록 화면 안의 자리
 class Unit {
     function init(list<Block> blocks, int index) {
@@ -193,6 +198,9 @@ class Canvas {
         gfx.Rect this.seen = null       // 블록 화면의 자리
         list<blocks.Reporter> this.values = blocks.reporters()
         list<blocks.Reporter> this.deeper = blocks.spaceReporters()
+        list<blocks.Reporter> named = this.values[0:]
+        for r in this.deeper { named.push(r) }
+        dict<string:string> this.valueCats = blocks.valueCats(named)
         // 값 블록
         Names this.names = Names()
         dict<string:reporter.Node> this.nodes = {}
@@ -747,7 +755,7 @@ class Canvas {
             this.holes.push(Hole(b, bit.param, bit.mode, path, n.want, left, top, n.w, n.h))
         }
         if (n.look == "rep") {
-            string body = this.cat.colors[n.mine ? "함수" : (n.logic ? "판단" : "연산")]
+            string body = this.cat.colors[n.mine ? "함수" : this.valueCats.get(n.name, n.logic ? "판단" : "연산")]
             gfx.Color fill = this.skin.shade(body, -0.39)
             gfx.Color edge = this.skin.shade(body, -0.32)
             if (n.logic) {
@@ -1429,6 +1437,7 @@ class Canvas {
             if (b.placed && b.py < 4.0) { dy = maxFloat(dy, 16.0 - b.py) }
         }
         if (dx + dy == 0.0) { return }
+        this.roam = true
         for b in this.obj.scripts {
             if (!b.placed) { continue }
             b.px += dx
@@ -1859,10 +1868,10 @@ class Canvas {
         // 끌고 가장자리에 가면 그쪽으로 흘러간다
         if (dragging && this.ui.over(x, y, w, h)) {
             float now = this.ui.scrolls.get("scripts", 0.0)
-            if (this.ui.my < y + 28.0) { this.ui.scrolls["scripts"] = now - 9.0 }
-            if (this.ui.my > y + h - 28.0) { this.ui.scrolls["scripts"] = now + 9.0 }
-            if (this.ui.mx < x + 20.0) { this.side -= 9.0 }
-            if (this.ui.mx > x + w - 28.0) { this.side += 9.0 }
+            if (this.ui.my < y + 28.0) { this.ui.scrolls["scripts"] = edge(now - 9.0, now, content - h) }
+            if (this.ui.my > y + h - 28.0) { this.ui.scrolls["scripts"] = edge(now + 9.0, now, content - h) }
+            if (this.ui.mx < x + 20.0) { this.side = edge(this.side - 9.0, this.side, this.widest + extra - w) }
+            if (this.ui.mx > x + w - 28.0) { this.side = edge(this.side + 9.0, this.side, this.widest + extra - w) }
         }
         // 빈 곳을 끌면 화면이 움직인다
         if (!this.ui.down) {
@@ -1890,9 +1899,21 @@ class Canvas {
         this.lastX = this.ui.mx
         this.lastY = this.ui.my
         // Shift+휠은 옆으로
-        if (this.ui.wheel != 0.0 && this.ui.shift && this.ui.over(x, y, w, h)) { this.side -= this.ui.wheel * 50.0 }
-        this.side = maxFloat(minFloat(this.side, wide - w), 0.0)
-        float at = this.ui.scroll("scripts", x, y, w, h, content)
+        if (this.ui.wheel != 0.0 && this.ui.over(x, y, w, h)) {
+            if (this.ui.shift) {
+                this.side = edge(this.side - this.ui.wheel * 50.0, this.side, wide - w)
+            } else {
+                float now = this.ui.scrolls.get("scripts", 0.0)
+                this.ui.scrolls["scripts"] = edge(now - this.ui.wheel * 60.0, now, content - h)
+            }
+        }
+        // 손으로는 블록이 화면 가장자리에 조금 남을 때까지 어느 쪽으로든 옮긴다. 블록이 늘면 그만큼 넓어진다
+        this.side = maxFloat(minFloat(this.side, maxFloat(this.widest - minFloat(w * 0.3, 120.0), 0.0)), 0.0 - maxFloat(w - 140.0, 0.0))
+        float bottom = 16.0
+        for u in this.units { bottom = maxFloat(bottom, u.y + u.h) }
+        float at = this.ui.scrolls.get("scripts", 0.0)
+        at = maxFloat(minFloat(at, maxFloat(bottom - minFloat(h * 0.3, 60.0), 0.0)), 0.0 - maxFloat(h - 80.0, 0.0))
+        this.ui.scrolls["scripts"] = at
         this.g.clip(x, y, w, h)
         bool live = this.obj.broken == ""
         this.widest = 0.0
@@ -1943,8 +1964,8 @@ class Canvas {
             this.g.text(this.g.fit("코드를 고치면 블록이 다시 이어집니다.", 13.0, false, w - 48.0), x + 24.0, y + 37.0, 13.0, t.dim)
         }
         this.g.unclip()
-        this.ui.scrollBar("scripts", x + w - 7.0, y, h, at, content)
-        if (wide > w + 1.0) { this.g.rectAlpha(x + (w - bar) * this.side / (wide - w), y + h - 7.0, bar, 5.0, 2.0, this.ui.t.scroll, this.slide ? 0.7 : 0.35) }
+        this.ui.scrollBar("scripts", x + w - 7.0, y, h, maxFloat(minFloat(at, content - h), 0.0), content)
+        if (wide > w + 1.0) { this.g.rectAlpha(x + (w - bar) * maxFloat(minFloat(this.side, wide - w), 0.0) / (wide - w), y + h - 7.0, bar, 5.0, 2.0, this.ui.t.scroll, this.slide ? 0.7 : 0.35) }
         if (this.ui.grabbed != null || !this.ui.over(x, y, w, h)) { return }
         if (this.ui.pressed && this.held == null && this.askBlock == null && this.pull == null && !this.askFunc) {
             this.selected = 0

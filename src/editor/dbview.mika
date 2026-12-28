@@ -1,0 +1,540 @@
+// 아래 창의 'DB' 탭. 게임 폴더의 db에 있는 표를 엑셀처럼 보고 고친다. 편집기에만 있고 내보낸 게임에는 들어가지 않는다.
+// 멈춰 있으면 파일을 잠깐 열어 고치고 놓아준다(다른 곳에서 게임을 켤 수 있게). 바로 실행 중이면 게임의 표를 바로 고친다
+from editor.ui import UI
+import core.tables
+from core.tables import TableBase, Sheet, Column
+from editor.session import Session
+
+function rowHigh() -> float { return 27.0 }
+function idWide() -> float { return 64.0 }
+
+// ---- 표를 여닫기 ----
+
+function live(Session app) -> bool { return app.world != null && app.world.tables.name != "" }
+// 지금 볼 수 있는 표들. 볼 수 없으면 null
+function base(Session app) -> TableBase {
+    if (live(app)) { return app.world.tables }
+    if (app.world != null || app.runDone != "") { return null }
+    return app.sheets
+}
+function homeOf(Session app) -> string { return app.folder + "/db" }
+// 저장하고 파일을 놓아준다. 읽은 표는 화면에 남는다
+function rest(Session app) -> void {
+    if (app.sheets == null || app.sheets.dbStore == null) { return }
+    if (!app.sheets.flush()) { app.say(app.sheets.error) }
+    app.sheets.dbStore.close()
+    app.sheets.dbStore = null
+}
+function forget(Session app) -> void {
+    rest(app)
+    app.sheets = null
+    app.sheetCell = ""
+    app.sheetKey = ""
+    app.sheetSure = ""
+}
+function stores(Session app) -> list<string> {
+    list<string> out = []
+    if (!file.isDir(homeOf(app))) { return out }
+    for n in file.list(homeOf(app)) else [] {
+        if (file.isDir(homeOf(app) + "/" + n)) { out.push(n) }
+    }
+    out.sort()
+    return out
+}
+// 파일에서 새로 읽는다. 고치기 전에도 불러서 그사이 바뀐 것을 덮지 않는다
+function load(Session app, string name) -> bool {
+    rest(app)
+    TableBase b = TableBase(homeOf(app))
+    if (!b.open(name)) {
+        app.say(b.error)
+        return false
+    }
+    app.sheets = b
+    app.sheetStores = stores(app)
+    app.sheetUsed = time.now()
+    app.sheetTurn += 1
+    return true
+}
+// 보이기 시작했거나 게임이 끝났으면 다시 읽는다
+function refresh(Session app) -> void {
+    if (app.world != null || app.runDone != "") {
+        if (app.sheets != null) { forget(app) }
+        return
+    }
+    if (app.sheets != null && app.sheets.dbHome != homeOf(app)) { forget(app) }
+    if (app.sheets == null) {
+        if (time.now() < app.sheetRetry) { return }
+        app.sheetRetry = time.now() + 2.0
+        list<string> all = stores(app)
+        if (all.len() == 0) { return }
+        load(app, app.sheetStore in all ? app.sheetStore : ("main" in all ? "main" : all[0]))
+        rest(app)
+    }
+    // 잇달아 고치는 동안에만 열어 둔다
+    if (app.sheets != null && app.sheets.dbStore != null && time.now() - app.sheetUsed > 0.8) { rest(app) }
+}
+// 고칠 준비. 실행 중인 게임의 표는 늘 열려 있다
+function ready(Session app) -> TableBase {
+    if (live(app)) { return app.world.tables }
+    if (base(app) == null && app.sheets != null || app.world != null || app.runDone != "") { return null }
+    if (app.sheets == null || app.sheets.dbStore == null) {
+        string name = app.sheets == null ? "main" : app.sheets.name
+        if (!load(app, name)) { return null }
+    }
+    app.sheetUsed = time.now()
+    return app.sheets
+}
+
+// ---- 고치기. 게임이 찾아 둔 행과 담아 둔 값은 건드리지 않는다 ----
+
+function edit(Session app, string what, function(TableBase) -> bool run) -> bool {
+    TableBase b = ready(app)
+    if (b == null) {
+        app.say("지금은 DB를 고칠 수 없어요")
+        return false
+    }
+    Sheet from_ = b.from_
+    list<int> hits = b.hits
+    dict<string:string> bag = b.bag
+    int last = b.last
+    string error_ = b.error
+    b.bag = {}
+    bool ok = run(b)
+    if (!ok) { app.say(b.error) }
+    // 지운 표를 찾아 둔 채로 두지 않는다
+    if (from_ != null && b.sheet(from_.name) == null) {
+        b.miss()
+    } else {
+        b.from_ = from_
+        b.hits = hits
+        if (from_ != null) { b.hits = hits.filter(function(int id) -> bool { return id in from_.rows }) }
+    }
+    b.bag = bag
+    b.last = last
+    b.error = error_
+    app.sheetTurn += 1
+    if (ok && what != "") { app.say(what) }
+    return ok
+}
+function setCell(Session app, string table, int id, string column, string value) -> bool {
+    return edit(app, "", function(TableBase b) -> bool {
+        Sheet s = b.need(table)
+        if (s == null) { return false }
+        Column c = b.columnOf(s, column)
+        if (c == null) { return false }
+        if (!(id in s.rows)) { return b.bad("그 행이 이미 지워졌어요") }
+        string v = c.kind == "num" && value.trim() == "" ? "0" : value
+        if (!b.fits(c, v)) { return false }
+        return b.write(s, id, c.name, c.kind == "num" ? tables.numeral(v) : v)
+    })
+}
+function addRow(Session app, string table) -> bool {
+    bool ok = edit(app, "", function(TableBase b) -> bool { return b.insert(table) })
+    if (ok) {
+        app.sheetFind = ""
+        app.sheetSort = ""
+        app.ui.scrolls["sheet"] = 100000000.0
+    }
+    return ok
+}
+function removeRow(Session app, string table, int id) -> bool {
+    return edit(app, "${id}번 행을 지웠어요", function(TableBase b) -> bool {
+        b.from_ = b.need(table)
+        b.hits = [id]
+        return b.erase()
+    })
+}
+// 지우는 일은 되돌릴 수 없으므로 두 번 눌러야 한다
+function sure(Session app, string what) -> bool {
+    if (app.sheetSure == what && time.now() - app.sheetSureAt < 4.0) {
+        app.sheetSure = ""
+        return true
+    }
+    app.sheetSure = what
+    app.sheetSureAt = time.now()
+    app.say("되돌릴 수 없어요. 지우려면 한 번 더 누르세요")
+    return false
+}
+function asking(Session app, string what) -> bool { return app.sheetSure == what && time.now() - app.sheetSureAt < 4.0 }
+
+// ---- 칸 고치기 ----
+
+// 고치던 칸을 넣는다. 못 넣으면 옛 값이 남는다
+function commit(Session app) -> void {
+    if (app.sheetCell == "") { return }
+    app.sheetCell = ""
+    if (app.ui.buffer == app.sheetWas) { return }
+    setCell(app, app.sheetTable, app.sheetRow, app.sheetColumn, app.ui.buffer)
+}
+function startCell(Session app, Sheet s, int id, string column) -> void {
+    app.sheetRow = id
+    app.sheetColumn = column
+    app.sheetCell = "sheet:${id}:${column}"
+    app.sheetWas = s.cell(id, column)
+    app.sheetShow = true
+    app.ui.startEdit(app.sheetCell, app.sheetWas)
+}
+// Enter는 아래 칸, Tab은 오른쪽 칸. Shift를 누르면 반대쪽
+function step(Session app, Sheet s, list<int> ids, bool down) -> void {
+    int row = ids.index(app.sheetRow)
+    int col = 0
+    for i in (0..s.columns.len() - 1) {
+        if (s.columns[i].name == app.sheetColumn) { col = i }
+    }
+    int by = app.ui.shift ? -1 : 1
+    commit(app)
+    app.ui.dropEdit()
+    if (row < 0) { return }
+    if (down) { row += by } else {
+        col += by
+        if (col >= s.columns.len()) {
+            col = 0
+            row += 1
+        }
+        if (col < 0) {
+            col = s.columns.len() - 1
+            row -= 1
+        }
+    }
+    if (row < 0 || row >= ids.len()) { return }
+    startCell(app, s, ids[row], s.columns[col].name)
+}
+
+// ---- 보이는 행 ----
+
+function rowsOf(Session app, Sheet s) -> list<int> {
+    string word = app.sheetFind.trim().lower()
+    string key = "${app.sheetTurn}\n${s.id}\n${s.name}\n${s.rows.len()}\n${s.columns.len()}\n${word}\n${app.sheetSort}\n${app.sheetDown}\n${live(app) ? int(time.now() * 2.0) : 0}"
+    if (key == app.sheetKey) { return app.sheetIds }
+    app.sheetKey = key
+    list<int> ids = []
+    for id in s.rows {
+        bool hit = word == "" || word == "${id}"
+        if (!hit) {
+            for c in s.columns { hit = hit || word in s.cell(id, c.name).lower() }
+        }
+        if (hit) { ids.push(id) }
+    }
+    ids.sort()
+    if (app.sheetSort != "" && (app.sheetSort == "id" || s.column(app.sheetSort) != null)) {
+        bool numeric = s.numbers(app.sheetSort)
+        dict<int:string> words = {}
+        dict<int:float> numbers = {}
+        for id in ids {
+            string v = s.cell(id, app.sheetSort)
+            if (numeric) { numbers[id] = float(v) else 0.0 } else { words[id] = v }
+        }
+        ids = tables.ordered(ids, words, numbers, numeric)
+        if (app.sheetDown) { ids.reverse() }
+    }
+    app.sheetIds = ids
+    app.sheetWides = []
+    for c in s.columns {
+        float most = app.g.textWidth(c.name, 13.0, true) + 74.0
+        for i in (0..minInt(ids.len(), 60) - 1) {
+            string text = s.cell(ids[i], c.name)
+            most = maxFloat(most, app.g.monoWidth(text[0:minInt(text.len(), 40)].replace("\n", "  "), 13.0) + 22.0)
+        }
+        app.sheetWides.push(minFloat(maxFloat(most, 110.0), 280.0))
+    }
+    return ids
+}
+
+// ---- 그리기 ----
+
+// 새 표나 새 열의 이름을 묻는 줄
+function asks(Session app, float x, float y, float w) -> void {
+    UI u = app.ui
+    bool table = app.sheetMake == "table"
+    app.sheetFresh = u.field("sheet.new", x + 8.0, y + 5.0, minFloat(200.0, w - 170.0), 26.0, app.sheetFresh, table ? "새 표 이름" : "새 열 이름")
+    float at = x + 16.0 + minFloat(200.0, w - 170.0)
+    string kind = ""
+    if (table) {
+        if (u.button(at, y + 5.0, 64.0, 26.0, "만들기", "main") || u.submitted && u.focus == "sheet.new") { kind = "table" }
+        at += 70.0
+    } else {
+        if (u.button(at, y + 5.0, 64.0, 26.0, "글자 열", "main") || u.submitted && u.focus == "sheet.new") { kind = "text" }
+        if (u.button(at + 70.0, y + 5.0, 64.0, 26.0, "숫자 열", "main")) { kind = "num" }
+        at += 140.0
+    }
+    if (u.button(at, y + 5.0, 48.0, 26.0, "취소", "ghost") || u.key(256)) {
+        app.sheetMake = ""
+        u.dropEdit()
+        return
+    }
+    if (kind == "") { return }
+    string name = app.sheetFresh.trim()
+    bool ok = kind == "table" ? edit(app, "표를 만들었어요: " + name, function(TableBase b) -> bool { return b.make(name) }) : edit(app, "열을 만들었어요: " + name, function(TableBase b) -> bool { return b.addColumn(app.sheetTable, name, kind) })
+    if (!ok) { return }
+    if (kind == "table") { app.sheetTable = name }
+    app.sheetMake = ""
+    u.dropEdit()
+}
+function ask(Session app, string what) -> void {
+    app.sheetMake = what
+    app.sheetFresh = ""
+    app.ui.startEdit("sheet.new", "")
+    app.ui.pressed = false      // 단추를 누른 그 누름이 새로 연 칸을 닫지 않게 한다
+}
+// 왼쪽의 표 목록
+function side(Session app, TableBase b, float x, float y, float w, float h) -> void {
+    UI u = app.ui
+    float cy = y + 6.0
+    list<string> all = []
+    if (!live(app)) { all = app.sheetStores }
+    if (all.len() > 1) {
+        for n in all {
+            if (u.button(x + 6.0, cy, w - 12.0, 24.0, app.g.fit("DB " + n, 12.0, false, w - 24.0), b != null && b.name == n ? "pick" : "ghost") && (b == null || b.name != n)) {
+                app.sheetStore = n
+                forget(app)
+                app.sheetRetry = 0.0
+                return
+            }
+            cy += 26.0
+        }
+        app.g.rect(x + 8.0, cy + 2.0, w - 16.0, 1.0, 0.0, app.t.line)
+        cy += 7.0
+    }
+    float vh = y + h - cy - 34.0
+    int count = b == null ? 0 : b.sheets.len()
+    float at = u.scroll("sheet.names", x, cy, w, vh, float(count) * 27.0)
+    app.g.clip(x, cy, w, maxFloat(vh, 0.0))
+    for i in (0..count - 1) {
+        Sheet s = b.sheets[i]
+        float ry = cy + float(i) * 27.0 - at
+        bool on = s.name == app.sheetTable
+        bool hot = u.over(x + 6.0, ry, w - 12.0, 26.0)
+        u.spot("table:" + s.name, x + 6.0, ry, w - 12.0, 26.0)
+        if (on || hot) { app.g.rect(x + 6.0, ry, w - 12.0, 26.0, app.t.round, on ? app.t.pick : app.t.soft) }
+        string many = "${s.rows.len()}"
+        float mw = app.g.textWidth(many, 11.0, false)
+        app.g.text(app.g.fit(s.name, 13.0, false, w - 38.0 - mw), x + 14.0, ry + 5.0, 13.0, app.t.ink)
+        app.g.text(many, x + w - 14.0 - mw, ry + 7.0, 11.0, app.t.faint)
+        if (hot && u.pressed && !on) {
+            commit(app)
+            app.sheetTable = s.name
+            app.sheetSort = ""
+            app.sheetFind = ""
+            app.sheetSide = 0.0
+            app.sheetMake = ""
+            u.scrolls["sheet"] = 0.0
+        }
+    }
+    app.g.unclip()
+    if (u.button(x + 6.0, y + h - 32.0, w - 12.0, 26.0, "+ 표", "ghost")) { ask(app, "table") }
+    app.g.rect(x + w - 1.0, y, 1.0, h, 0.0, app.t.line)
+}
+function draw(Session app, float x, float y, float w, float h) -> void {
+    UI u = app.ui
+    app.g.rect(x, y, w, h, 0.0, app.t.bg)
+    refresh(app)
+    TableBase b = base(app)
+    if (b == null && (app.world != null || app.runDone != "")) {
+        app.g.text(app.g.fit(app.world != null ? "실행 중: 게임이 아직 DB를 열지 않았습니다" : "실행 중: 게임이 DB를 쓰고 있습니다. 멈추면 여기서 고칠 수 있습니다", 13.0, false, w - 30.0), x + 18.0, y + 8.0, 13.0, app.t.faint)
+        return
+    }
+    float sw = minFloat(150.0, w * 0.3)
+    side(app, b, x, y, sw, h)
+    x += sw
+    w -= sw
+    if (b != null && b.sheets.len() > 0 && b.sheet(app.sheetTable) == null) { app.sheetTable = b.sheets[0].name }
+    Sheet s = b == null ? null : b.sheet(app.sheetTable)
+    if (app.sheetMake != "") { asks(app, x, y, w) } else if (s != null) {
+        float right = x + w - 8.0
+        app.sheetFind = u.field("sheet.find", x + 8.0, y + 5.0, minFloat(200.0, maxFloat(w - 290.0, 60.0)), 26.0, app.sheetFind, "찾기")
+        if (u.button(right - 72.0, y + 5.0, 72.0, 26.0, asking(app, "표 " + s.name) ? "정말?" : "표 지우기", asking(app, "표 " + s.name) ? "stop" : "ghost") && sure(app, "표 " + s.name)) {
+            string gone = s.name
+            app.sheetCell = ""
+            edit(app, "표를 지웠어요: " + gone, function(TableBase t) -> bool { return t.drop(gone) })
+            return
+        }
+        if (u.button(right - 132.0, y + 5.0, 54.0, 26.0, "+ 열", "plain")) { ask(app, "column") }
+        if (u.button(right - 192.0, y + 5.0, 54.0, 26.0, "+ 행", s.columns.len() > 0 ? "main" : "off") && s.columns.len() > 0) {
+            commit(app)
+            if (addRow(app, s.name)) {
+                s = base(app).sheet(app.sheetTable)
+                list<int> now = rowsOf(app, s)
+                startCell(app, s, now[-1], s.columns[0].name)
+                u.pressed = false
+            }
+        }
+    }
+    if (s == null) {
+        app.g.text(app.g.fit("표 없음: '+ 표'나 '표 만들기' 블록으로 만듭니다", 13.0, false, w - 30.0), x + 18.0, y + 42.0, 13.0, app.t.faint)
+        return
+    }
+    if (s.columns.len() == 0) {
+        app.g.text("열 없음: '+ 열'로 만듭니다", x + 18.0, y + 42.0, 13.0, app.t.faint)
+        return
+    }
+    grid(app, s, x, y + 36.0, w, h - 36.0)
+}
+function grid(Session app, Sheet s, float x, float y, float w, float h) -> void {
+    UI u = app.ui
+    list<int> ids = rowsOf(app, s)
+    float high = rowHigh()
+    float all = idWide()
+    for one in app.sheetWides { all += one }
+    // 칸을 옮겨 다니면 그 칸이 보이게 따라간다
+    float vh = h - high - 8.0
+    float content = float(ids.len()) * high + 6.0
+    if (app.sheetShow) {
+        app.sheetShow = false
+        float cx = 0.0
+        for i in (0..s.columns.len() - 1) {
+            float cw = app.sheetWides[i]
+            if (s.columns[i].name == app.sheetColumn) {
+                app.sheetSide = minFloat(app.sheetSide, cx)
+                app.sheetSide = maxFloat(app.sheetSide, minFloat(cx + cw - (w - idWide() - 34.0), cx))
+            }
+            cx += cw
+        }
+        int row = ids.index(app.sheetRow)
+        float now = u.scrolls.get("sheet", 0.0)
+        if (row >= 0) { u.scrolls["sheet"] = maxFloat(minFloat(now, float(row) * high), float(row + 1) * high - vh) }
+    }
+    if (u.wheel != 0.0 && u.shift && u.over(x, y, w, h)) { app.sheetSide -= u.wheel * 60.0 }
+    float room = w - 10.0
+    float bar = maxFloat(room * room / maxFloat(all + 30.0, room), 30.0)
+    float most = maxFloat(all + 30.0 - room, 0.0)
+    if (!u.down) { app.sheetSlide = false }
+    if (most > 0.0 && u.clicked(x, y + h - 9.0, room, 9.0)) {
+        app.sheetSlide = true
+        app.sheetPull = u.mx
+        u.pressed = false
+    }
+    if (app.sheetSlide) {
+        app.sheetSide += (u.mx - app.sheetPull) * most / maxFloat(room - bar, 1.0)
+        app.sheetPull = u.mx
+    }
+    app.sheetSide = maxFloat(minFloat(app.sheetSide, most), 0.0)
+    float at = u.scroll("sheet", x, y + high, w, vh, content)
+    float left = x + idWide()
+
+    // 줄
+    bool editing = false
+    app.g.clip(x, y + high, w, maxFloat(vh, 0.0))
+    int first = maxInt(int(at / high), 0)
+    for i in (first..first + int(vh / high) + 1) {
+        if (i >= ids.len()) { break }
+        int id = ids[i]
+        float ry = y + high + float(i) * high - at
+        bool hot = u.over(x, ry, w, high)
+        if (hot) { app.g.rect(x, ry, w, high, 0.0, app.t.soft) }
+        app.g.rect(x, ry + high - 1.0, minFloat(all, w), 1.0, 0.0, app.t.line)
+        // 번호 자리에 마우스를 올리면 지우기 단추가 된다
+        string gone = "행 ${s.name} ${id}"
+        bool over_ = u.over(x, ry, idWide() - 6.0, high)
+        u.spot("row:${id}", x + 4.0, ry, idWide() - 12.0, high - 2.0)
+        if (over_ || asking(app, gone)) {
+            app.g.rect(x + 4.0, ry + 2.0, idWide() - 12.0, high - 5.0, app.t.round, app.t.stopFill)
+            app.g.textCenter(asking(app, gone) ? "정말?" : "지우기", x + 4.0, ry + 2.0, idWide() - 12.0, high - 5.0, 11.0, false, app.t.bright)
+            if (over_ && u.pressed && sure(app, gone)) {
+                app.sheetCell = ""
+                u.dropEdit()
+                removeRow(app, s.name, id)
+                break
+            }
+        } else {
+            app.g.mono("${id}", x + 12.0, ry + 6.0, 12.0, app.t.faint)
+        }
+        app.g.clip(left, y + high, w - idWide(), maxFloat(vh, 0.0))
+        float cx = left - app.sheetSide
+        for k in (0..s.columns.len() - 1) {
+            float cw = app.sheetWides[k]
+            Column c = s.columns[k]
+            string cell = "sheet:${id}:${c.name}"
+            if (cx + cw > left && cx < x + w) {
+                if (app.sheetCell == cell && u.focus == cell) {
+                    editing = true
+                    // 고치는 칸을 다시 누르면 커서가 옮겨지고, 다른 곳을 누르면 field가 손을 뗀다
+                    u.field(cell, cx, ry, cw, high - 1.0, app.sheetWas, "")
+                    if (u.focus != cell) { editing = false }
+                } else {
+                    string text = s.cell(id, c.name).replace("\n", "  ")
+                    string fit = app.g.monoFit(text, 13.0, cw - 16.0)
+                    float tx = c.kind == "num" ? cx + cw - 8.0 - app.g.monoWidth(fit, 13.0) : cx + 8.0
+                    app.g.mono(fit, tx, ry + 6.0, 13.0, app.t.ink)
+                    u.spot("cell:${id}:${c.name}", cx, ry, cw, high - 1.0)
+                    if (u.clicked(cx, ry, cw, high)) {
+                        commit(app)
+                        startCell(app, s, id, c.name)
+                        app.sheetShow = false
+                        editing = true
+                    }
+                }
+                app.g.rect(cx + cw - 1.0, ry, 1.0, high, 0.0, app.t.line)
+            } else if (app.sheetCell == cell && u.focus == cell) {
+                editing = true
+            }
+            cx += cw
+        }
+        app.g.unclip()
+    }
+    app.g.unclip()
+    if (ids.len() == 0) { app.g.text(app.sheetFind.trim() == "" ? "행 없음: '+ 행'으로 넣습니다" : "검색 결과 없음", x + 18.0, y + high + 6.0, 13.0, app.t.faint) }
+
+    // 제목 줄: 누르면 정렬
+    app.g.rect(x, y, w, high, 0.0, app.t.panel)
+    app.g.rect(x, y + high - 1.0, w, 1.0, 0.0, app.t.line)
+    if (head(app, "id", "번호", "", x, y, idWide())) { order(app, "id") }
+    app.g.clip(left, y, w - idWide(), high)
+    float cx = left - app.sheetSide
+    for k in (0..s.columns.len() - 1) {
+        float cw = app.sheetWides[k]
+        Column c = s.columns[k]
+        if (cx + cw > left && cx < x + w) {
+            string gone = "열 ${s.name} ${c.name}"
+            bool ask_ = asking(app, gone)
+            bool cross = u.over(cx + cw - 24.0, y, 22.0, high)
+            if (head(app, c.name, c.name, c.kind == "num" ? "숫자" : "글자", cx, y, cw - 24.0)) { order(app, c.name) }
+            u.spot("drop:" + c.name, cx + cw - 22.0, y + 4.0, 18.0, 18.0)
+            if (ask_ || u.over(cx, y, cw, high)) { app.g.textCenter(ask_ ? "?" : "×", cx + cw - 24.0, y, 22.0, high, 14.0, ask_, ask_ || cross ? app.t.stop : app.t.faint) }
+            if (cross) { u.tip = "열 지우기" }
+            if (cross && u.pressed && sure(app, gone)) {
+                string name = c.name
+                string table = s.name
+                app.sheetCell = ""
+                edit(app, "열을 지웠어요: " + name, function(TableBase b) -> bool { return b.dropColumn(table, name) })
+                break
+            }
+            app.g.rect(cx + cw - 1.0, y, 1.0, high, 0.0, app.t.line)
+        }
+        cx += cw
+    }
+    app.g.unclip()
+    u.scrollBar("sheet", x + w - 8.0, y + high, maxFloat(vh, 1.0), at, content)
+    if (most > 0.0) { app.g.rectAlpha(x + (room - bar) * app.sheetSide / most, y + h - 7.0, bar, 5.0, 2.0, app.t.scroll, app.sheetSlide ? 0.7 : 0.35) }
+
+    if (app.sheetCell == "") { return }
+    if (editing && u.submitted) {
+        step(app, s, ids, true)
+    } else if (editing && u.key(258)) {
+        step(app, s, ids, false)
+    } else if (!editing && u.focus != app.sheetCell) {
+        // 다른 곳을 눌러 손을 뗐으면 넣는다. Esc는 버린다
+        if (u.key(256)) { app.sheetCell = "" } else { commit(app) }
+    }
+}
+function head(Session app, string id, string name, string kind, float x, float y, float w) -> bool {
+    UI u = app.ui
+    bool hot = u.over(x, y, w, rowHigh())
+    u.spot("head:" + id, x, y, w, rowHigh())
+    float at = x + 10.0
+    string fit = app.g.fit(name, 13.0, true, w - 14.0)
+    app.g.bold(fit, at, y + 6.0, 13.0, hot ? app.t.bright : app.t.ink)
+    at += app.g.textWidth(fit, 13.0, true) + 6.0
+    if (app.sheetSort == id) {
+        app.g.shapeAt(2, at + 3.0, y + rowHigh() / 2.0, 7.0, 5.0, app.sheetDown ? 180.0 : 0.0, app.g.color(app.t.main), 1.0, 0.0, app.g.color(app.t.main), 0.0)
+        at += 12.0
+    }
+    if (kind != "" && at + 24.0 < x + w) { app.g.text(kind, at, y + 8.0, 11.0, app.t.faint) }
+    return hot && u.pressed
+}
+// 누를 때마다 작은 것부터, 큰 것부터, 원래대로
+function order(Session app, string column) -> void {
+    if (app.sheetSort != column) {
+        app.sheetSort = column
+        app.sheetDown = false
+    } else if (!app.sheetDown) { app.sheetDown = true } else { app.sheetSort = "" }
+}

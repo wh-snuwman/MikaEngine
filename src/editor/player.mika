@@ -10,6 +10,7 @@ from core.runtime import Runner
 import editor.saving
 import editor.sync
 import editor.watchview
+import editor.dbview
 from editor.session import Session, Note
 
 function recheck(Session app) -> void {
@@ -75,6 +76,9 @@ function agreed(Session app) -> bool {
 function play(Session app, bool here) -> void {
     sync.readCode(app)
     app.ui.stopEdit()
+    // 게임이 DB를 열 수 있게 놓아준다
+    dbview.commit(app)
+    dbview.rest(app)
     recheck(app)
     if (app.set.on("clear")) { app.console = [] }
     if (app.set.on("bigPlay")) { app.big = true }

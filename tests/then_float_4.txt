@@ -1,5 +1,5 @@
 # 별도 창만 있고 본 창이 빈 파일은 처음 배치로 연다
 wait 10
-expect layout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI+변수]|속성)
+expect layout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI+변수+DB]|속성)
 expect floats 0
 expect fits yes

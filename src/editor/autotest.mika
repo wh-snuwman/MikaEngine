@@ -15,6 +15,7 @@ import core.model
 from core.model import Block
 from editor.editor import Editor
 import core.store
+import core.tables
 import core.blocks
 import core.code
 import core.gfx
@@ -31,6 +32,17 @@ import editor.keymap
 import editor.canvas
 
 
+function sheetText(tables.Sheet s, list<int> ids) -> string {
+    if (s == null) { return "none" }
+    list<string> out = []
+    for id in ids == null ? s.rows.keys() : ids {
+        list<string> row = ["${id}"]
+        for c in s.columns { row.push(s.cell(id, c.name)) }
+        out.push(",".join(row))
+    }
+    string names = ",".join(s.columns.map(function(tables.Column c) -> string { return c.name }))
+    return s.name + "(" + names + ")" + (out.len() > 0 ? " " : "") + "|".join(out)
+}
 class Script {
     function init(string path) {
         list<string> this.lines = []
@@ -161,7 +173,9 @@ class Script {
         if (what == "fits") { return this.fits(e) }
         if (what.startsWith("zone:")) { return string(int(e.zoneOf(what[5:].replace("_", " ")) * 100.0 + 0.5)) }
         if (what == "roamed") { return "${int(e.canvas.side)} ${int(e.ui.scrolls.get("scripts", 0.0))}" }
-        if (what == "roams") { return e.canvas.side > 0.0 || e.ui.scrolls.get("scripts", 0.0) > 0.0 ? "yes" : "no" }
+        if (what == "roams") { return e.canvas.side != 0.0 || e.ui.scrolls.get("scripts", 0.0) != 0.0 ? "yes" : "no" }
+        // 블록 화면을 왼쪽 위 너머로 옮겼는가
+        if (what == "beyond") { return e.canvas.side < 0.0 && e.ui.scrolls.get("scripts", 0.0) < 0.0 ? "yes" : "no" }
         if (what == "carried") { return string(e.canvas.drag.len()) }
         if (what == "objects") { return string(e.scene().objects.len()) }
         if (what == "scripts") { return e.obj() == null ? "0" : string(e.obj().scripts.len()) }
@@ -189,6 +203,17 @@ class Script {
             list<string> out = []
             for id in e.scene().camera.changed() { out.push("${id}:${model.numValue(e.scene().camera.get(id))}") }
             return ",".join(out)
+        }
+        // DB 탭에 보이는 표와 파일에 적힌 표
+        if (what == "sheet") { return e.sheets == null ? "none" : sheetText(e.sheets.sheet(e.sheetTable), e.sheetIds) }
+        if (what == "livesheet") { return e.world == null ? "none" : sheetText(e.world.tables.sheet(e.sheetTable), null) }
+        if (what == "keptsheet") {
+            var kept = tables.TableBase(e.folder + "/db")
+            if (!kept.open("main")) { return kept.error }
+            tables.Sheet s = kept.sheet(e.sheetTable)
+            string out = sheetText(s, null)
+            kept.leave()
+            return out
         }
         if (what == "camon") { return e.camOn ? "yes" : "no" }
         if (what == "playing") { return e.running() ? "yes" : "no" }

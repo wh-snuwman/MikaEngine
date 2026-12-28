@@ -10,6 +10,7 @@ from core.model import Project, Scene, Obj
 import editor.saving
 import editor.sync
 import editor.player
+import editor.dbview
 import editor.assets
 import editor.thumbs
 from editor.scenecam import SceneCamera
@@ -55,6 +56,7 @@ function open(Session app, string folder) -> bool {
     app.leaveOf = ""
     app.watchSaid = ""
     app.trusted = ""
+    dbview.forget(app)
     app.folder = folder
     app.console = []
     setProject(app, p)

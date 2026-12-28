@@ -92,6 +92,20 @@ expect roams yes
 expect blocks on_touch(add_var[score,1]sound[coin]particles[#ffd43b,16]delete[])
 expect problems 0
 shot roamed
+# 처음 자리보다 왼쪽 위로도 옮겨지고, 손을 놓아도 그 자리에 머문다
+space on
+moveto block:sound 380 300
+space off
+wait 20
+expect beyond yes
+expect blocks on_touch(add_var[score,1]sound[coin]particles[#ffd43b,16]delete[])
+# 아무리 끌어도 블록이 화면에서 사라지지는 않는다
+space on
+drag 700 300 3000 2000
+space off
+wait 5
+expect beyond yes
+shot roamed_far
 # 장면이 여럿이면 고른 장면 아래에만 오브젝트가 보인다
 tap 장면_추가
 wait 3

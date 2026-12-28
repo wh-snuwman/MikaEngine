@@ -11,6 +11,7 @@ import editor.project
 import editor.player
 import editor.objects
 import editor.assets
+import core.blocks
 import editor.transfer
 import editor.args
 import editor.widgets
@@ -211,6 +212,21 @@ function colorPopup(Session app, string current) -> string {
     if (got != "") { app.closePopup() }
     return got
 }
+// 키 칸을 열어 두고 누른 키. 없으면 "". Esc는 창을 닫는 데 쓴다
+function tappedKey(Session app) -> string {
+    UI u = app.ui
+    for code in u.keys {
+        string k = blocks.keyOf(code)
+        if (k != "" && k != "escape") {
+            u.keys = []
+            return k
+        }
+    }
+    bool held = u.shift || u.ctrl
+    bool fresh = held && !app.modHeld && !app.popNew
+    app.modHeld = held
+    return fresh ? (u.shift ? "shift" : "ctrl") : ""
+}
 function argPopup(Session app) -> void {
     Block b = app.editBlock
     Spec s = app.cat.find(b.op)
@@ -250,7 +266,16 @@ function argPopup(Session app) -> void {
         return
     }
     bool nested = app.editPath.len() > 0 || app.editMode == "args"
+    string tapped = ""
+    if (par.kind == "key") {
+        tapped = tappedKey(app)
+        labels.insert(0, "!키보드에서 누르거나 고르세요")
+    }
     int got = widgets.menu(app, labels, app.canvas.argLabel(par, nested ? "" : b.args[n]), 220.0)
+    if (par.kind == "key") {
+        got -= 1
+        if (tapped != "") { got = values.index(tapped) }
+    }
     if (got < 0) {
         return
     }

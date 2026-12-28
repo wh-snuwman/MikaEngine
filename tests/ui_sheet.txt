@@ -1,0 +1,147 @@
+# DB 탭에서 표를 직접 만들고 고치기, 키 칸에 자판으로 넣기, 크기 값 블록. 예제 "점프 게임"에서 시작한다
+wait 10
+pick 별
+tap 블록
+wait 3
+# 키 칸을 열고 누른 키가 바로 들어간다
+tap cat:이벤트
+wait 3
+moveto add:on_key 380 300
+wait 5
+tap arg:on_key:0
+wait 3
+expect popup arg
+key 78
+wait 3
+expect popup
+expect args n
+expect synced yes
+tap arg:on_key:0
+wait 3
+key 263
+wait 3
+expect args left
+# Esc는 키가 아니라 닫기다
+tap arg:on_key:0
+wait 3
+key 256
+wait 3
+expect popup
+expect args left
+tap cat:인스턴스
+wait 5
+shot sheet_blocks
+tap cat:표시
+wait 5
+shot sheet_values
+# 표 만들기
+tap dock:DB
+wait 5
+shot sheet_empty
+tap +_표
+wait 3
+type 플레이어
+key 257
+wait 5
+tap +_열
+wait 3
+type 이름
+key 257
+wait 5
+tap +_열
+wait 3
+type 나이
+tap 숫자_열
+wait 5
+expect sheet 플레이어(이름,나이)
+# 행을 넣으면 첫 칸부터 쓴다. Tab은 옆 칸, Enter는 아래 칸이다
+tap +_행
+wait 3
+type 김대호
+key 258
+wait 2
+type 15
+key 257
+wait 5
+expect sheet 플레이어(이름,나이) 1,김대호,15
+tap +_행
+wait 3
+type 가나다
+key 258
+wait 2
+type 7
+key 257
+wait 5
+expect sheet 플레이어(이름,나이) 1,김대호,15|2,가나다,7
+shot sheet_rows
+# 숫자 열에 글자는 들어가지 않는다
+tap cell:1:나이
+wait 2
+type 열다섯
+key 257
+wait 5
+expect sheet 플레이어(이름,나이) 1,김대호,15|2,가나다,7
+# Esc는 버린다
+tap cell:1:이름
+wait 2
+type 다른이름
+key 256
+wait 5
+expect sheet 플레이어(이름,나이) 1,김대호,15|2,가나다,7
+# 다른 곳을 눌러도 들어간다
+tap cell:2:이름
+wait 2
+type 하나
+tap cell:1:이름
+wait 3
+key 256
+wait 5
+expect sheet 플레이어(이름,나이) 1,김대호,15|2,하나,7
+# 정렬
+tap head:나이
+wait 3
+expect sheet 플레이어(이름,나이) 2,하나,7|1,김대호,15
+tap head:나이
+wait 3
+tap head:나이
+wait 3
+# 손을 떼면 파일에 적히고 놓아준다
+wait 80
+expect keptsheet 플레이어(이름,나이) 1,김대호,15|2,하나,7
+# 지우기는 두 번 눌러야 한다
+tap row:1
+wait 3
+expect sheet 플레이어(이름,나이) 1,김대호,15|2,하나,7
+shot sheet_sure
+tap row:1
+wait 5
+expect sheet 플레이어(이름,나이) 2,하나,7
+tap drop:나이
+wait 2
+tap drop:나이
+wait 5
+expect sheet 플레이어(이름) 2,하나
+wait 80
+expect keptsheet 플레이어(이름) 2,하나
+expect problems 0
+# 실행 중에는 게임이 쓰는 표가 바로 보이고, 고치면 게임에도 바로 들어간다. 멈추면 파일에 남는다
+tap 분할
+wait 5
+code 12     function scripts() -> void { this.onStart(function() -> void { this.dbPut("이름", "게임"); this.dbInsert("플레이어") })
+wait 30
+expect problems 0
+play
+wait 30
+expect native no
+expect playing yes
+expect livesheet 플레이어(이름) 2,하나|3,게임
+tap cell:3:이름
+wait 2
+type 고침
+key 257
+wait 5
+expect livesheet 플레이어(이름) 2,하나|3,고침
+stop
+wait 80
+expect keptsheet 플레이어(이름) 2,하나|3,고침
+expect sheet 플레이어(이름) 2,하나|3,고침

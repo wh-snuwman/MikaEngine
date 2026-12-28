@@ -54,7 +54,7 @@ class Star : MikaEngine.GameObject {
 - this.onClick(function() -> void { ... }): 마우스로 이 오브젝트를 누르는 순간 실행
 - this.onTouch(이름, function() -> void { ... }): 닿는 순간 한 번 실행. 떨어졌다 다시 닿으면 또 실행. #태그도 된다
 - this.onMessage(string, function() -> void { ... }): send, sendTo로 보낸 신호를 받으면 실행
-- this.onClone(function() -> void { ... }): clone, spawn으로 만들어진 오브젝트에서 실행
+- this.onClone(function() -> void { ... }): 복제본이 생기면 그 복제본에서 한 번 실행. 인스턴스 생성하기, 생성, 발사 블록으로 생긴 오브젝트
 - this.onRightClick(function() -> void { ... }): 마우스 오른쪽으로 이 오브젝트를 누르는 순간 실행
 - this.onTouchEnd(이름, function() -> void { ... }): 닿아 있다가 떨어지는 순간 실행
 - this.onWhen(function() -> bool { return 조건 }, function() -> void { ... }): 조건이 거짓에서 참이 되는 순간 실행

@@ -9,6 +9,7 @@ import core.input
 from core.gfx import Gfx
 from core.blocks import Catalog
 from core.model import Project, Scene, Obj, Block
+from core.tables import TableBase
 from core.runtime import Runner
 from core.sound import Sound
 from core.expr import Names
@@ -188,6 +189,32 @@ class Session {
         // 변수 탭
         list<watch.Entry> this.watched = []     // exe가 마지막으로 보낸 값
         string this.watchFind = ""
+        // DB 탭
+        TableBase this.sheets = null            // 파일에서 읽은 표들. 고치는 동안에만 파일을 열어 둔다
+        string this.sheetStore = ""             // DB가 여럿일 때 고른 것
+        list<string> this.sheetStores = []
+        string this.sheetTable = ""
+        string this.sheetFind = ""
+        string this.sheetSort = ""
+        bool this.sheetDown = false
+        string this.sheetMake = ""              // 이름을 묻는 중: table column
+        string this.sheetFresh = ""
+        string this.sheetCell = ""              // 고치고 있는 칸
+        int this.sheetRow = 0
+        string this.sheetColumn = ""
+        string this.sheetWas = ""
+        bool this.sheetShow = false
+        string this.sheetSure = ""              // 한 번 더 누르면 지울 것
+        float this.sheetSureAt = 0.0
+        int this.sheetTurn = 0
+        string this.sheetKey = ""               // 아래 둘을 만든 때의 상태
+        list<int> this.sheetIds = []
+        list<float> this.sheetWides = []
+        float this.sheetSide = 0.0
+        bool this.sheetSlide = false
+        float this.sheetPull = 0.0
+        float this.sheetUsed = 0.0
+        float this.sheetRetry = 0.0
         string this.watchKey = ""               // 고치고 있는 줄
         bool this.watchSeen = false             // 이번에 탭을 그렸다
         bool this.childKeys = false     // 숨기기 전에 키를 받고 있었나
@@ -214,6 +241,7 @@ class Session {
 
         settings.Settings this.set = settings.Settings("data/settings.json")
         string this.setTab = "일반"
+        bool this.modHeld = true        // 키 칸을 열 때 이미 누르고 있던 Shift와 Ctrl은 고른 것이 아니다
         string this.keyWait = ""        // 새 단축키를 기다리는 동작
         string this.leaveOf = ""        // 저장하지 못한 채 떠나려던 폴더와 그때
         float this.leaveAt = 0.0
@@ -237,7 +265,7 @@ class Session {
         list<string> this.shelfCats = []
         string this.shelfCat = "전체"
         this.view = int(this.set.text("view")) else 1
-        for name in ["콘솔", "문제", "터미널", "AI", "변수"] {
+        for name in ["콘솔", "문제", "터미널", "AI", "변수", "DB"] {
             if (this.layout.seen(name)) { this.dock = name }
         }
         this.apply()

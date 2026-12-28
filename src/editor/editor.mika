@@ -21,6 +21,7 @@ import editor.hierarchy
 import editor.inspector
 import editor.workspace
 import editor.dockview
+import editor.dbview
 import editor.docking
 import editor.floats
 import editor.thumbs
@@ -63,7 +64,7 @@ class Editor : Session {
             project.record(this)
         }
         if (graphics.droppedFileCount() > 0 && !termview.dropped(this)) { transfer.dropFiles(this) }
-        this.ui.capture = this.keyWait != "" && this.popup == "settings"
+        this.ui.capture = this.keyWait != "" && this.popup == "settings" || this.popup == "arg" && this.editKind == "key"
         thumbs.work(this)
         docking.guard(this)
         actions.shortcuts(this)
@@ -149,7 +150,7 @@ class Editor : Session {
                 this.camOn = false
                 if (!(next in this.also)) { this.also = [] }
             }
-            this.bodies(sheets, ["콘솔", "문제", "터미널", "AI", "변수", "편집"])
+            this.bodies(sheets, ["콘솔", "문제", "터미널", "AI", "변수", "DB", "편집"])
             if (!("편집" in fronts)) {
                 if (u.focus == "code") { u.stopEdit() }
                 workspace.away(this)
@@ -289,6 +290,8 @@ class Editor : Session {
     }
     function finish() -> void {
         player.stop(this)
+        dbview.commit(this)
+        dbview.forget(this)
         this.parseAt = this.parseAt > 0.0 ? 1.0 : 0.0
         sync.readCode(this)
         project.record(this)
