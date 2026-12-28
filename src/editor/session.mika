@@ -208,6 +208,7 @@ class Session {
         float this.midW = 438.0
         int this.midAt = 0              // 편집이 있는 창
         string this.grip = ""           // 끌고 있는 경계: split blocks
+        bool this.paletteOpen = true    // 블록 목록의 너비를 유지한 채 접는다
         list<string> this.held = []     // 자동 시험이 누르고 있는 키
         bool this.quit = false
 

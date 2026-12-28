@@ -54,9 +54,13 @@ function work(Session app, float x, float y, float w, float h) -> void {
     UI u = app.ui
     Obj o = app.obj()
     Obj recent = app.scene().find(app.lastScript)
-    if (o != null && recent != null && recent.name != o.name && w > 476.0) {
-        float off = minFloat(app.g.monoWidth(ai.fileOf(o), 13.0) + 46.0, (w - 208.0) * 0.5)
-        if (u.clicked(x + off, y + 3.0, minFloat(176.0, w - off - 204.0), 28.0)) {
+    float modesW = w >= 410.0 ? 174.0 : 138.0
+    float filesW = maxFloat(w - modesW - 48.0, 44.0)
+    bool showRecent = o != null && recent != null && recent.name != o.name && filesW >= 240.0
+    float tw = o == null ? 0.0 : minFloat(app.g.monoWidth(ai.fileOf(o), 13.0) + 46.0, showRecent ? filesW * 0.5 : filesW)
+    float otherW = showRecent ? minFloat(app.g.monoWidth(ai.fileOf(recent), 13.0) + 44.0, filesW - tw) : 0.0
+    if (showRecent) {
+        if (u.clicked(x + tw, y + 3.0, otherW, 28.0)) {
             sync.readCode(app)
             app.lastScript = o.name
             app.picked = recent.name
@@ -64,28 +68,38 @@ function work(Session app, float x, float y, float w, float h) -> void {
             app.canvas.selected = 0
             recent = o
             o = app.obj()
+            tw = minFloat(app.g.monoWidth(ai.fileOf(o), 13.0) + 46.0, filesW * 0.5)
+            otherW = minFloat(app.g.monoWidth(ai.fileOf(recent), 13.0) + 44.0, filesW - tw)
         }
     }
     app.g.rect(x, y, w, 34.0, 0.0, app.t.bg)
     if (o != null) {
         string name = ai.fileOf(o)
-        float tw = minFloat(app.g.monoWidth(name, 13.0) + 46.0, recent != null && recent.name != o.name && w > 476.0 ? (w - 208.0) * 0.5 : maxFloat(48.0, w - 202.0))
         app.g.rect(x, y, tw, 34.0, 0.0, app.t.edit)
         app.g.rect(x, y + 32.0, tw, 2.0, 0.0, o.broken != "" ? app.t.stop : app.t.main)
         chrome.icon(app, 6, x + 16.0, y + 17.0, 16.0, 0.9)
         u.hint(x, y, tw, 34.0, name)
         name = "  " + app.g.monoFit(name, 13.0, tw - 40.0)
-        if (recent != null && recent.name != o.name && w > 476.0) {
-            float otherW = minFloat(176.0, w - tw - 204.0)
+        if (showRecent) {
             chrome.icon(app, 6, x + tw + 16.0, y + 17.0, 15.0, 0.7)
             app.g.mono(app.g.monoFit(ai.fileOf(recent), 13.0, otherW - 36.0), x + tw + 29.0, y + 9.0, 13.0, app.t.dim)
             app.g.rect(x + tw + otherW, y + 6.0, 1.0, 22.0, 0.0, app.t.line)
             u.spot("recent", x + tw, y + 3.0, otherW, 28.0)
-            tw += otherW
         }
         app.g.mono(name, x + 14.0, y + 9.0, 13.0, app.t.ink)
     }
-    app.view = 2 - u.segments(x + w - 198.0, y + 4.0, 190.0, 26.0, ["코드", "분할", "블록"], 2 - app.view)
+    float modesX = x + tw + otherW + 8.0
+    app.g.rect(modesX, y + 4.0, modesW, 26.0, app.t.round, app.t.edit)
+    app.view = 2 - u.segments(modesX, y + 4.0, modesW, 26.0, ["코드", "분할", "블록"], 2 - app.view)
+    if (app.view < 2) {
+        float toggleX = modesX + modesW + 4.0
+        string title = app.paletteOpen ? "블록 목록 접기" : "블록 목록 열기"
+        if (u.button(toggleX, y + 4.0, 28.0, 26.0, "≡", app.paletteOpen ? "pick" : "ghost")) {
+            app.paletteOpen = !app.paletteOpen
+        }
+        u.spot(title, toggleX, y + 4.0, 28.0, 26.0)
+        u.hint(toggleX, y + 4.0, 28.0, 26.0, title)
+    }
     float top = y + 34.0
     float ch = h - 34.0
     load(app)
@@ -101,11 +115,12 @@ function work(Session app, float x, float y, float w, float h) -> void {
         pw = minFloat(floor(252.0 * pk), floor(w * 0.5))
         pk = minFloat(pk, maxFloat(pw / 252.0, 0.6))
     }
-    if (app.view < 2) { pw = drawer(app, x, top, w, ch, pw, pk) }
+    bool palette = app.view < 2 && app.paletteOpen
+    pw = palette ? drawer(app, x, top, w, ch, pw, pk) : 0.0
     float bx = x + pw
     float bw = w - pw
     float bh = ch
-    if (app.view < 2) {
+    if (palette) {
         bool empty = app.canvas.held == null && app.canvas.pull == null
         app.area("블록 목록", x, top, pw, ch)
         u.enter(pk)
@@ -123,11 +138,13 @@ function work(Session app, float x, float y, float w, float h) -> void {
             app.canvas.pressX *= pk / fk
             app.canvas.pressY *= pk / fk
         }
+    }
+    if (app.view < 2) {
         // 폭이 넉넉하면 나란히, 좁으면 위아래로 나눈다
         bool tall = app.view == 1 && bw < 440.0
         if (app.view == 1 && !tall) { bw = floor((w - pw) * app.layout.size["split"]) }
         if (tall) { bh = floor(ch * app.layout.size["split"]) }
-        bool edge = tall ? u.over(bx, top + bh - 3.0, bw, 6.0) : u.over(bx + bw - 3.0, top, 5.0, ch)
+        bool edge = tall ? u.over(bx, top + bh - 4.0, bw, 8.0) : u.over(bx + bw - 4.0, top, 8.0, ch)
         if (app.view == 1 && u.pressed && edge) {
             app.grip = "split"
             u.pressed = false
@@ -148,6 +165,14 @@ function work(Session app, float x, float y, float w, float h) -> void {
             app.g.rect(px, cy, cw, 1.0, 0.0, app.t.line)
             cy += 1.0
             eh -= 1.0
+        }
+        if (app.view == 1) {
+            float sx = tall ? bx + bw / 2.0 : bx + bw
+            float sy = tall ? top + bh : top + ch / 2.0
+            string ink = edge || app.grip == "split" ? app.t.main : app.t.faint
+            app.g.rect(tall ? sx - 13.0 : sx - 2.0, tall ? sy - 2.0 : sy - 13.0,
+                       tall ? 26.0 : 4.0, tall ? 4.0 : 26.0, 1.0, ink)
+            u.spot("edge:split", sx - 2.0, sy - 2.0, 4.0, 4.0)
         }
     }
     if (app.view > 0 && o != null) {
@@ -182,9 +207,11 @@ function work(Session app, float x, float y, float w, float h) -> void {
         u.enter(fk)
         app.canvas.dragging(x / fk, pw / fk, bx / fk, top / fk, bw / fk, bh / fk)
         u.leave()
-        u.enter(pk)
-        app.canvas.peeking()
-        u.leave()
+        if (palette) {
+            u.enter(pk)
+            app.canvas.peeking()
+            u.leave()
+        }
     }
     settle(app, fk)
 }

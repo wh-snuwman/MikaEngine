@@ -6,6 +6,8 @@
 | 브랜치 | `codex/design` | `claude/tech` |
 | 폴더 | 따로 둔 작업 폴더 | `.claude/worktrees/tech` |
 
+아래 시작 커밋과 작업 경로는 초기 디자인 분리 당시의 기록입니다. 새 작업 전에는 실제 브랜치와 작업 폴더를 확인합니다.
+
 두 브랜치 모두 `fe624a9`(`feature/full-mika-blocks`)에서 시작했습니다. 편집기 파일을 나눈 뒤이므로, Codex는 코드를 고치기 전에 `claude/tech`를 `codex/design`에 합칩니다.
 
 ## 파일 나누기
