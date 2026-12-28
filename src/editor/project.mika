@@ -5,6 +5,7 @@ import core.expr
 import core.store
 import core.sources
 import editor.files
+import editor.recent
 from core.blocks import Catalog
 from core.model import Project, Scene, Obj
 import editor.saving
@@ -36,6 +37,7 @@ function openFolder(string folder, Catalog cat) -> Project {
 }
 
 function open(Session app, string folder) -> bool {
+    folder = recent.near(folder)
     // 먼저 저장한다. 지금 연 프로젝트를 다시 열 때 저장하지 않은 것이 옛 내용으로 바뀌지 않게 한다
     if (app.folder != "") {
         app.parseAt = app.parseAt > 0.0 ? 1.0 : 0.0
@@ -64,7 +66,6 @@ function open(Session app, string folder) -> bool {
     app.differs = false
     app.looked = 0
     app.sceneAt = 0
-    app.untouched = false
     app.look = SceneCamera()
     thumbs.clear(app)
     app.camOn = false
@@ -76,9 +77,17 @@ function open(Session app, string folder) -> bool {
     app.redos = []
     app.readyKey = ""
     app.warmAt = time.now() + 1.0
-    app.code.top()
+    app.code.reset()
+    app.tabs = []
+    app.tabNow = ""
+    app.shutTabs = []
     file.write(files.work() + "/last.txt", folder) else false
-    if (!file.exists(folder + "/build.bat")) { saving.writeBat(app) }
+    recent.add(folder)
+    recent.ignore(folder)
+    saving.writeBat(app)
+    // 터미널은 지금 게임의 폴더에서 연다. 다음에 그릴 때 새로 켜진다
+    if (app.shellPane.state != "off" && recent.near(app.shellPane.folder) != folder) { app.shellPane.close() }
+    follow(app)
     saving.retitle(app)
     if (old) { app.print_("info", "예전 형식의 게임을 Mika 파일로 바꿨어요. 원본: ${folder}/project.old.json") }
     return true
@@ -131,22 +140,22 @@ function ground(Project p) -> void {
     o.physics = "solid"
     p.scenes[0].objects.push(o)
 }
-// 처음 켰을 때 저절로 만든 빈 프로젝트를 3D로
-function deepen(Session app) -> void {
-    ground(app.p)
-    setProject(app, app.p)
-    app.picked = "바닥"
-    app.snap = model.dump(app.p)
-    app.undos = []
-    app.untouched = false
-    saveLater(app)
-}
-function create(Session app, string sample, bool space) -> void {
-    string name = sample == "" ? "새 게임" : sample
-    string path = files.freeFolder("projects", name)
+// 새 게임을 만들 폴더. 시험은 엔진 폴더 안에만 만든다
+function base(Session app) -> string { return app.ui.fake ? "projects" : recent.base() }
+// title이 비었으면 "새 게임"이나 예제의 이름
+function create(Session app, string sample, bool space, string title) -> bool {
+    string name = title.replace("\"", "").trim()
+    if (name == "") { name = sample == "" ? "새 게임" : sample }
+    string at = base(app)
+    if (!file.isDir(at)) { file.mkdir(at) else false }
+    string path = files.freeFolder(at, name)
     file.mkdir(path) else false
+    if (!file.isDir(path)) {
+        app.say("이 폴더에는 만들 수 없어요: " + at)
+        return false
+    }
     if (sample == "") {
-        Project p = Project("새 게임")
+        Project p = Project(name)
         p.setVar("score", "0")
         Scene s = Scene("게임")
         p.scenes.push(s)
@@ -157,25 +166,75 @@ function create(Session app, string sample, bool space) -> void {
         files.copyFolder("samples/" + sample, path)
     }
     if (!file.isDir(path + "/sources")) { file.mkdir(path + "/sources") else false }
-    open(app, path)
+    if (!open(app, path)) { return false }
+    if (sample != "" && title.trim() != "") { rename(app, name) }
+    return true
 }
-// 게임의 이름. 창 제목과 내보내는 파일에 쓰인다. 폴더는 다른 프로그램이 쓰고 있을 수 있어 그대로 둔다
-function rename(Session app, string name) -> void {
+// 게임의 이름은 폴더의 이름이다. 이름을 바꾸면 폴더 이름도 함께 바뀐다
+function rename(Session app, string name) -> bool {
     name = name.replace("\"", "").trim()
-    if (name == "" || name == app.p.name) { return }
-    app.p.name = name
+    if (name == "" || app.folder == "") { return false }
+    string was = app.folder.split("/")[-1]
+    string safe = files.safeName(name)
+    if (safe == was) {
+        retitle(app, name)
+        saving.save(app)
+        return true
+    }
+    // 저장하고, 이 폴더에서 열어 둔 터미널을 닫아야 옮길 수 있다
+    sync.readCode(app)
+    record(app)
+    if (!saving.save(app)) { return false }
+    app.shellPane.close()
+    app.aiPane.close()
+    string parent = recent.parent(app.folder)
+    string to = parent + "/" + safe
+    // 대소문자만 바꿀 때는 같은 폴더다
+    if (safe.lower() != was.lower() && (file.exists(to) || file.isDir(to))) {
+        app.say("같은 이름의 폴더가 이미 있어요: " + safe)
+        return false
+    }
+    string from_ = app.folder
+    bool moved = false
+    // 터미널이 닫히는 데 잠깐 걸린다
+    for i in (1..10) {
+        if (!moved) {
+            moved = files.shell("ren ${files.quoted(from_)} \"${files.inBatch(safe)}\"") && file.isDir(to)
+            if (!moved) { time.sleep(0.2) }
+        }
+    }
+    if (!moved) {
+        app.say("폴더 이름을 바꾸지 못했어요. 탐색기나 다른 터미널이 이 폴더를 쓰고 있으면 닫고 다시 해 주세요")
+        return false
+    }
+    recent.forget(from_)
+    recent.add(to)
+    app.folder = to
+    app.srcs = sources.Shelf(to)
+    thumbs.clear(app)
+    readDisk(app)
+    saving.writeBat(app)
+    file.write(files.work() + "/last.txt", to) else false
+    retitle(app, name)
+    saving.save(app)
+    return true
+}
+function retitle(Session app, string name) -> void {
+    if (name != app.p.name) {
+        app.p.name = name
+        app.touched = true
+    }
     saving.retitle(app)
-    app.touched = true
     app.say("프로젝트 이름을 바꿨어요: " + name)
 }
-// 프로젝트 목록에 보일 줄: 게임의 이름, 폴더가 다르면 폴더도
-function listed(list<string> folders) -> list<string> {
-    list<string> out = []
-    for f in folders {
-        string name = store.titleOf(file.read("projects/${f}/project.mika") else "")
-        out.push(name == "" || name == f ? f : "${name}\t${f}")
-    }
-    return out
+// 폴더 이름을 밖에서 바꿨으면 게임 이름도 따라간다. 시험의 projects/t는 두고 본다
+function follow(Session app) -> void {
+    string name = app.folder.split("/")[-1]
+    if (name == app.p.name || app.testing && app.folder == "projects/t") { return }
+    // 안전하지 않은 글자를 바꾼 것만 다르면 그대로다
+    if (files.safeName(app.p.name) == name) { return }
+    app.p.name = name
+    if (!saving.save(app)) { saveLater(app) }
 }
 // 바뀐 것이 있으면 되돌리기 목록에 올리고 곧 저장한다
 function commit(Session app) -> void {
@@ -203,6 +262,25 @@ function record(Session app) -> void {
     app.undos.push(app.snap)
     while (float(app.undos.len()) > app.set.num("undos")) { app.undos.pop(0) }
     app.redos.clear()
+    app.snap = now
+    saveLater(app)
+}
+// 코드의 글을 되돌린 뒤. 프로젝트의 앞 단계와 같아졌으면 새 단계를 쌓지 않고 그 단계로 돌아간다
+function rewind(Session app, bool back) -> void {
+    app.touched = false
+    for s in app.p.scenes {
+        for o in s.objects { code.arrange(o) }
+    }
+    string now = model.dump(app.p)
+    if (now == app.snap) { return }
+    list<string> from_ = back ? app.undos : app.redos
+    if (from_.len() > 0 && from_[-1] == now) {
+        from_.pop()
+        if (back) { app.redos.push(app.snap) } else { app.undos.push(app.snap) }
+    } else {
+        app.undos.push(app.snap)
+        app.redos.clear()
+    }
     app.snap = now
     saveLater(app)
 }

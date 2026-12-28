@@ -79,9 +79,9 @@ function sideButton(Session app, float x, float y, bool open) -> bool {
     return hot && u.pressed
 }
 function numberField(Session app, string id, string label, float x, float y, float w, float value) -> float {
-    app.g.text(label, x, y + 5.0, 12.0, app.t.dim)
+    app.g.text(label, x, y + 4.0, 12.0, app.t.dim)
     string now = "${model.numValue(value)}"
-    string text = app.ui.field("${id}:${app.picked}", x + 40.0, y, w - 40.0, 26.0, now, "")
+    string text = app.ui.field("${id}:${app.picked}", x + 40.0, y, w - 40.0, 23.0, now, "")
     if (text == now) {
         return value
     }
@@ -124,7 +124,7 @@ function panel(Session app, float x, float y, float w, float h) -> void {
 }
 // 이름 목록에서 하나 고르기. 고르면 번호, 아니면 -1. "-"는 구분선, "!"로 시작하면 고를 수 없고, 탭 뒤는 오른쪽에 흐리게 적는다
 // 메뉴를 자판으로: 위아래로 옮기고 Enter로 고른다. 고른 줄, 없으면 -1
-function menuKeys(Session app, list<string> labels, string current, float h) -> int {
+function menuKeys(Session app, list<string> labels, string current, float h, float row) -> int {
     UI u = app.ui
     if (app.popNew || u.focus != "") { return -1 }
     int n = labels.len()
@@ -146,11 +146,11 @@ function menuKeys(Session app, list<string> labels, string current, float h) -> 
         // 고른 줄이 보이게 민다
         float y = 5.0
         for i in (0..app.menuAt) {
-            if (i < app.menuAt) { y += labels[i] == "-" ? 9.0 : 28.0 }
+            if (i < app.menuAt) { y += labels[i] == "-" ? 9.0 : row }
         }
         float now = u.scrolls.get("popup", 0.0)
         if (y < now + 5.0) { u.scrolls["popup"] = y - 5.0 }
-        if (y + 33.0 > now + h) { u.scrolls["popup"] = y + 33.0 - h }
+        if (y + row + 5.0 > now + h) { u.scrolls["popup"] = y + row + 5.0 - h }
     }
     if ((u.key(257) || u.key(335)) && app.menuAt >= 0 && app.menuAt < n) {
         u.keys = []
@@ -163,7 +163,7 @@ function menu(Session app, list<string> labels, string current, float w) -> int 
     for l in labels { content += l == "-" ? 9.0 : 28.0 }
     float h = minFloat(content, minFloat(460.0, app.g.height() - 16.0))
     panel(app, app.popX, app.popY, w, h)
-    int got = menuKeys(app, labels, current, h)
+    int got = menuKeys(app, labels, current, h, 28.0)
     float at = app.ui.scroll("popup", app.popX, app.popY, w, h, content)
     app.g.clip(app.popX, app.popY + 4.0, w, h - 8.0)
     float y = app.popY + 5.0 - at

@@ -14,7 +14,7 @@ function choose_(Session app, string purpose, string title, string filter, strin
     if (app.chooseDone != "" || app.ui.fake) { return }
     app.chooseFor = purpose
     file.write(files.work() + "/dialog.txt", "${title}\n${filter}\n${name}\n") else false
-    app.chooseDone = files.start("dialog", files.tool(purpose == "export" ? "save" : "open", "dialog"))
+    app.chooseDone = files.start("dialog", files.tool(purpose == "export" ? "save" : (purpose in ["folder", "place"] ? "folder" : "open"), "dialog"))
 }
 function imageObject(Session app, sources.Source src) -> void {
     int handle = app.g.image(app.srcs.path(src))

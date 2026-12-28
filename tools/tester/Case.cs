@@ -10,7 +10,7 @@ sealed record Case(string Id, string Name, string? Script, string Sample, string
         ["basic"] = "편집기 기본", ["code"] = "블록과 코드", ["more"] = "고치기와 빌드", ["hangul"] = "한글 조합", ["tree"] = "그룹과 블록 끌기",
         ["embed"] = "무대에 끼워 실행", ["free"] = "블록 자유 배치", ["toss"] = "블록 마구 끌기", ["menu"] = "메뉴와 설정", ["import"] = "오브젝트 가져오기",
         ["keys"] = "단축키와 소스", ["sound"] = "소리 파일", ["value"] = "값 블록과 함수", ["mika"] = "Mika 문법 블록", ["ai"] = "AI", ["again"] = "다시 실행", ["zone"] = "영역 확대와 계층", ["workspace"] = "작업 공간",
-        ["dock"] = "창 배치", ["blocks"] = "블록 목록의 폭", ["server"] = "서버 프로젝트", ["float"] = "별도 창", ["light"] = "재질과 입자, 내보내기",
+        ["dock"] = "창 배치", ["blocks"] = "블록 목록의 폭", ["server"] = "서버 프로젝트", ["place"] = "프로젝트 폴더", ["float"] = "별도 창", ["light"] = "재질과 입자, 내보내기",
     };
 
     /// 편집기를 껐다가 같은 폴더에서 다시 켜서 이어 할 시험: tests\then_<이름>_2.txt, _3.txt ...

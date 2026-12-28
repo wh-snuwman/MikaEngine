@@ -241,6 +241,7 @@ class Canvas {
         int this.pickAt = 0             // 찾기에서 Enter로 넣을 블록의 차례
         string this.pickWord = ""
         string this.wantCat = ""        // 목록을 이 분류로 옮긴다
+        string this.catNow = ""
         bool this.center = false        // 고른 블록을 화면 가운데로
         bool this.askFunc = false       // 함수 만들기 창
         Block this.askDef = null        // 고칠 함수. 없으면 새로 만든다
@@ -1859,7 +1860,7 @@ class Canvas {
             this.wantCat = ""
         }
         float strip = 50.0
-        float at = this.ui.scroll("palette", x, top, w, vh, content)
+        float at = this.ui.scroll("palette", x + strip, top, w - strip, vh, content)
         // 지금 보고 있는 분류
         string now = ""
         float by = top - at
@@ -1871,21 +1872,38 @@ class Canvas {
             if (now == "" && by > top + 24.0) { now = it.cat }
         }
         this.g.rect(x, top, strip, vh, 0.0, t.bg)
-        float cell = minFloat(48.0, vh / float(this.cat.cats.len()))
-        for i in (0..this.cat.cats.len() - 1) {
+        // 분류가 많으면 점만 남을 때까지 좁히고, 그래도 넘치면 스크롤한다
+        int total = this.cat.cats.len()
+        float cell = maxFloat(minFloat(48.0, vh / float(total)), 21.0)
+        float tall = cell * float(total)
+        float down = this.ui.scroll("cats", x, top, strip, vh, tall)
+        // 보고 있는 분류가 바뀌면 그 칸이 보이게 따라간다
+        if (now != this.catNow) {
+            this.catNow = now
+            int on = this.cat.cats.index(now)
+            if (on >= 0 && tall > vh) {
+                down = maxFloat(minFloat(down, float(on) * cell), float(on + 1) * cell - vh)
+                this.ui.scrolls["cats"] = down
+            }
+        }
+        this.g.clip(x, top, strip, vh)
+        for i in (0..total - 1) {
             string name = this.cat.cats[i]
-            float cy = top + float(i) * cell
-            bool hot = this.ui.over(x, cy, strip, cell)
+            float cy = top + float(i) * cell - down
+            if (cy + cell <= top || cy >= top + vh) { continue }
+            bool hot = this.ui.over(x, top, strip, vh) && this.ui.over(x, cy, strip, cell)
             if (hot || name == now) { this.g.rect(x, cy, strip, cell, 0.0, name == now ? t.panel : t.soft) }
             if (name == now) { this.g.rect(x, cy, 3.0, cell, 0.0, this.cat.colors[name]) }
             float dot = minFloat(15.0, cell * 0.4)
             bool wordy = cell > 32.0
             this.g.rect(x + (strip - dot) / 2.0, cy + (wordy ? 8.0 : (cell - dot) / 2.0), dot, dot, dot / 2.0, this.cat.colors[name])
             if (wordy) { this.g.textCenter(name, x, cy + 25.0, strip, 16.0, 11.0, false, hot || name == now ? t.ink : t.dim) }
-            if (!wordy) { this.ui.hint(x, cy, strip, cell, name) }
-            this.ui.spot("cat:" + name, x + 12.0, cy + 4.0, 24.0, cell - 8.0)
+            if (!wordy && hot) { this.ui.hint(x, cy, strip, cell, name) }
+            if (cy >= top - 2.0 && cy + cell <= top + vh + 2.0) { this.ui.spot("cat:" + name, x + 12.0, cy + 4.0, 24.0, cell - 8.0) }
             if (hot && this.ui.pressed) { this.ui.scrolls["palette"] = this.topOf(shown, name) }
         }
+        this.g.unclip()
+        this.ui.scrollBar("cats", x + strip - 5.0, top, vh, down, tall)
         this.g.clip(x + strip, top, w - strip, vh)
         by = top - at
         last = ""

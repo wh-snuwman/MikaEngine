@@ -55,6 +55,7 @@ function readCode(Session app) -> void {
     r.o.seat(o)
     if (app.picked == o.name && s.name == app.scene().name) { app.picked = r.o.name }
     app.codeOf = r.o.name
+    app.code.rekey(app.codeIn + "/" + r.o.name)
     linkBlocks(app, r.o, r)
     caretToBlock(app)
 }
@@ -69,7 +70,7 @@ function writeCode(Session app) -> void {
     if (!app.codeStale && app.codeOf == o.name && app.codeIn == here || app.parseAt > 0.0) { return }
     app.codeStale = false
     string text = code.objCode(app.p, o, app.cat)
-    if (app.codeOf != o.name || app.codeIn != here) { app.code.top() }
+    app.code.open(here + "/" + o.name)
     app.codeIn = here
     if (text != app.code.text()) { app.code.setText(text) }
     app.codeOf = o.name

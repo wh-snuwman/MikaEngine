@@ -68,7 +68,9 @@ static class Pane
         // 파일 목록의 이름에 종류마다 색을 넣는 표시 형식
         string view = Path.Combine(temp, "files.format.ps1xml");
         try { File.WriteAllText(view, files, new UTF8Encoding(true)); } catch (IOException) { }      // 다른 창이 쓰는 중이면 그것을 쓴다
-        return """
+        // mikaengine open 폴더 를 어디서나 쓸 수 있게 한다
+        string me = Environment.ProcessPath!.Replace("'", "''");
+        return $"function global:mikaengine {{ & '{me}' @args }}\n" + """
             $e = [string][char]27
             if ([string]$function:prompt -match 'executionContext.SessionState.Path.CurrentLocation') {
                 function global:prompt {

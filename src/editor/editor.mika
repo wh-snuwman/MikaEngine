@@ -7,6 +7,7 @@ import editor.files
 from editor.ui import UI, Face
 import editor.saving
 import editor.project
+import editor.recent
 import editor.sync
 import editor.player
 import editor.objects
@@ -70,6 +71,10 @@ class Editor : Session {
         actions.shortcuts(this)
         finder.codeAsks(this)
         transfer.pollChoose(this)
+        if (this.empty && this.popup == "" && this.chooseDone == "") {
+            this.empty = false
+            if (this.folder == "") { project.create(this, "", false, "") }
+        }
         termview.poll(this)
         player.pollBuild(this)
         player.pollRun(this)
@@ -142,7 +147,7 @@ class Editor : Session {
             // 이름 칸을 다 썼으면 이름을 바꾼다
             if (u.focus.startsWith("name:") && u.submitted) { u.stopEdit() }
             if (u.doneId.startsWith("name:")) { objects.rename(this, u.doneId[5:], u.doneText) }
-            if (u.doneId == "title") { project.rename(this, u.doneText) }
+            if (u.doneId == "set.name") { project.rename(this, u.doneText) }
             u.doneId = ""
             // 다른 오브젝트로 옮기기 전에 쓰던 코드를 반영한다
             if (this.picked != wasPicked) {
@@ -174,6 +179,9 @@ class Editor : Session {
             }
             if (chrome.tool(this, 1, "오브젝트 추가 창", 6.0, top + 44.0, false) && !this.running()) { objectbox.openObjects(this) }
             if (chrome.tool(this, 2, "소스 관리", 6.0, top + 84.0, false)) { sourcebox.openSources(this) }
+            if (chrome.dbTool(this, 6.0, top + 124.0, this.seen("DB"))) {
+                if (this.seen("DB")) { this.reveal("콘솔") } else { this.reveal("DB") }
+            }
             if (chrome.tool(this, 5, "환경 설정", 6.0, bottom - 38.0, false)) { this.openPopup("settings", 42.0, top) }
             docking.lines(this, this.layout.boards[0])
             docking.ghost(this, this.layout.boards[0])
@@ -268,21 +276,17 @@ class Editor : Session {
         }
     }
     function start(string folder) -> void {
-        if (!file.isDir("projects")) { file.mkdir("projects") else false }
         string last = file.read(files.work() + "/last.txt") else ""
         if (folder != "") { last = folder }
-        bool there = last != "" && (file.exists(last + "/project.mika") || file.exists(last + "/project.json"))
+        bool there = last != "" && recent.isGame(last)
         if (!there || !project.open(this, last)) {
-            project.create(this, "", false)
-            // projects 폴더에 쓸 수 없는 곳이다. 파일 없이 빈 장면만 보인다
-            if (this.p.scenes.len() == 0) {
-                this.p.scenes.push(Scene("게임"))
-                this.say("projects 폴더에 게임을 만들지 못했어요. 엔진 폴더에 쓸 수 있는지 확인해 주세요")
-            }
-            this.untouched = true
-            if (folder == "") { this.openPopup("newProject", 0.0, 0.0) }
+            there = false
+            this.p.scenes.push(Scene("게임"))
+            this.empty = true
+            if (last != "") { this.say("프로젝트를 열지 못했어요: " + last) }
+            this.openPopup(recent.places().len() > 0 ? "open" : "newProject", 0.0, 0.0)
         }
-        if (there && folder == "" && this.set.text("start") == "ask") { this.openPopup("open", this.g.width() / 2.0 - 130.0, 120.0) }
+        if (there && folder == "" && this.set.text("start") == "ask") { this.openPopup("open", 0.0, 0.0) }
     }
     // 닫아도 되는가. 저장하지 못했으면 한 번은 붙잡는다
     function mayLeave() -> bool {

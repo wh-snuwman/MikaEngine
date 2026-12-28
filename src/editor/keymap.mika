@@ -22,11 +22,12 @@ ENTER=newline KPENTER=newline S+ENTER=newline C+ENTER=lineBelow C+S+ENTER=lineAb
 BACKSPACE=backspace S+BACKSPACE=backspace DELETE=delete C+BACKSPACE=deleteWordLeft A+BACKSPACE=deleteWordLeft C+DELETE=deleteWordRight
 C+S+BACKSPACE=deleteToStart C+K=deleteToEnd TAB=tab S+TAB=outdent C+RBRACKET=indent C+LBRACKET=outdent
 C+A=selectAll C+C=copy C+X=cut C+V=paste C+INSERT=copy S+INSERT=paste S+DELETE=cut
-A+UP=lineUp A+DOWN=lineDown S+A+UP=copyLineUp S+A+DOWN=copyLineDown C+D=duplicateLine C+S+D=duplicateLine C+S+K=deleteLine
+A+UP=lineUp A+DOWN=lineDown S+A+UP=copyLineUp S+A+DOWN=copyLineDown C+D=selectNext C+S+D=duplicateLine S+A+F=format S+A+RIGHT=expand F12=goDef C+S+K=deleteLine
 C+L=selectLine C+S+J=joinLines C+SLASH=comment C+KPDIV=comment C+U=lowercase C+S+U=uppercase
 C+UP=scrollUp C+DOWN=scrollDown A+PAGEUP=scrollPageUp A+PAGEDOWN=scrollPageDown
 C+F=find F3=findNext S+F3=findPrev C+F3=findWord C+H=replace C+G=gotoLine C+S+BACKSLASH=matchBracket C+SPACE=suggest
-C+S+EQUAL=codeBigger C+S+MINUS=codeSmaller`
+C+S+EQUAL=codeBigger C+S+MINUS=codeSmaller
+C+W=closeTab C+F4=closeTab C+S+T=reopenTab C+TAB=nextTab C+S+TAB=prevTab C+PAGEDOWN=nextTab C+PAGEUP=prevTab C+P=quickOpen`
 }
 function blockKeys() -> string {
     return `DELETE=delete BACKSPACE=delete C+C=copy C+X=cut C+V=paste C+INSERT=copy S+INSERT=paste S+DELETE=cut
@@ -83,6 +84,9 @@ function allCodes() -> list<int> {
     for k in (320..335) { out.push(k) }
     return out
 }
+
+// Ctrl+Shift+글자를 눌렀는가
+function pressed(bool ctrl, bool shift, list<int> keys, int code) -> bool { return ctrl && shift && code in keys }
 
 // 누른 키를 "CS+90" 꼴로. 설정의 단축키와 같은 꼴이다
 function combo(bool ctrl, bool shift, bool alt, int code) -> string {

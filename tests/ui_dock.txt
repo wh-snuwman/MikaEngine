@@ -1,5 +1,8 @@
 # 창 끌어 옮기기, 탭으로 합치기, 경계 끌기, 저장. 이어서 then_dock_2.txt 부터는 다시 켠 편집기에서 본다
 wait 10
+# 아래 창을 접고 시작한다
+press C+J
+wait 3
 expect layout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI+변수+DB]|속성)
 expect fits yes
 shot dock_first

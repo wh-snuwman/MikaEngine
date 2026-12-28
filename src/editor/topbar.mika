@@ -1,40 +1,14 @@
-import editor.chrome
 import editor.stageview
-import editor.hierarchy
 // 맨 위 메뉴 줄
 from editor.ui import UI
-import editor.player
 import editor.objectbox
 from editor.session import Session
-
-// 게임의 이름과 장면. 이름을 누르면 그 자리에서 고친다. 엔터를 치거나 다른 곳을 누르면 바뀌고, Esc는 그만둔다
-function title(Session app, float x, float w) -> void {
-    UI u = app.ui
-    if (u.focus == "title") {
-        u.field("title", x, 10.0, maxFloat(minFloat(w, 260.0), 180.0), 28.0, app.p.name, "이름")
-        return
-    }
-    if (w < 92.0) { return }
-    string name = app.g.fit(app.p.name, 13.0, false, w - 16.0)
-    float nw = app.g.textWidth(name, 13.0, false) + 16.0
-    bool hot = u.over(x, 10.0, nw, 28.0)
-    if (hot) { app.g.frame(x, 10.0, nw, 28.0, app.t.round, app.t.soft, app.t.faint, 1.0) }
-    app.g.text(name, x + 8.0, 15.0, 13.0, app.t.ink)
-    u.spot("title", x, 10.0, nw, 28.0)
-    u.hint(x, 10.0, nw, 28.0, "프로젝트 이름 바꾸기")
-    if (hot && u.pressed) {
-        u.startEdit("title", app.p.name)
-        return
-    }
-    if (w - nw > 40.0) { app.g.text(app.g.fit("/  " + app.scene().name, 13.0, false, w - nw - 6.0), x + nw + 2.0, 15.0, 13.0, app.t.dim) }
-}
 
 function topBar(Session app, float w) -> void {
     UI u = app.ui
     app.g.rect(0.0, 0.0, w, 48.0, 0.0, app.t.bg)
     app.g.rect(0.0, 47.0, w, 1.0, 0.0, app.t.line)
-    app.g.imageAt(app.g.image("src/assets/workspace-logo.png"), 23.0, 24.0, 22.0, 22.0, 0.0, 1.0, false)
-    float x = 42.0
+    float x = 8.0
     list<string> names = ["파일", "편집", "오브젝트", "창"]
     list<string> kinds = ["file", "edit", "objects", "windows"]
     for i in (0..names.len() - 1) {
@@ -55,23 +29,22 @@ function topBar(Session app, float w) -> void {
         }
         x += mw + 2.0
     }
-    x += 6.0
-    // 무대가 다른 탭 뒤에 있거나 닫혀 있으면 실행 단추가 여기에 나온다
+    // 설정은 메뉴 옆에 바로 둔다
+    float sw = app.g.textWidth("설정", 13.0, false) + (w < 1020.0 ? 10.0 : 16.0)
+    bool setting = app.popup == "settings"
+    bool over = u.over(x, 8.0, sw, 32.0)
+    if (over || setting) { app.g.rect(x, 8.0, sw, 32.0, app.t.round, app.t.soft) }
+    app.g.textCenter("설정", x, 8.0, sw, 32.0, 13.0, false, over || setting ? app.t.ink : app.t.dim)
+    u.spot("top:설정", x, 8.0, sw, 32.0)
+    if (over && u.pressed) {
+        u.stopEdit()
+        app.keyWait = ""
+        app.openPopup("settings", x, 46.0)
+    }
+    x += sw + 8.0
+    // 무대가 다른 탭 뒤에 있거나 닫혀 있으면 실행과 빌드 단추가 여기에 나온다
     if (!app.big && !app.seen("장면")) {
         stageview.runButton(app, x, 8.0, 32.0)
-        x += 40.0
+        stageview.buildButton(app, x + 38.0, 8.0, 108.0)
     }
-    bool wide = w - x > 380.0 && !app.big
-    title(app, x, w - x - (wide ? 250.0 : 130.0))
-    if (wide) {
-        if (chrome.tool(app, 14, "계층 표시", w - 238.0, 8.0, app.treeOpen())) { hierarchy.toggleTree(app) }
-        if (chrome.tool(app, 15, "하단 표시", w - 202.0, 8.0, app.layout.open())) { app.flipDock() }
-        if (chrome.tool(app, 16, "속성 표시", w - 166.0, 8.0, app.layout.right)) { app.layout.showRight(!app.layout.right) }
-    }
-    if (app.buildFor == "export") {
-        u.button(w - 118.0, 8.0, 108.0, 32.0, "빌드 ${int(time.now() - app.buildStart)}초", "off")
-    } else if (u.button(w - 118.0, 8.0, 108.0, 32.0, "exe 빌드", "plain")) {
-        player.export(app)
-    }
-    u.hint(w - 118.0, 8.0, 108.0, 32.0, "Mika로 컴파일해 혼자 실행되는 게임을 만든다 (${app.keyHint("build")})")
 }

@@ -8,6 +8,7 @@ from editor.ui import UI
 import editor.sync
 import editor.args
 import editor.funcbox
+import editor.tabs
 from editor.session import Session
 
 // 고른 오브젝트를 블록 화면과 코드 편집기에 옮긴다
@@ -49,50 +50,42 @@ function shownWidth(Session app, float w, float auto) -> float {
     if (kept <= 0.0) { return auto }
     return floor(maxFloat(minFloat(kept, w - 180.0), minFloat(150.0, w * 0.5)))
 }
+// 아이콘은 임시로 그린 것이다. 0 블록, 1 분할, 2 코드
+function viewButtons(Session app, float x, float y) -> void {
+    UI u = app.ui
+    list<string> names = ["코드", "분할", "블록"]
+    for i in (0..2) {
+        float bx = x + float(i) * 31.0
+        int view = 2 - i
+        bool on = app.view == view
+        bool hot = u.over(bx, y, 29.0, 26.0)
+        u.spot(names[i], bx, y, 29.0, 26.0)
+        if (on || hot) { app.g.rect(bx, y, 29.0, 26.0, app.t.round, on ? app.t.pick : app.t.soft) }
+        string ink = on ? app.t.bright : app.t.dim
+        if (i == 0) {
+            app.g.textCenter("</>", bx, y, 29.0, 26.0, 11.0, true, ink)
+        } else if (i == 1) {
+            app.g.frame(bx + 7.0, y + 6.0, 7.0, 14.0, 1.0, on ? app.t.pick : app.t.bg, ink, 1.0)
+            app.g.frame(bx + 16.0, y + 6.0, 7.0, 14.0, 1.0, on ? app.t.pick : app.t.bg, ink, 1.0)
+        } else {
+            app.g.rect(bx + 7.0, y + 6.0, 12.0, 4.0, 1.0, ink)
+            app.g.rect(bx + 10.0, y + 11.0, 12.0, 4.0, 1.0, ink)
+            app.g.rect(bx + 7.0, y + 16.0, 12.0, 4.0, 1.0, ink)
+        }
+        if (hot) { u.tip = names[i] }
+        if (hot && u.pressed) { app.view = view }
+    }
+}
 // 블록과 코드
 function work(Session app, float x, float y, float w, float h) -> void {
     UI u = app.ui
-    Obj o = app.obj()
-    Obj recent = app.scene().find(app.lastScript)
-    float modesW = w >= 410.0 ? 174.0 : 138.0
-    float filesW = maxFloat(w - modesW - 48.0, 44.0)
-    bool showRecent = o != null && recent != null && recent.name != o.name && filesW >= 240.0
-    float tw = o == null ? 0.0 : minFloat(app.g.monoWidth(ai.fileOf(o), 13.0) + 46.0, showRecent ? filesW * 0.5 : filesW)
-    float otherW = showRecent ? minFloat(app.g.monoWidth(ai.fileOf(recent), 13.0) + 44.0, filesW - tw) : 0.0
-    if (showRecent) {
-        if (u.clicked(x + tw, y + 3.0, otherW, 28.0)) {
-            sync.readCode(app)
-            app.lastScript = o.name
-            app.picked = recent.name
-            app.also = []
-            app.canvas.selected = 0
-            recent = o
-            o = app.obj()
-            tw = minFloat(app.g.monoWidth(ai.fileOf(o), 13.0) + 46.0, filesW * 0.5)
-            otherW = minFloat(app.g.monoWidth(ai.fileOf(recent), 13.0) + 44.0, filesW - tw)
-        }
-    }
-    app.g.rect(x, y, w, 34.0, 0.0, app.t.bg)
-    if (o != null) {
-        string name = ai.fileOf(o)
-        app.g.rect(x, y, tw, 34.0, 0.0, app.t.edit)
-        app.g.rect(x, y + 32.0, tw, 2.0, 0.0, o.broken != "" ? app.t.stop : app.t.main)
-        chrome.icon(app, 6, x + 16.0, y + 17.0, 16.0, 0.9)
-        u.hint(x, y, tw, 34.0, name)
-        name = "  " + app.g.monoFit(name, 13.0, tw - 40.0)
-        if (showRecent) {
-            chrome.icon(app, 6, x + tw + 16.0, y + 17.0, 15.0, 0.7)
-            app.g.mono(app.g.monoFit(ai.fileOf(recent), 13.0, otherW - 36.0), x + tw + 29.0, y + 9.0, 13.0, app.t.dim)
-            app.g.rect(x + tw + otherW, y + 6.0, 1.0, 22.0, 0.0, app.t.line)
-            u.spot("recent", x + tw, y + 3.0, otherW, 28.0)
-        }
-        app.g.mono(name, x + 14.0, y + 9.0, 13.0, app.t.ink)
-    }
-    float modesX = x + tw + otherW + 8.0
-    app.g.rect(modesX, y + 4.0, modesW, 26.0, app.t.round, app.t.edit)
-    app.view = 2 - u.segments(modesX, y + 4.0, modesW, 26.0, ["코드", "분할", "블록"], 2 - app.view)
+    tabs.bar(app, x, y, w - 130.0)
+    app.g.rect(x + w - 130.0, y, 130.0, 34.0, 0.0, app.t.bg)
+    // 보기 바꾸기는 오른쪽 끝. 코드, 분할, 블록
+    float modesX = x + w - 96.0
+    viewButtons(app, modesX, y + 4.0)
     if (app.view < 2) {
-        float toggleX = modesX + modesW + 4.0
+        float toggleX = modesX - 30.0
         string title = app.paletteOpen ? "블록 목록 접기" : "블록 목록 열기"
         if (u.button(toggleX, y + 4.0, 28.0, 26.0, "≡", app.paletteOpen ? "pick" : "ghost")) {
             app.paletteOpen = !app.paletteOpen
@@ -100,6 +93,8 @@ function work(Session app, float x, float y, float w, float h) -> void {
         u.spot(title, toggleX, y + 4.0, 28.0, 26.0)
         u.hint(toggleX, y + 4.0, 28.0, 26.0, title)
     }
+    // 탭을 누르거나 닫으면 고른 것이 달라진다
+    Obj o = app.obj()
     float top = y + 34.0
     float ch = h - 34.0
     load(app)

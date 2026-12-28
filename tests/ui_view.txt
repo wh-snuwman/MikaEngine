@@ -1,5 +1,8 @@
 # 편집 화면 옮기기와 확대, 게임 카메라, 겹친 것 고르기, 소스 저장소의 보기
 wait 10
+# 아래 창을 접고 시작한다
+press C+J
+wait 3
 resize 1500 900
 wait 10
 # 2D: 가운데 단추, 빈 곳, Space로 옮긴다. 고른 것은 그대로다
@@ -7,11 +10,11 @@ expect look 0,0
 expect viewzoom 100
 slide stage 100 0
 wait 2
-expect look -169,0
+expect look -219,0
 expect picked 플레이어
 swing stage 0 80
 wait 2
-expect look -169,135
+expect look -219,175
 tap 처음
 wait 2
 expect look 0,0
@@ -19,7 +22,7 @@ space on
 pull stage 0 -40
 space off
 wait 2
-expect look 0,-68
+expect look 0,-87
 tap 처음
 wait 2
 # 휠로 확대하고 F로 고른 것을 맞춘다

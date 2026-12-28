@@ -1,5 +1,8 @@
 # 블록을 아무렇게나 끌어도 잃어버리는 블록이 없고 코드와 저장이 맞는다
 wait 10
+# 아래 창을 접고 시작한다
+press C+J
+wait 3
 tap 블록
 wait 5
 expect count 24

@@ -79,10 +79,12 @@ wait 5
 expect layout (계층|[장면/편집/콘솔+문제+터미널+AI+변수+DB]) ~ 속성 ~ 파일
 expect float:파일 yes
 # 속성을 끄면 별도 창도 닫히고, 켜면 다시 나온다
-tap 속성_표시
+tap top:창
+tap menu:속성
 wait 5
 expect floats 1
-tap 속성_표시
+tap top:창
+tap menu:속성
 wait 5
 expect floats 2
 expect float:속성 yes

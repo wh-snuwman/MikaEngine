@@ -1,5 +1,8 @@
 # 새 프로젝트에서 서버를 고르면 서버 코드가 든 프로젝트가 만들어진다
 wait 10
+# 아래 창을 접고 시작한다
+press C+J
+wait 3
 press C+N
 wait 4
 expect popup newProject

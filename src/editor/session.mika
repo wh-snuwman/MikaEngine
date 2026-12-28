@@ -20,6 +20,7 @@ from editor.theme import Theme
 from editor.canvas import Canvas
 from editor.codeedit import CodeEdit
 from editor.pane import Pane
+from editor.recent import Place
 import editor.titlebar
 import editor.settings
 import editor.layout
@@ -61,6 +62,7 @@ class Note {
 class Session {
     function init(bool quiet) {
         Gfx this.g = Gfx(1460, 880, "Mika Engine", quiet)
+        bool this.testing = quiet          // 자동 시험으로 켰다
         // 게임을 무대에 끼워 넣으려면 내 창 번호가 필요하다. 잠깐 하나뿐인 제목을 붙여 찾는다
         string tag = "MikaEditor${time.now()}"
         graphics.setWindowTitle(tag)
@@ -83,7 +85,8 @@ class Session {
         string this.folder = ""
         Project this.p = Project("새 게임")
         int this.sceneAt = 0
-        list<string> this.gameNames = []    // 프로젝트 열기 목록에 보일 줄
+        list<Place> this.places = []        // 프로젝트 열기 목록
+        string this.newAt = ""              // 새 프로젝트 창에 보이는 만들 자리
         string this.picked = ""
         list<string> this.also = []     // 여럿을 골랐을 때 모두 (picked 포함)
         list<string> this.folded = []   // 접은 그룹
@@ -226,6 +229,18 @@ class Session {
         bool this.childKeys = false     // 숨기기 전에 키를 받고 있었나
         bool this.childAway = false     // 끼운 게임 창을 잠깐 숨겼나
         string this.lastScript = ""
+        string this.branch = ""             // 상태줄의 git 브랜치
+        float this.branchAt = 0.0
+        string this.mikaVer = ""            // 상태줄의 컴파일러 버전
+        string this.mikaJob = ""
+        string this.mikaWhere = ""
+        dict<string:bool> this.insShut = {}  // 속성 창에서 접은 제목
+        float this.insHigh = 0.0            // 속성 창 내용의 높이
+        list<string> this.tabs = []         // 코드 영역에 연 파일 "장면/오브젝트"
+        string this.tabNow = ""
+        list<string> this.shutTabs = []     // 닫은 것. 다시 열 때 쓴다
+        float this.tabScroll = 0.0
+        bool this.tabSeek = false           // 지금 탭이 보이게 민다
         string this.tabScene = ""
         dict<string:gfx.Rect> this.areas = {}   // 영역의 이름과 자리(areaAt은 그 창). Ctrl++, Ctrl+-는 마우스가 있는 영역만 키운다
         dict<string:int> this.areaAt = {}
@@ -235,7 +250,7 @@ class Session {
         dict<string:int> this.thumbs = {}       // 3D 모델의 작은 그림. thumbs가 채운다
         list<string> this.thumbAsks = []
         int this.sourceAt = 0           // 소스 저장소의 격자에서 고른 소스
-        bool this.untouched = false     // 처음 켜서 저절로 만든 빈 프로젝트. 2D인지 3D인지 아직 고르지 않았다
+        bool this.empty = false         // 아직 연 프로젝트가 없다. 고르지 않고 창을 닫으면 빈 프로젝트를 만든다
         float this.scriptY = 300.0      // 편집 창의 자리. 여기에서 여는 작은 창이 쓴다
         float this.midX = 236.0
         float this.midW = 438.0

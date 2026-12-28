@@ -5,7 +5,7 @@ shot ide_start
 tap object:몬스터
 wait 4
 expect picked 몬스터
-tap recent
+tap tab:플레이어
 wait 4
 expect picked 플레이어
 shot ide_code
@@ -23,17 +23,19 @@ expect tree open
 tap script:구름2
 wait 4
 expect picked 구름2
-tap recent
+tap tab:플레이어
 wait 3
 expect picked 플레이어
-tap 하단_표시
+press C+J
 wait 3
 shot ide_console
-tap 하단_표시
+press C+J
 wait 3
-tap 속성_표시
+tap top:창
+tap menu:속성
 wait 3
-tap 속성_표시
+tap top:창
+tap menu:속성
 wait 3
 resize 1280 720
 wait 10

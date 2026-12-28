@@ -25,6 +25,8 @@ import editor.floats
 import editor.player
 import editor.transfer
 import editor.termview
+import editor.files
+import editor.recent
 import editor.project
 import editor.navigate
 import editor.actions
@@ -317,6 +319,9 @@ class Script {
         if (what == "pictures" || what == "sources") { return string(e.srcs.all.len()) }
         if (what == "heard") { return e.sound.heard.replace(e.folder + "/", "").trim() }
         if (what == "folder") { return e.folder }
+        if (what == "outside") { return ":" in e.folder ? e.folder.split("/")[-1] : "" }
+        if (what == "listed") { return ",".join(recent.places().map(function(recent.Place p) -> string { return p.name })) }
+        if (what.startsWith("in:")) { return file.exists(e.folder + "/" + what[3:]) ? "yes" : "no" }
         if (what == "scene") { return e.scene().name }
         if (what == "vars") { return ",".join(e.p.varNames) }
         if (what == "watched") {
@@ -711,6 +716,11 @@ store.Files want = store.filesOf(e.p, e.cat)
         } else if (op == "bring") {
             // 파일 고르기 창에서 고른 것처럼
             transfer.bring(e, line[6:])
+        } else if (op == "outside") {
+            // 지금 게임을 엔진 폴더 밖에 베끼고, 폴더 고르기 창에서 고른 것처럼 연다
+            string to = recent.parent(files.home().replace("\\", "/")) + "/" + line[8:]
+            files.copyFolder(e.folder, to)
+            transfer.openFrom(e, to)
         } else if (op == "exportto") {
             transfer.exportTo(e, line[9:])
         } else if (op == "export") {

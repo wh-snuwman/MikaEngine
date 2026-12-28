@@ -27,13 +27,15 @@ class Theme {
         string this.go = "#006b78"
         string this.stop = "#ff7589"
         string this.warn = "#f4bc69"
-        // 구문 색
-        string this.word = "#dc98ff"
-        string this.call = "#78cfff"
-        string this.kind = "#5ae0dc"
-        string this.str = "#f4c889"
-        string this.num = "#b1de87"
-        string this.note = "#919caf"
+        // 구문 색. Mika의 VS Code 확장이 VS Code 기본 어두운 테마에서 보이는 색과 같다
+        string this.word = "#569cd6"      // class function var import
+        string this.flow = "#c586c0"      // if while return await
+        string this.call = "#dcdcaa"
+        string this.kind = "#4ec9b0"
+        string this.str = "#ce9178"
+        string this.num = "#b5cea8"
+        string this.note = "#6a9955"
+        string this.name = "#9cdcfe"
         // 색 위에 얹는 것
         string this.bright = "#ffffff"      // 색 단추의 글, 고른 것의 테두리, 커서, 옅게 밝히기
         string this.shadow = "#000000"      // 어둡게 덮기

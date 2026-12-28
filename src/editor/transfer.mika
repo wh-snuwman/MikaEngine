@@ -8,6 +8,7 @@ import editor.files
 from core.model import Obj
 import editor.saving
 import editor.project
+import editor.recent
 import editor.sync
 import editor.assets
 from editor.session import Session
@@ -32,7 +33,7 @@ function saveNow(Session app) -> bool {
 }
 function saveCopy(Session app) -> void {
     if (!saveNow(app)) { return }
-    string to = files.freeFolder("projects", app.p.name + " 사본")
+    string to = files.freeFolder(recent.parent(app.folder), app.p.name + " 사본")
     if (!files.copyFolder(app.folder, to)) {
         app.say("사본을 만들지 못했어요")
         return
@@ -58,6 +59,11 @@ function pollChoose(Session app) -> void {
         if (path == "") { continue }
         if (app.chooseFor == "export") {
             exportTo(app, path)
+        } else if (app.chooseFor == "folder") {
+            openFrom(app, path)
+        } else if (app.chooseFor == "place") {
+            recent.keepBase(path)
+            app.newAt = path
         } else if (app.chooseFor == "source") {
             addSource(app, path)
         } else {
@@ -82,7 +88,11 @@ function addSource(Session app, string path) -> void {
 function bring(Session app, string path) -> void {
     string name = path.split("/")[-1]
     string low = name.lower()
-    if (low.endsWith(".mikaproj") || low.endsWith(".snuw") || low.endsWith(".zip") || low == "project.mika") {
+    if (low == "project.mika") {
+        openFrom(app, recent.parent(path))
+    } else if (file.isDir(path)) {
+        openFrom(app, path)
+    } else if (low.endsWith(".mikaproj") || low.endsWith(".snuw") || low.endsWith(".zip")) {
         importProject(app, path)
     } else if (files.isImage(low)) {
         importImage(app, path)
@@ -97,26 +107,39 @@ function bring(Session app, string path) -> void {
         app.say("들여올 수 없는 파일이에요: ${name}")
     }
 }
-// 폴더째 가져올 때도 한 번 묶었다가 푼다. 그래야 게임에 필요한 종류의 파일만 들어온다
-function unpack(bool whole, string path, string to) -> bool {
-    if (!whole) { return files.runTool("unpack", "${path}\n${to}\n") == "0" }
-    string pack = files.work() + "/bring.mikaproj"
-    bool ok = files.runTool("pack", "${path[0:path.len() - 13]}\n${pack}\n") == "0" && files.runTool("unpack", "${pack}\n${to}\n") == "0"
-    file.remove(pack) else false
-    return ok
+// 어느 폴더에 있는 게임이든 옮기지 않고 그 자리에서 연다
+function openFrom(Session app, string folder) -> void {
+    folder = recent.near(folder)
+    if (!recent.isGame(folder)) {
+        app.say("이 폴더에는 프로젝트가 없어요. project.mika가 든 폴더를 골라 주세요")
+        return
+    }
+    if (folder.startsWith("samples/")) {
+        // 예제는 고치지 않게 베껴서 연다
+        project.commit(app)
+        if (project.create(app, folder.split("/")[-1], false, "")) { app.closePopup() }
+        return
+    }
+    bool known = recent.has(recent.read(), folder)
+    project.commit(app)
+    if (!project.open(app, folder)) { return }
+    app.closePopup()
+    app.say("프로젝트를 열었어요: " + app.p.name)
+    if (!known) { warn(app) }
+}
+// 밖에서 온 게임에 위험할 수 있는 코드가 있으면 알린다
+function warn(Session app) -> void {
+    list<string> risky = guard.risksIn(app.folder)
+    if (risky.len() == 0) { return }
+    app.say("이 게임에는 컴퓨터의 파일이나 프로그램을 다룰 수 있는 코드가 있어요. 믿을 수 있을 때만 실행하세요")
+    for r in risky[0:minInt(risky.len(), 20)] { app.print_("problem", "실행하기 전에 확인하세요: " + r) }
 }
 function importProject(Session app, string path) -> void {
     list<string> parts = path.split("/")
-    bool whole = parts[-1].lower() == "project.mika"
-    // 이미 이 엔진의 프로젝트면 복사하지 않고 연다
-    if (whole && parts.len() > 2 && parts[-3] == "projects" && files.same(path, "projects/${parts[-2]}/project.mika")) {
-        project.commit(app)
-        project.open(app, "projects/" + parts[-2])
-        return
-    }
-    string base = whole ? parts[-2] : files.stem(parts[-1])
-    string to = files.freeFolder("projects", base)
-    bool ok = unpack(whole, path, to)
+    string at = project.base(app)
+    if (!file.isDir(at)) { file.mkdir(at) else false }
+    string to = files.freeFolder(at, files.stem(parts[-1]))
+    bool ok = files.runTool("unpack", "${path}\n${to}\n") == "0"
     if (!ok || !file.exists(to + "/project.mika")) {
         app.say("프로젝트 파일이 아니거나 읽을 수 없어요: " + parts[-1])
         return
@@ -125,11 +148,7 @@ function importProject(Session app, string path) -> void {
     project.record(app)
     if (project.open(app, to)) {
         app.say("프로젝트를 불러왔어요: " + app.p.name)
-        list<string> risky = guard.risksIn(to)
-        if (risky.len() > 0) {
-            app.say("이 게임에는 컴퓨터의 파일이나 프로그램을 다룰 수 있는 코드가 있어요. 믿을 수 있을 때만 실행하세요")
-            for r in risky[0:minInt(risky.len(), 20)] { app.print_("problem", "실행하기 전에 확인하세요: " + r) }
-        }
+        warn(app)
     }
 }
 function importImage(Session app, string path) -> void {

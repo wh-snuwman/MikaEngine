@@ -1,3 +1,4 @@
+import editor.hierarchy
 // 파일, 편집, 색, 도형, 값 고르기 메뉴와 창 고르기
 import core.gfx
 import core.model
@@ -8,6 +9,7 @@ from core.model import Obj, Block
 import editor.outline
 import editor.saving
 import editor.project
+import editor.recent
 import editor.player
 import editor.objects
 import editor.assets
@@ -39,8 +41,12 @@ function fileMenu(Session app) -> void {
     if (got == 2) { app.openPopup("samples", x, y) }
     if (got == 4) { transfer.saveNow(app) }
     if (got == 5) { transfer.saveCopy(app) }
-    if (got == 6) { app.ui.startEdit("title", app.p.name) }
-    if (got == 8) { assets.choose_(app, "import", "불러올 프로젝트", "Mika Engine 프로젝트|*.mikaproj;*.snuw;project.mika|모든 파일|*.*", "") }
+    if (got == 6) {
+        app.fresh = app.p.name
+        app.openPopup("renameProject", x, y)
+        app.ui.startEdit("fresh", app.fresh)
+    }
+    if (got == 8) { assets.choose_(app, "import", "불러올 프로젝트", "Mika Engine 프로젝트 묶음|*.mikaproj;*.snuw;*.zip|모든 파일|*.*", "") }
     if (got == 9) {
         transfer.saveNow(app)
         assets.choose_(app, "export", "프로젝트 내보내기", "Mika Engine 프로젝트|*.mikaproj", files.safeName(app.p.name) + ".mikaproj")
@@ -53,12 +59,25 @@ function fileMenu(Session app) -> void {
     }
     if (got == 15) { app.quit = true }
 }
-// 새 프로젝트: 2D, 3D, 서버 가운데 정한다. 2D와 3D는 나중에 바꿀 수 없다. 서버는 samples/서버를 베낀 2D 프로젝트다
+// 새 프로젝트: 이름과 만들 자리를 적고 2D, 3D, 서버 가운데 정한다. 2D와 3D는 나중에 바꿀 수 없다. 서버는 samples/서버를 베낀 2D 프로젝트다
 function newProject(Session app) -> void {
     UI u = app.ui
-    if (!widgets.dialog(app, "새 프로젝트", 720.0, 326.0)) { return }
+    if (app.popNew) {
+        app.fresh = ""
+        app.newAt = project.base(app)
+    }
+    if (!widgets.dialog(app, "새 프로젝트", 720.0, 410.0)) { return }
     float x = app.popX + 18.0
-    float y = app.popY + 60.0
+    float y = app.popY + 58.0
+    float wide = app.boxW - 36.0
+    app.g.text("이름", x, y + 7.0, 13.0, app.t.dim)
+    app.fresh = u.field("newName", x + 50.0, y, wide - 50.0, 30.0, app.fresh, "새 게임")
+    y += 38.0
+    app.g.text("위치", x, y + 7.0, 13.0, app.t.dim)
+    app.g.frame(x + 50.0, y, wide - 146.0, 30.0, app.t.round, app.t.edit, app.t.line, 1.0)
+    app.g.text(app.g.fit(app.newAt, 13.0, false, wide - 166.0), x + 60.0, y + 7.0, 13.0, app.t.ink)
+    if (u.button(x + wide - 88.0, y, 88.0, 30.0, "바꾸기", "plain")) { assets.choose_(app, "place", "새 프로젝트를 만들 폴더", "", app.newAt) }
+    y += 46.0
     float w = (app.boxW - 60.0) / 3.0
     float h = 206.0
     list<string> names = ["2D", "3D", "서버"]
@@ -91,20 +110,70 @@ function newProject(Session app) -> void {
     }
     app.g.textCenter("2D와 3D는 만든 뒤에 바꿀 수 없습니다", app.popX, y + h + 14.0, app.boxW, 18.0, 12.0, false, app.t.dim)
     if (got < 0) { return }
-    app.closePopup()
-    if (got == 2) {
-        project.commit(app)
-        project.create(app, "서버", false)
-        return
-    }
-    if (app.untouched && app.undos.len() == 0 && app.p.scenes.len() == 1 && app.scene().objects.len() == 0) {
-        // 처음 켤 때 만들어 둔 빈 프로젝트를 그대로 쓴다
-        if (got == 1) { project.deepen(app) }
-        app.untouched = false
-        return
-    }
+    string name = app.fresh
     project.commit(app)
-    project.create(app, "", got == 1)
+    if (project.create(app, got == 2 ? "서버" : "", got == 1, name)) { app.closePopup() }
+}
+// 최근 프로젝트. 어느 폴더에 있든 연 것은 여기에 남는다
+function openProject(Session app) -> void {
+    UI u = app.ui
+    if (app.popNew) { app.places = recent.places() }
+    if (!widgets.dialog(app, "프로젝트 열기", 640.0, 470.0)) { return }
+    float x = app.popX + 12.0
+    float y = app.popY + 54.0
+    float w = app.boxW - 24.0
+    float h = app.boxH - 54.0 - 56.0
+    list<string> labels = []
+    string here = ""
+    for p in app.places {
+        labels.push(p.there ? p.folder : "!" + p.folder)
+        if (p.folder == app.folder) { here = p.folder }
+    }
+    int got = widgets.menuKeys(app, labels, here, h, 52.0)
+    float at = u.scroll("popup", x, y, w, h, float(app.places.len()) * 52.0)
+    app.g.clip(x, y, w, h)
+    string gone = ""
+    for i in (0..app.places.len() - 1) {
+        recent.Place p = app.places[i]
+        float ry = y + float(i) * 52.0 - at
+        if (ry + 52.0 < y || ry > y + h) { continue }
+        bool inList = u.over(x, y, w, h)
+        bool hot = inList && u.over(x, ry, w, 50.0)
+        u.spot("project:" + p.name, x, ry, w - 44.0, 50.0)
+        bool on = p.there && (hot || i == app.menuAt)
+        if (on || p.folder == app.folder) { app.g.rect(x, ry, w, 50.0, app.t.round, on ? app.t.soft : app.t.pick) }
+        app.g.bold(app.g.fit(p.name, 14.0, true, w - 70.0), x + 12.0, ry + 6.0, 14.0, p.there ? app.t.ink : app.t.faint)
+        app.g.text(app.g.fit(p.there ? p.folder : "폴더가 없어요  " + p.folder, 12.0, false, w - 70.0), x + 12.0, ry + 28.0, 12.0, p.there ? app.t.dim : app.t.faint)
+        bool cross = false
+        if (hot && !p.inside) {
+            cross = u.over(x + w - 40.0, ry + 11.0, 28.0, 28.0)
+            if (cross) { u.tip = "목록에서 빼기. 폴더는 지우지 않아요" }
+            if (u.button(x + w - 40.0, ry + 11.0, 28.0, 28.0, "×", "ghost")) { gone = p.folder }
+        }
+        if (hot && u.pressed && !cross && p.there) { got = i }
+    }
+    app.g.unclip()
+    u.scrollBar("popup", x + w - 5.0, y, h, at, float(app.places.len()) * 52.0)
+    if (app.places.len() == 0) { app.g.textCenter("아직 프로젝트가 없어요", x, y + h / 2.0 - 12.0, w, 24.0, 14.0, false, app.t.dim) }
+    float by = app.popY + app.boxH - 44.0
+    if (u.button(x, by, 130.0, 32.0, "폴더 열기", "main")) { assets.choose_(app, "folder", "프로젝트 폴더 고르기", "", project.base(app)) }
+    if (u.button(x + 138.0, by, 120.0, 32.0, "새 프로젝트", "plain")) {
+        app.openPopup("newProject", 0.0, 0.0)
+        return
+    }
+    if (gone != "") {
+        recent.forget(gone)
+        app.places = recent.places()
+        app.menuAt = -1
+    } else if (got >= 0) {
+        string folder = app.places[got].folder
+        if (folder == app.folder) {
+            app.closePopup()
+            return
+        }
+        project.commit(app)
+        if (project.open(app, folder)) { app.closePopup() }
+    }
 }
 // 선으로 그린 정육면체. 뒤에 가린 모서리(1번)로 가는 선은 뺀다
 function cube(Session app, float x, float y, float n) -> void {
@@ -151,18 +220,75 @@ function windowsMenu(Session app) -> void {
         if (b.id != 0) { labels.push("${panel}: 본 창으로 되돌리기") }
         if (layout.panels(b.root).len() > 1) { labels.push("${panel}: 별도 창으로 떼기") }
     }
+    labels.push("-")
+    list<string> kept = keptLayouts()
+    for name in kept { labels.push("배치 불러오기: " + name) }
+    int saveAs = labels.len()
+    labels.push("지금 배치 저장...")
+    int remove = -1
+    if (kept.len() > 0) {
+        remove = labels.len()
+        labels.push("저장한 배치 지우기...")
+    }
+    int first = layout.names().len() + 1
     labels.push("기본 배치로 되돌리기")
     int got = widgets.menu(app, labels, "", 230.0)
     if (got < 0) { return }
+    float x = app.popX
+    float y = app.popY
     app.closePopup()
     if (got < layout.names().len()) {
-        app.reveal(layout.names()[got])
+        // 보이는 창을 고르면 닫고, 안 보이면 연다
+        string name = layout.names()[got]
+        if (!app.seen(name)) {
+            app.reveal(name)
+        } else if (name == "속성") {
+            app.layout.showRight(false)
+        } else if (name == "계층" || name == "파일") {
+            hierarchy.toggleTree(app)
+        } else if (layout.isLow(name)) {
+            app.layout.fold(name, true)
+        }
+    } else if (labels[got].startsWith("배치 불러오기: ")) {
+        string name = labels[got][9:]
+        app.layout.use(layoutFile(name))
+        app.say("배치를 불러왔어요: " + name)
+    } else if (got == saveAs) {
+        app.fresh = ""
+        app.openPopup("saveLayout", x, y)
+        app.ui.startEdit("fresh", "")
+    } else if (got == remove) {
+        app.openPopup("dropLayout", x, y)
     } else if (labels[got].endsWith("본 창으로 되돌리기")) {
         app.layout.dock(app.layout.boardOf(panel).id, panel)
     } else if (labels[got].endsWith("별도 창으로 떼기")) {
         docking.tear(app, panel, app.ui.screenX, app.ui.screenY)
     } else {
         app.resetLayout()
+    }
+}
+function layoutFile(string name) -> string { return "data/layouts/" + files.safeName(name) + ".json" }
+function keptLayouts() -> list<string> {
+    list<string> out = []
+    for n in file.list("data/layouts") else [] {
+        if (n.endsWith(".json")) { out.push(n[0:n.len() - 5]) }
+    }
+    out.sort()
+    return out
+}
+function saveLayout(Session app) -> void {
+    widgets.panel(app, app.popX, app.popY, 330.0, 74.0)
+    app.g.text("이 창 배치의 이름", app.popX + 10.0, app.popY + 8.0, 12.0, app.t.dim)
+    app.fresh = app.ui.field("fresh", app.popX + 10.0, app.popY + 32.0, 238.0, 30.0, app.fresh, "예) 코딩")
+    if (app.ui.submitted || app.ui.button(app.popX + 256.0, app.popY + 32.0, 64.0, 30.0, "저장", "main")) {
+        app.ui.submitted = false
+        if (app.fresh.trim() == "") { return }
+        for dir in ["data", "data/layouts"] {
+            if (!file.isDir(dir)) { file.mkdir(dir) else false }
+        }
+        bool ok = app.layout.keepAs(layoutFile(app.fresh.trim()))
+        app.say(ok ? "배치를 저장했어요: " + app.fresh.trim() : "배치를 저장하지 못했어요")
+        app.closePopup()
     }
 }
 // 모양 고르기: 기본 도형, 글자, 프로젝트의 그림
@@ -217,7 +343,9 @@ function keyHelp(Session app) -> void {
     list<string> left = ["#블록을 골랐을 때", "Tab / Shift+Tab\t다음 / 앞 입력 칸", "Space, F2\t첫 입력 칸 열기", "A, Insert\t블록 찾아 넣기 (Enter로 넣기)",
         "위 / 아래\t앞 / 다음 블록", "왼쪽 / 오른쪽\t바깥 / 안쪽 블록", "PageUp / PageDown\t앞 / 다음 묶음", "Alt+위 / 아래\t블록 순서 옮기기",
         "I  R  E\t만약, 반복, 무한 반복으로 감싸기", "O\t감싼 블록 풀기", "U\t떼어 두기 (실행 안 함)", "/\t설명 달기", "Ctrl+Delete\t아래까지 모두 삭제",
-        "F\t고른 블록을 가운데로", "Q\t블록 정리", "1 ~ 9, 0\t블록 분류로 가기", "Enter\t코드에서 보기"]
+        "F\t고른 블록을 가운데로", "Q\t블록 정리", "1 ~ 9, 0\t블록 분류로 가기", "Enter\t코드에서 보기",
+        "#코드에서", "Ctrl+Space\t자동 완성", "Ctrl+D\t같은 낱말 고르기", "Ctrl+Shift+D\t줄 복제", "Shift+Alt+F\t줄 맞추기",
+        "Shift+Alt+→\t고른 범위 넓히기", "F12\t정의로 가기", "Ctrl+P\t파일 빨리 열기", "Ctrl+W, Ctrl+Shift+T\t탭 닫기, 다시 열기", "Ctrl+PageUp/Down\t탭 넘기기"]
     list<string> right = ["#블록 바로 넣기", "Shift+I  R  E\t만약, 반복, 무한 반복", "Shift+W  V  M\t대기, 변수 바꾸기, 신호 전송", "Shift+L  T  S\t콘솔 로그, 말풍선, 효과음", "Shift+N  U  K\t시작 시, 매 프레임, 키 입력 시",
         "#어디서나", "F1\t이 표", app.keyHint("run") + "\t실행 / 정지", "Ctrl+Space\t블록 찾아 넣기", app.keyHint("undo") + " / " + app.keyHint("redo") + "\t되돌리기 / 다시 하기", app.keyHint("duplicate") + "\t복제",
         "Ctrl+1  2  3\t블록, 분할, 코드", "Ctrl+Tab\t다음 오브젝트", "Alt+1 ~ 9\t장면으로 가기", "F8\t다음 문제로",
@@ -512,7 +640,7 @@ function popups(Session app) -> void {
         sourcebox.sourcesPopup(app)
     } else if (kind == "func") {
         funcbox.funcPopup(app)
-    } else if (kind == "find" || kind == "replace" || kind == "gotoLine") {
+    } else if (kind == "find" || kind == "replace" || kind == "gotoLine" || kind == "quickOpen") {
         finder.codePopup(app, kind)
     } else if (kind == "settings") {
         preferences.settingsPopup(app)
@@ -520,6 +648,16 @@ function popups(Session app) -> void {
         fileMenu(app)
     } else if (kind == "windows") {
         windowsMenu(app)
+    } else if (kind == "saveLayout") {
+        saveLayout(app)
+    } else if (kind == "dropLayout") {
+        list<string> kept = keptLayouts()
+        int got = widgets.menu(app, kept, "", 220.0)
+        if (got >= 0) {
+            file.remove(layoutFile(kept[got])) else false
+            app.closePopup()
+            app.say("배치를 지웠어요: " + kept[got])
+        }
     } else if (kind == "edit") {
         editMenu(app)
     } else if (kind == "color" && o != null) {
@@ -546,20 +684,17 @@ function popups(Session app) -> void {
         if (got >= 0) {
             app.closePopup()
             project.commit(app)
-            project.create(app, samples[got], false)
+            project.create(app, samples[got], false, "")
         }
     } else if (kind == "open") {
-        list<string> names = files.folders("projects")
-        if (app.popNew || app.gameNames.len() != names.len()) { app.gameNames = project.listed(names) }
-        string here = ""
-        for i in (0..names.len() - 1) {
-            if (app.folder == "projects/" + names[i]) { here = app.gameNames[i] }
-        }
-        int got = widgets.menu(app, app.gameNames, here, 300.0)
-        if (got >= 0) {
-            app.closePopup()
-            project.commit(app)
-            project.open(app, "projects/" + names[got])
+        openProject(app)
+    } else if (kind == "renameProject") {
+        widgets.panel(app, app.popX, app.popY, 330.0, 74.0)
+        app.g.text("프로젝트 이름. 폴더 이름도 함께 바뀝니다", app.popX + 10.0, app.popY + 8.0, 12.0, app.t.dim)
+        app.fresh = app.ui.field("fresh", app.popX + 10.0, app.popY + 32.0, 238.0, 30.0, app.fresh, "이름")
+        if (app.ui.submitted || app.ui.button(app.popX + 256.0, app.popY + 32.0, 64.0, 30.0, "확인", "main")) {
+            app.ui.submitted = false
+            if (project.rename(app, app.fresh)) { app.closePopup() }
         }
     } else if (kind in ["newmsg", "newvar", "newfield", "rescene", "regroup"]) {
         widgets.panel(app, app.popX, app.popY, 270.0, 50.0)

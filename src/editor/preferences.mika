@@ -114,13 +114,8 @@ function settingRow(Session app, settings.Option o, float x, float y, float w) -
 }
 function projectSettings(Session app, float x, float y, float w) -> void {
     UI u = app.ui
-    rowText(app, "이름", "창 제목과 내보내는 파일의 이름", x, y, w, w - 270.0)
-    string name = u.field("set.name", x + w - 260.0, y + 7.0, 260.0, 28.0, app.p.name, "이름").replace("\"", "")
-    if (name.trim() != "" && name != app.p.name) {
-        app.p.name = name
-        saving.retitle(app)
-        app.touched = true
-    }
+    rowText(app, "이름", "폴더 이름도 함께 바뀐다. 엔터를 누르면 적용", x, y, w, w - 270.0)
+    u.field("set.name", x + w - 260.0, y + 7.0, 260.0, 28.0, app.p.name, "이름")
     y += 54.0
     rowText(app, "게임 화면 크기", "가로와 세로. 엔터를 누르면 바뀐다", x, y, w, w - 180.0)
     string wide = u.field("set.w", x + w - 172.0, y + 7.0, 78.0, 28.0, string(app.p.width), "960")

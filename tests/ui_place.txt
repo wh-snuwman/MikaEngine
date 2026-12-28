@@ -1,0 +1,68 @@
+# 프로젝트는 어느 폴더에 있어도 된다: 이름과 자리를 정해 만들기, 폴더에서 열기, 최근 목록, 터미널
+wait 10
+press C+N
+wait 3
+expect popup newProject
+shot place_new
+tap field:newName
+type 별 모으기
+wait 2
+tap new:2D
+wait 10
+expect name 별 모으기
+expect folder projects/별 모으기
+expect in:.gitignore yes
+expect in:build.bat yes
+expect popup
+tap dock:터미널
+until sees:별_모으기> yes
+# 엔진 폴더 밖의 게임을 그 자리에서 연다. 터미널도 따라온다
+outside 바깥 게임
+wait 10
+expect outside 바깥 게임
+expect name 바깥 게임
+until sees:바깥_게임> yes
+shot place_shell
+tap 오브젝트 추가
+wait 2
+tap 새로 만들기
+tap 글상자
+wait 90
+expect objects 1
+expect saved yes
+press C+O
+wait 4
+expect popup open
+shot place_open
+# 목록에서 골라 돌아간다
+tap project:점프 게임
+wait 10
+expect folder projects/t
+expect popup
+press C+O
+wait 3
+shot place_back
+press ESC
+wait 3
+expect popup
+# 프로젝트가 아닌 폴더
+bring src
+wait 3
+expect folder projects/t
+expect status 이 폴더에는 프로젝트가 없어요. project.mika가 든 폴더를 골라 주세요
+# 밖에 있는 게임도 컴파일해 실행하고 exe로 만든다. 코드 블록이 있으면 컴파일해서 돌린다
+outside 빌드 게임
+wait 10
+expect outside 빌드 게임
+embed
+pick 플레이어
+wait 5
+code 15 print("mika")
+wait 25
+play
+until native yes
+until console mika
+stop
+wait 20
+export
+until exported yes

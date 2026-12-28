@@ -1,0 +1,144 @@
+// 코드 편집 영역 위의 파일 탭. 오브젝트 하나가 파일 하나다. 고른 오브젝트는 저절로 탭이 된다
+import core.model
+import editor.ai
+import editor.chrome
+import editor.sync
+from core.model import Obj, Scene
+from editor.ui import UI
+from editor.session import Session
+
+// 탭은 "장면/오브젝트"로 적는다
+function keyOf(Session app, Obj o) -> string { return app.scene().name + "/" + o.name }
+function objOf(Session app, string key) -> Obj {
+    int at = key.indexOf("/")
+    Scene s = app.p.scene(key[0:at])
+    return s == null ? null : s.find(key[at + 1:])
+}
+// 없어진 오브젝트의 탭은 닫고, 지금 것은 직전 것 옆에 연다
+function tidy(Session app) -> void {
+    app.tabs = app.tabs.filter(function(string k) -> bool { return objOf(app, k) != null })
+    Obj o = app.obj()
+    if (o == null) { return }
+    string now = keyOf(app, o)
+    if (!(now in app.tabs)) {
+        int at = app.tabs.len()
+        for i in (0..app.tabs.len() - 1) {
+            if (i < app.tabs.len() && app.tabs[i] == app.tabNow) { at = i + 1 }
+        }
+        app.tabs.insert(at, now)
+    }
+    if (app.tabNow != now) { app.tabSeek = true }
+    app.tabNow = now
+}
+function go(Session app, string key) -> void {
+    sync.readCode(app)
+    int at = key.indexOf("/")
+    for i in (0..app.p.scenes.len() - 1) {
+        if (app.p.scenes[i].name == key[0:at]) { app.sceneAt = i }
+    }
+    app.picked = key[at + 1:]
+    app.also = []
+    app.camOn = false
+    app.canvas.selected = 0
+}
+function close(Session app, string key) -> void {
+    int at = -1
+    for i in (0..app.tabs.len() - 1) {
+        if (i < app.tabs.len() && app.tabs[i] == key) { at = i }
+    }
+    if (at < 0) { return }
+    sync.readCode(app)
+    app.tabs.pop(at)
+    app.shutTabs.push(key)
+    if (key != app.tabNow) { return }
+    app.tabNow = ""
+    if (app.tabs.len() > 0) {
+        go(app, app.tabs[minInt(at, app.tabs.len() - 1)])
+    } else {
+        app.picked = ""
+        app.also = []
+        app.canvas.selected = 0
+    }
+}
+function step(Session app, int way) -> void {
+    int n = app.tabs.len()
+    if (n < 2) { return }
+    int at = 0
+    for i in (0..n - 1) {
+        if (app.tabs[i] == app.tabNow) { at = i }
+    }
+    go(app, app.tabs[(at + way + n) % n])
+}
+function reopen(Session app) -> void {
+    while (app.shutTabs.len() > 0) {
+        string key = app.shutTabs.pop()
+        if (objOf(app, key) != null && !(key in app.tabs)) {
+            go(app, key)
+            return
+        }
+    }
+}
+function label(Session app, string key) -> string {
+    Obj o = objOf(app, key)
+    int at = key.indexOf("/")
+    string name = ai.fileOf(o)
+    // 다른 장면의 같은 이름과 헷갈리지 않게 장면을 붙인다
+    return key[0:at] == app.scene().name ? name : "${name} · ${key[0:at]}"
+}
+function bar(Session app, float x, float y, float w) -> void {
+    UI u = app.ui
+    tidy(app)
+    app.g.rect(x, y, w, 34.0, 0.0, app.t.bg)
+    list<float> wide = []
+    float total = 0.0
+    for k in app.tabs {
+        float one = floor(minFloat(app.g.monoWidth(label(app, k), 13.0) + 58.0, 220.0))
+        wide.push(one)
+        total += one
+    }
+    bool over = u.over(x, y, w, 34.0)
+    if (over && u.wheel != 0.0) { app.tabScroll -= u.wheel * 80.0 }
+    if (app.tabSeek) {
+        app.tabSeek = false
+        float at = 0.0
+        for i in (0..app.tabs.len() - 1) {
+            if (app.tabs[i] == app.tabNow) {
+                app.tabScroll = minFloat(app.tabScroll, at)
+                app.tabScroll = maxFloat(app.tabScroll, at + wide[i] - w)
+            }
+            at += wide[i]
+        }
+    }
+    app.tabScroll = maxFloat(minFloat(app.tabScroll, total - w), 0.0)
+    app.g.clip(x, y, w, 34.0)
+    float at = x - app.tabScroll
+    string shut = ""
+    string pick = ""
+    for i in (0..app.tabs.len() - 1) {
+        if (i >= app.tabs.len()) { break }
+        string key = app.tabs[i]
+        float one = wide[i]
+        if (at + one > x && at < x + w) {
+            Obj o = objOf(app, key)
+            bool on = key == app.tabNow && app.obj() != null
+            bool hot = over && u.over(at, y, one, 34.0)
+            u.spot("tab:" + o.name, at, y + 3.0, one - 26.0, 28.0)
+            app.g.rect(at, y, one - 1.0, 34.0, 0.0, on ? app.t.edit : (hot ? app.t.soft : app.t.panel))
+            if (on) { app.g.rect(at, y, one - 1.0, 2.0, 0.0, o.broken != "" ? app.t.stop : app.t.main) }
+            chrome.icon(app, 6, at + 16.0, y + 17.0, 15.0, on ? 0.95 : 0.6)
+            string ink = o.broken != "" ? app.t.stop : (on ? app.t.ink : app.t.dim)
+            app.g.mono(app.g.monoFit(label(app, key), 13.0, one - 56.0), at + 30.0, y + 9.0, 13.0, ink)
+            float cx = at + one - 26.0
+            bool cross = over && u.over(cx, y + 7.0, 20.0, 20.0)
+            u.spot("shut:" + o.name, cx, y + 7.0, 20.0, 20.0)
+            if (on || hot) {
+                if (cross) { app.g.rect(cx, y + 7.0, 20.0, 20.0, app.t.round, app.t.line) }
+                app.g.textCenter("×", cx, y + 6.0, 20.0, 20.0, 14.0, false, cross ? app.t.ink : app.t.dim)
+            }
+            if (cross && u.pressed || hot && u.middlePressed) { shut = key } else if (hot && u.pressed) { pick = key }
+        }
+        at += one
+    }
+    app.g.unclip()
+    if (shut != "") { close(app, shut) } else if (pick != "" && pick != app.tabNow) { go(app, pick) }
+}

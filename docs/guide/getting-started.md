@@ -33,7 +33,7 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1
 - `data`: 편집기 설정과 창 배치를 저장합니다.
 - `tools`: 빌드 스크립트와 CLI·테스트 도구 소스입니다.
 - `export`: 편집기에서 빌드한 게임의 실행 파일과 자료입니다.
-- `projects`: 편집기에서 만든 게임이 저장되는 폴더입니다. 저장소에는 올라가지 않습니다.
+- `projects`: 예전에 만든 게임이 있는 폴더입니다. 저장소에는 올라가지 않습니다. 새 게임은 고른 폴더(처음에는 사용자 폴더의 `Mika Projects`)에 만듭니다. [프로젝트](editor.md#프로젝트)를 보세요.
 
 ## 블록 추가하기
 

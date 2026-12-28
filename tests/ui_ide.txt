@@ -1,0 +1,80 @@
+# 코드 편집기: 파일별 되돌리기, 탭, 자동 완성, 괄호 짝. 예제 "점프 게임"에서 시작한다
+wait 10
+tap 분할
+wait 4
+pick 몬스터
+wait 5
+# 고친 뒤 되돌리면 그 글만 돌아오고 커서는 그 자리에 남는다
+code 28 this.particles("#e8590c", 99)
+wait 70
+press C+Z
+wait 10
+expect line this.particles("#e8590c", 24)
+expect synced yes
+press C+Y
+wait 10
+expect line this.particles("#e8590c", 99)
+press C+Z
+wait 10
+# 다른 파일에 다녀와도 커서와 되돌리기가 남는다
+pick 플레이어
+wait 5
+tap tab:몬스터
+wait 5
+expect picked 몬스터
+expect line this.particles("#e8590c", 24)
+press C+Y
+wait 10
+expect line this.particles("#e8590c", 99)
+# 앞 글자를 치면 목록이 뜨고 TAB으로 받는다
+code 28 this.cam
+wait 5
+shot 1_suggest
+press TAB
+wait 3
+shot 2_taken
+# 여는 괄호는 닫는 괄호까지
+code 28 print
+wait 3
+type (
+wait 3
+expect line print()
+# 줄 복제와 되돌리기
+code 28 this.say("가", 2)
+wait 70
+press C+S+D
+wait 5
+shot 3_copy
+press C+Z
+wait 5
+expect line this.say("가", 2)
+# 빠른 열기와 닫기
+press C+P
+wait 3
+expect popup quickOpen
+press ESC
+wait 3
+press C+W
+wait 5
+shot 4_closed
+# 창 배치를 이름 붙여 저장하고 불러온다
+wait 3
+press ESC
+wait 2
+tap top:창
+wait 3
+tap menu:지금_배치_저장...
+wait 3
+type 코딩
+key 257
+wait 5
+expect popup
+tap top:창
+wait 3
+tap menu:속성
+wait 3
+tap top:창
+wait 3
+tap menu:배치 불러오기: 코딩
+wait 5
+shot 5_layout

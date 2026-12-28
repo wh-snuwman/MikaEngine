@@ -32,6 +32,18 @@ function runButton(Session app, float x, float y, float w) -> void {
         if (run) { player.stop(app) } else { player.play(app, false) }
     }
 }
+// exe 빌드. 실행 단추 옆에 둔다
+function buildButton(Session app, float x, float y, float w) -> void {
+    UI u = app.ui
+    string label = w < 80.0 ? "exe" : "exe 빌드"
+    if (app.buildFor == "export") {
+        u.button(x, y, w, 32.0, "빌드 ${int(time.now() - app.buildStart)}초", "off")
+    } else if (u.button(x, y, w, 32.0, label, "plain")) {
+        player.export(app)
+    }
+    u.spot("exe 빌드", x, y, w, 32.0)
+    u.hint(x, y, w, 32.0, "Mika로 컴파일해 혼자 실행되는 게임을 만든다 (${app.keyHint("build")})")
+}
 // 무대 아래 줄: 실행 상태와 실행 중에 자주 쓰는 창
 function footer(Session app, float x, float y, float w) -> void {
     UI u = app.ui
@@ -39,14 +51,16 @@ function footer(Session app, float x, float y, float w) -> void {
     app.g.rect(x, y, w, 1.0, 0.0, app.t.line)
     float rw = w < 190.0 ? 32.0 : 104.0
     runButton(app, x + 8.0, y + 6.0, rw)
+    float bw = w >= rw + 150.0 ? 96.0 : (w >= rw + 100.0 ? 44.0 : 0.0)
+    if (bw > 0.0) { buildButton(app, x + 14.0 + rw, y + 6.0, bw) }
     if (w > rw + 56.0 && chrome.tool(app, app.big ? 11 : 10, app.big ? "작게 보기" : "크게 보기", x + w - 40.0, y + 6.0, app.big)) {
         if (!app.running()) { player.play(app, false) }
         app.big = !app.big
     }
     if (app.running()) {
-        float left = x + 16.0 + rw
+        float left = x + 22.0 + rw + bw
         bool building = app.buildFor == "play"
-        if (w >= rw + 139.0) {
+        if (w >= rw + bw + 145.0) {
             if (u.button(left, y + 6.0, 42.0, 32.0, "변수", app.seen("변수") ? "pick" : "ghost")) {
                 app.big = false
                 app.reveal("변수")
@@ -59,7 +73,7 @@ function footer(Session app, float x, float y, float w) -> void {
             u.spot("run:console", left + 44.0, y + 6.0, 42.0, 32.0)
             left += 98.0
         }
-        if (w >= rw + 230.0) {
+        if (w >= rw + bw + 236.0) {
             app.g.textCenter(building ? "빌드 중" : "실행 중", left, y + 6.0, 56.0, 32.0, 13.0, true, app.t.ink)
         }
     }

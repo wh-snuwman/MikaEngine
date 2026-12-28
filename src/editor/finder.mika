@@ -2,6 +2,7 @@
 from editor.ui import UI
 import editor.settings
 import editor.widgets
+import editor.tabs
 from editor.session import Session
 
 function codeAsks(Session app) -> void {
@@ -18,13 +19,64 @@ function codeAsks(Session app) -> void {
         app.apply()
         return
     }
+    if (what == "closeTab") {
+        if (app.tabNow != "") { tabs.close(app, app.tabNow) }
+        return
+    }
+    if (what == "nextTab" || what == "prevTab") {
+        tabs.step(app, what == "nextTab" ? 1 : -1)
+        return
+    }
+    if (what == "reopenTab") {
+        tabs.reopen(app)
+        return
+    }
+    if (what == "quickOpen") {
+        app.openPopup("quickOpen", app.midX + maxFloat(0.0, app.midW / 2.0 - 190.0), app.scriptY + 34.0)
+        app.fresh = ""
+        app.popAt = app.midAt
+        app.ui.startEdit("fresh", "")
+        return
+    }
     app.fresh = what == "gotoLine" ? "" : (app.code.selected() ? app.code.selection().split("\n")[0] : app.code.needle)
     app.fresh2 = ""
     app.openPopup(what, app.midX + maxFloat(0.0, app.midW - 390.0), app.scriptY + 34.0)
     app.popAt = app.midAt
     app.ui.startEdit("fresh", app.fresh)
 }
+// Ctrl+P: 이름을 쳐서 파일(오브젝트) 열기
+function quickOpen(Session app) -> void {
+    UI u = app.ui
+    list<string> found = []
+    string needle = app.fresh.lower()
+    for s in app.p.scenes {
+        for o in s.objects {
+            if (found.len() < 10 && needle in o.name.lower()) { found.push(s.name + "/" + o.name) }
+        }
+    }
+    widgets.panel(app, app.popX, app.popY, 380.0, 52.0 + float(found.len()) * 28.0)
+    if (app.popup == "") { return }
+    float x = app.popX + 10.0
+    app.fresh = u.field("fresh", x, app.popY + 10.0, 360.0, 32.0, app.fresh, "파일 이름")
+    string got = u.submitted && found.len() > 0 ? found[0] : ""
+    for i in (0..found.len() - 1) {
+        float ry = app.popY + 46.0 + float(i) * 28.0
+        bool hot = u.over(x, ry, 360.0, 28.0)
+        if (hot || i == 0) { app.g.rect(x, ry, 360.0, 28.0, app.t.round, hot ? app.t.soft : app.t.pick) }
+        app.g.mono(tabs.label(app, found[i]), x + 10.0, ry + 6.0, 13.0, app.t.ink)
+        u.spot("open:" + found[i].split("/")[-1], x, ry, 360.0, 28.0)
+        if (hot && u.pressed) { got = found[i] }
+    }
+    if (got == "") { return }
+    app.closePopup()
+    u.submitted = false
+    tabs.go(app, got)
+}
 function codePopup(Session app, string kind) -> void {
+    if (kind == "quickOpen") {
+        quickOpen(app)
+        return
+    }
     UI u = app.ui
     float h = kind == "replace" ? 96.0 : 52.0
     widgets.panel(app, app.popX, app.popY, 380.0, h)

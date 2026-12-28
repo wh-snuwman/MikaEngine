@@ -27,6 +27,27 @@ class Hint {
     }
 }
 
+// 되돌리기 한 단계
+class Snap {
+    function init(list<string> lines, int row, int col, int fromRow, int fromCol) {
+        list<string> this.lines = lines
+        int this.row = row
+        int this.col = col
+        int this.fromRow = fromRow
+        int this.fromCol = fromCol
+    }
+}
+// 파일 하나를 떠날 때의 모습. 돌아오면 커서, 스크롤, 되돌리기 기록이 그대로다
+class Doc {
+    function init(Snap at, float x, float y, list<Snap> undos, list<Snap> redos) {
+        Snap this.at = at
+        float this.x = x
+        float this.y = y
+        list<Snap> this.undos = undos
+        list<Snap> this.redos = redos
+    }
+}
+
 class CodeEdit {
     function init(UI ui) {
         UI this.ui = ui
@@ -61,17 +82,100 @@ class CodeEdit {
         keymap.Keymap this.map = keymap.Keymap()
         string this.needle = ""         // 찾는 글
         string this.asked = ""          // 편집기가 해 줘야 하는 일
+        list<Snap> this.undos = []
+        list<Snap> this.redos = []
+        Snap this.clean = Snap([""], 0, 0, 0, 0)    // 마지막으로 고친 뒤의 모습
+        bool this.typing = false        // 이번에 고친 것이 글자 치기
+        bool this.typed = false         // 지난번에도
+        dict<string:Doc> this.docs = {}
+        string this.key = ""            // 지금 파일 (장면/오브젝트)
+        float this.listX = 0.0
+        float this.listY = 0.0
+        float this.listW = 0.0
+        float this.listH = 0.0
+        int this.listTop = 0
+        list<Hint> this.choices = []    // 자동 완성 목록
+        int this.pick = 0
+        bool this.listed = false        // 목록이 떠 있다
+        bool this.asking = false        // Ctrl+Space로 열었다. 한 글자도 없어도 보인다
+        string this.stem = ""           // 목록을 만든 앞 낱말
         this.recolor()
     }
     function on() -> bool { return this.ui.focus == "code" }
     function text() -> string { return "\n".join(this.lines) }
+    // 블록이나 바깥에서 바뀐 글. 글이 달라지면 글의 되돌리기는 처음부터다 (블록의 되돌리기는 편집기가 한다)
     function setText(string text) -> void {
         list<string> next = text.replace("\r", "").split("\n")
+        if ("\n".join(next) == this.text()) { return }
         this.lines = next
         this.row = minInt(this.row, next.len() - 1)
         this.col = minInt(this.col, next[this.row].len())
         this.drop()
+        this.undos = []
+        this.redos = []
+        this.clean = this.snap()
+        this.shut()
         this.recolor()
+    }
+    function snap() -> Snap { return Snap(this.lines[0:], this.row, this.col, this.fromRow, this.fromCol) }
+    function put(Snap s) -> void {
+        this.lines = s.lines[0:]
+        this.row = minInt(s.row, this.lines.len() - 1)
+        this.col = minInt(s.col, this.lines[this.row].len())
+        this.fromRow = minInt(s.fromRow, this.lines.len() - 1)
+        this.fromCol = minInt(s.fromCol, this.lines[this.fromRow].len())
+    }
+    // 다른 파일을 연다
+    function open(string key) -> void {
+        if (key == this.key) { return }
+        if (this.key != "") { this.docs[this.key] = Doc(this.snap(), this.x, this.y, this.undos, this.redos) }
+        this.key = key
+        this.shut()
+        if (key in this.docs) {
+            Doc d = this.docs[key]
+            this.put(d.at)
+            this.x = d.x
+            this.y = d.y
+            this.undos = d.undos
+            this.redos = d.redos
+        } else {
+            this.lines = [""]
+            this.top()
+            this.undos = []
+            this.redos = []
+        }
+        this.clean = this.snap()
+        this.recolor()
+    }
+    // 다른 프로젝트를 열었다
+    function reset() -> void {
+        this.docs = {}
+        this.key = ""
+        this.lines = [""]
+        this.undos = []
+        this.redos = []
+        this.top()
+        this.clean = this.snap()
+        this.shut()
+        this.recolor()
+    }
+    function rekey(string key) -> void { this.key = key }
+    // 되돌리기와 다시 하기. 글에서 되돌릴 것이 없으면 false
+    function undo(bool back) -> bool {
+        list<Snap> from_ = back ? this.undos : this.redos
+        if (from_.len() == 0) { return false }
+        Snap now = this.snap()
+        if (back) { this.redos.push(now) } else { this.undos.push(now) }
+        this.put(from_.pop())
+        this.clean = this.snap()
+        this.typed = false
+        this.shut()
+        this.recolor()
+        this.changed = true
+        this.moved = true
+        this.follow = true
+        this.typedAt = time.now()
+        return true
     }
     function resize(float size) -> void {
         this.size = size
@@ -108,14 +212,14 @@ class CodeEdit {
         if (t.kind == "str") { return c.str }
         if (t.kind == "num") { return c.num }
         if (t.kind == "op") { return c.dim }
-        if (t.text in ["function", "class", "import", "from", "as", "return", "if", "else", "while", "for", "in", "break", "continue", "try", "error", "default", "throw", "var", "async", "await", "null", "true", "false", "is", "extern"]) { return c.word }
-        if (t.text in ["this", "super"]) { return c.warn }
-        if (t.text in ["float", "int", "string", "bool", "list", "dict", "void", "any", "channel"] || t.text != "" && t.text[0] >= "A" && t.text[0] <= "Z") { return c.kind }
-        return next == "(" ? c.call : c.ink
+        if (t.text in ["if", "else", "while", "for", "in", "return", "break", "continue", "try", "error", "default", "throw", "async", "await", "parallel"]) { return c.flow }
+        if (t.text in ["function", "class", "import", "from", "as", "var", "extern", "this", "super", "is", "null", "true", "false", "float", "int", "string", "bool", "list", "dict", "void", "any", "channel", "task", "print"]) { return c.word }
+        if (t.text != "" && t.text[0] >= "A" && t.text[0] <= "Z") { return c.kind }
+        return next == "(" ? c.call : c.name
     }
     function recolor() -> void {
         var c = this.ui.t
-        string look = "${this.g.cell(this.size)} ${this.size} ${c.ink} ${c.word} ${c.note} ${c.str} ${c.kind}"
+        string look = "${this.g.cell(this.size)} ${this.size} ${c.ink} ${c.word} ${c.flow} ${c.note} ${c.str} ${c.kind}"
         if (look != this.look || !this.recolorPart()) { this.recolorAll(this.lines) }
         this.look = look
         this.drawn = this.lines[0:]
@@ -205,12 +309,23 @@ class CodeEdit {
     // ---- 고치기 ----
 
     function touch() -> void {
+        if ("\n".join(this.lines) != "\n".join(this.clean.lines)) {
+            // 이어서 친 글자는 한 번에 되돌린다
+            if (!(this.typing && this.typed && time.now() - this.typedAt < 0.8)) {
+                this.undos.push(this.clean)
+                if (this.undos.len() > 300) { this.undos.pop(0) }
+            }
+            this.redos = []
+            this.typed = this.typing
+        }
+        this.typing = false
         this.drop()
         this.recolor()
         this.changed = true
         this.moved = true
         this.follow = true
         this.typedAt = time.now()
+        this.clean = this.snap()
     }
     function backward() -> bool { return this.row < this.fromRow || this.row == this.fromRow && this.col < this.fromCol }
     function selection() -> string {
@@ -255,6 +370,13 @@ class CodeEdit {
             this.col = parts[-1].len()
             this.lines[this.row] = parts[-1] + tail
         }
+    }
+    function spaces(int n) -> string {
+        string out = ""
+        for i in (1..n) {
+            if (i <= n) { out += " " }
+        }
+        return out
     }
     function indent(int row) -> string {
         string s = this.lines[row]
@@ -319,30 +441,101 @@ class CodeEdit {
 
     // ---- 제안 ----
 
+    function shut() -> void {
+        this.listed = false
+        this.asking = false
+        this.choices = []
+        this.ghost = null
+        this.ghostText = ""
+    }
+    // 커서 앞의 낱말
+    function prefix() -> string {
+        string s = this.lines[this.row]
+        int a = this.col
+        while (a > 0 && expr.isNameChar(s[a - 1])) { a -= 1 }
+        return s[a:this.col]
+    }
+    // 앞 낱말에 맞는 것: 아는 이름, 그다음 이 파일에 쓴 낱말
+    function gather(string word, string after) -> list<Hint> {
+        list<Hint> first = []
+        list<Hint> rest = []
+        dict<string:bool> seen = {}
+        string low = word.lower()
+        for h in this.hints {
+            if (h.after != after || h.name in seen || !h.name.lower().startsWith(low)) { continue }
+            seen[h.name] = true
+            if (h.name.startsWith(word)) { first.push(h) } else { rest.push(h) }
+        }
+        if (word != "") {
+            for l in this.lines {
+                int a = 0
+                for i in (0..l.len()) {
+                    if (i < l.len() && expr.isNameChar(l[i])) { continue }
+                    string w = l[a:i]
+                    a = i + 1
+                    if (w.len() < 3 || w == word || w in seen || !w.lower().startsWith(low) || w[0] >= "0" && w[0] <= "9") { continue }
+                    seen[w] = true
+                    rest.push(Hint(after, w, w, ""))
+                }
+            }
+        }
+        for h in rest { first.push(h) }
+        return first
+    }
     function suggest() -> void {
         this.ghost = null
         this.ghostText = ""
-        if (!this.helps || !this.on() || this.selected()) { return }
-        string s = this.lines[this.row]
-        if (this.col < s.len() && expr.isNameChar(s[this.col])) { return }
-        int a = this.col
-        while (a > 0 && expr.isNameChar(s[a - 1])) { a -= 1 }
-        string word = s[a:this.col]
-        if (word.len() < 2) { return }
-        string before = s[0:a]
-        if (before.trim().startsWith("//")) { return }
-        string after = before.endsWith("this.vars.") ? "vars." : (before.endsWith("this.") ? "this." : (before.endsWith(".") ? "?" : ""))
-        for h in this.hints {
-            if (h.after == after && h.name.startsWith(word) && h.text.len() > word.len()) {
-                string rest = h.text[word.len():]
-                // 뒤에 이미 괄호가 있으면 이름만 채운다
-                if (this.col < s.len() && s[this.col] == "(") { rest = h.name[word.len():] }
-                if (rest == "") { return }
-                this.ghost = h
-                this.ghostText = rest
-                return
-            }
+        if (!this.helps || !this.on() || this.selected()) {
+            this.listed = false
+            return
         }
+        string s = this.lines[this.row]
+        if (this.col < s.len() && expr.isNameChar(s[this.col])) {
+            this.listed = false
+            return
+        }
+        string word = this.prefix()
+        string before = s[0:this.col - word.len()]
+        bool member = before.endsWith(".")
+        if (before.trim().startsWith("//") || word == "" && !member && !this.asking || word != "" && word[0] >= "0" && word[0] <= "9") {
+            this.listed = false
+            return
+        }
+        string after = before.endsWith("this.vars.") ? "vars." : (before.endsWith("this.") ? "this." : (member ? "?" : ""))
+        string stem = "${this.row} ${after} ${word}"
+        if (stem != this.stem) {
+            this.stem = stem
+            this.choices = this.gather(word, after)
+            this.pick = 0
+        }
+        if (this.choices.len() == 0) {
+            this.listed = false
+            return
+        }
+        Hint h = this.choices[this.pick]
+        // 뒤에 이미 괄호가 있으면 이름만 채운다
+        string full = this.col < s.len() && s[this.col] == "(" ? h.name : h.text
+        if (full.len() > word.len() && full.startsWith(word)) {
+            this.ghost = h
+            this.ghostText = full[word.len():]
+        }
+    }
+    // 목록에서 고른 것을 넣는다. 대소문자가 다르면 앞 낱말까지 바꾼다
+    function take() -> void {
+        Hint h = this.choices[this.pick]
+        string s = this.lines[this.row]
+        string word = this.prefix()
+        string full = this.col < s.len() && s[this.col] == "(" ? h.name : h.text
+        if (!full.startsWith(word)) {
+            this.col -= word.len()
+            this.lines[this.row] = s[0:this.col] + s[this.col + word.len():]
+            this.drop()
+            word = ""
+        }
+        this.ghostText = full[word.len():]
+        this.accept()
+        this.touch()
+        this.shut()
     }
     function accept() -> void {
         string pad = this.indent(this.row)
@@ -366,19 +559,59 @@ class CodeEdit {
     function keys() -> void {
         UI u = this.ui
         for k in u.keys {
-            string action = this.map.find("code", keymap.combo(u.ctrl, u.shift, u.alt, k))
-            if (action != "") { this.command(action) }
+            string combo = keymap.combo(u.ctrl, u.shift, u.alt, k)
+            // 목록이 떠 있으면 위아래와 Enter는 목록의 것이다
+            if (this.listed && (combo == "265" || combo == "264")) {
+                int n = this.choices.len()
+                this.pick = (this.pick + (combo == "265" ? n - 1 : 1)) % n
+                this.suggest()
+                continue
+            }
+            if (this.listed && (combo == "257" || combo == "335" || combo == "258") && this.choices[this.pick].name != this.prefix()) {
+                this.take()
+                continue
+            }
+            string action = this.map.find("code", combo)
+            if (action != "") {
+                this.command(action)
+                if (!(action in ["backspace", "deleteWordLeft", "suggest"])) { this.shut() }
+            }
         }
-        if (u.typed != "" && !u.ctrl) {
-            string s = this.lines[this.row]
-            if (u.typed == "}" && !this.selected() && s[0:this.col].trim() == "" && this.col >= 4) {
+        if (u.typed != "" && !u.ctrl) { this.type(u.typed) }
+    }
+    // 글자 치기. 한 글자면 괄호와 따옴표를 짝지어 준다
+    function type(string text) -> void {
+        string s = this.lines[this.row]
+        string next = this.col < s.len() ? s[this.col] : ""
+        string open = "([{\""
+        string close = ")]}\""
+        this.typing = true
+        if (text.len() == 1 && this.selected() && text in open) {
+            // 고른 글을 감싼다
+            string inner = this.selection()
+            this.insert(text + inner + close[open.indexOf(text)])
+            this.typing = false
+        } else if (text.len() == 1 && !this.selected() && next == text && text in close) {
+            this.col += 1
+        } else {
+            if (text == "}" && !this.selected() && s[0:this.col].trim() == "" && this.col >= 4) {
                 this.lines[this.row] = s[4:]
                 this.col -= 4
                 this.drop()
             }
-            this.insert(u.typed)
-            this.touch()
+            this.insert(text)
+            bool quoted = text == "\"" && this.col >= 2 && expr.isNameChar(this.lines[this.row][this.col - 2])
+            if (text.len() == 1 && text in open && !quoted && (next == "" || next == " " || next in close)) {
+                int r = this.row
+                int c = this.col
+                this.drop()
+                this.insert(close[open.indexOf(text)])
+                this.row = r
+                this.col = c
+                this.drop()
+            }
         }
+        this.touch()
     }
 
     // 단축키 하나가 하는 일. 모르는 이름이면 false
@@ -481,19 +714,106 @@ class CodeEdit {
             this.search(true)
         } else if (what == "findNext" || what == "findPrev") {
             if (this.needle == "") { this.asked = "find" } else { this.search(what == "findNext") }
-        } else if (what in ["find", "replace", "gotoLine"]) {
+        } else if (what in ["find", "replace", "gotoLine", "closeTab", "reopenTab", "nextTab", "prevTab", "quickOpen"]) {
             this.asked = what                // 편집기가 입력 창을 띄운다
         } else if (what == "matchBracket") {
             this.matchBracket()
         } else if (what == "suggest") {
             this.helps = true
+            this.asking = true
+            this.stem = ""
             this.suggest()
+            this.listed = this.choices.len() > 0
+        } else if (what == "selectNext") {
+            // 고른 것이 없으면 낱말을 고르고, 있으면 같은 글의 다음 것
+            if (!this.selected()) {
+                this.fromRow = this.row
+                this.fromCol = this.wordLeft(this.col)
+                this.col = this.wordRight(this.fromCol)
+            } else if (this.row == this.fromRow) {
+                this.needle = this.selection()
+                this.search(true)
+            }
+        } else if (what == "format") {
+            this.format()
+        } else if (what == "expand") {
+            // 낱말, 줄, 둘러싼 괄호, 전체의 차례로 넓힌다
+            if (!this.selected()) {
+                this.fromRow = this.row
+                this.fromCol = this.wordLeft(this.col)
+                this.col = this.wordRight(this.fromCol)
+            } else {
+                int a = minInt(this.row, this.fromRow)
+                int b = maxInt(this.row, this.fromRow)
+                if (a == b && minInt(this.col, this.fromCol) > this.indent(a).len()) {
+                    this.fromRow = a
+                    this.fromCol = this.indent(a).len()
+                    this.col = this.lines[a].len()
+                } else {
+                    int pad = this.indent(a).len()
+                    while (a > 0 && (this.lines[a - 1].trim() == "" || this.indent(a - 1).len() >= pad)) { a -= 1 }
+                    while (b < this.lines.len() - 1 && (this.lines[b + 1].trim() == "" || this.indent(b + 1).len() >= pad)) { b += 1 }
+                    a = maxInt(a - 1, 0)
+                    b = minInt(b + 1, this.lines.len() - 1)
+                    this.fromRow = a
+                    this.fromCol = 0
+                    this.row = b
+                    this.col = this.lines[b].len()
+                }
+            }
+        } else if (what == "goDef") {
+            this.goDef()
         } else if (what == "codeBigger" || what == "codeSmaller") {
             this.asked = what
         } else {
             return false
         }
         return true
+    }
+
+    // 괄호의 깊이대로 들여쓰기를 다시 맞춘다. 문자열과 설명 안의 괄호는 세지 않는다
+    function format() -> void {
+        int depth = 0
+        for r in (0..this.lines.len() - 1) {
+            string body = this.lines[r].trim()
+            int drops = 0
+            while (drops < body.len() && body[drops] in "})]") { drops += 1 }
+            if (!this.inside[r]) { this.lines[r] = body == "" ? "" : this.spaces(maxInt(depth - drops, 0) * 4) + body }
+            bool quote = false
+            for i in (0..body.len() - 1) {
+                if (i >= body.len()) { break }
+                string c = body[i]
+                if (c == "\"" && (i == 0 || body[i - 1] != "\\")) { quote = !quote }
+                if (quote) { continue }
+                if (c == "/" && i + 1 < body.len() && body[i + 1] == "/") { break }
+                if (c in "{([") { depth += 1 }
+                if (c in "})]") { depth -= 1 }
+            }
+        }
+        this.col = minInt(this.col, this.lines[this.row].len())
+        this.touch()
+    }
+    // 커서의 낱말을 만든 줄(function 이름, class 이름, 변수 선언)로 간다
+    function goDef() -> void {
+        int a = this.wordLeft(this.col)
+        string word = this.lines[this.row][a:this.wordRight(a)]
+        if (word == "") { return }
+        for r in (0..this.lines.len() - 1) {
+            string s = this.lines[r]
+            for head in ["function ", "class ", "this."] {
+                int at = s.indexOf(head + word)
+                if (at < 0) { continue }
+                int end = at + head.len() + word.len()
+                if (end < s.len() && expr.isNameChar(s[end])) { continue }
+                if (head == "this." && !s[end:].trim().startsWith("=")) { continue }
+                this.row = r
+                this.col = at + head.len()
+                this.drop()
+                this.follow = true
+                this.moved = true
+                return
+            }
+        }
     }
 
     function travel(string go, bool keep) -> void {
@@ -587,6 +907,11 @@ class CodeEdit {
                 this.col = 0
             }
         }
+        // 빈 짝은 함께 지운다
+        if (what == "backspace" && this.row == this.fromRow && this.fromCol - this.col == 1) {
+            string line = this.lines[this.row]
+            if (this.fromCol < line.len() && "${line[this.col]}${line[this.fromCol]}" in ["()", "[]", "{}", "\"\""]) { this.fromCol += 1 }
+        }
         this.erase()
         this.touch()
     }
@@ -676,6 +1001,37 @@ class CodeEdit {
         }
     }
 
+    function drawList(float x, float y, float w, float h, float cx, float cy) -> void {
+        UI u = this.ui
+        var t = u.t
+        int n = this.choices.len()
+        int shown = minInt(n, 8)
+        this.listTop = maxInt(minInt(this.listTop, this.pick), this.pick - shown + 1)
+        this.listTop = maxInt(minInt(this.listTop, n - shown), 0)
+        this.listW = minFloat(360.0, w - 20.0)
+        this.listH = float(shown) * 22.0 + 6.0
+        this.listX = maxFloat(minFloat(cx - this.g.monoWidth(this.prefix(), this.size) - 28.0, x + w - this.listW - 8.0), x + 4.0)
+        // 아래에 자리가 없으면 위에 띄운다
+        this.listY = cy + this.high + this.listH + 4.0 > y + h && cy - this.listH > y ? cy - this.listH - 2.0 : cy + this.high + 2.0
+        this.g.shadow(this.listX, this.listY, this.listW, this.listH, 0.5)
+        this.g.frame(this.listX, this.listY, this.listW, this.listH, 3.0, t.panel, t.rim, 1.0)
+        for i in (0..shown - 1) {
+            Hint hint = this.choices[this.listTop + i]
+            float ry = this.listY + 3.0 + float(i) * 22.0
+            if (this.listTop + i == this.pick) { this.g.rect(this.listX + 3.0, ry, this.listW - 6.0, 22.0, 2.0, t.pick) }
+            bool call = "(" in hint.text
+            string mark = hint.text.startsWith("while ") || hint.text.startsWith("for ") ? "..." : (call ? "f" : "x")
+            this.g.mono(mark, this.listX + 9.0, ry + 4.0, 11.0, call ? t.call : t.name)
+            this.g.mono(hint.name, this.listX + 30.0, ry + 3.0, 12.0, t.ink)
+            float used = 40.0 + this.g.monoWidth(hint.name, 12.0)
+            if (hint.help != "" && this.listW - used > 40.0) {
+                string help = this.g.fit(hint.help, 11.0, false, this.listW - used - 8.0)
+                this.g.text(help, this.listX + this.listW - 8.0 - this.g.textWidth(help, 11.0, false), ry + 4.0, 11.0, t.faint)
+            }
+            u.spot("hint:" + hint.name, this.listX, ry, this.listW, 22.0)
+        }
+    }
+
     function colAt(int row, float px) -> int {
         string s = this.lines[row]
         int guess = minInt(maxInt(int(px / this.g.cell(this.size) + 0.5), 0), s.len())
@@ -698,8 +1054,23 @@ class CodeEdit {
         if (u.wheel != 0.0 && over) {
             if (u.shift) { this.x -= u.wheel * 50.0 } else { this.y -= u.wheel * 60.0 }
         }
+        // 고치기 전의 커서. 되돌리면 여기로 온다
+        this.clean.row = this.row
+        this.clean.col = this.col
+        this.clean.fromRow = this.fromRow
+        this.clean.fromCol = this.fromCol
+        bool onList = this.listed && u.over(this.listX, this.listY, this.listW, this.listH)
+        if (onList && u.pressed) {
+            int at = this.listTop + int((u.my - this.listY - 3.0) / 22.0)
+            if (at >= 0 && at < this.choices.len()) {
+                this.pick = at
+                this.suggest()
+                this.take()
+            }
+            u.pressed = false
+        }
         if (u.pressed && !over && this.on()) { u.stopEdit() }
-        if (over && (u.pressed || this.dragging) || this.dragging && u.down) {
+        if (over && !onList && (u.pressed || this.dragging) || this.dragging && u.down) {
             int r = minInt(maxInt(int((u.my - y + this.y - 6.0) / this.high), 0), this.lines.len() - 1)
             int c = this.colAt(r, u.mx - left + this.x)
             if (u.pressed) {
@@ -709,6 +1080,7 @@ class CodeEdit {
             }
             this.row = r
             this.col = c
+            if (u.pressed) { this.shut() }
             if (u.pressed && !u.shift) { this.drop() }
             if (u.double) {
                 this.fromCol = this.wordLeft(c)
@@ -718,7 +1090,10 @@ class CodeEdit {
             this.moved = true
         }
         if (!u.down) { this.dragging = false }
+        bool wrote = u.typed != "" && !u.ctrl
         if (this.on() && u.live) { this.keys() }
+        // 목록은 글을 칠 때 뜬다
+        bool opening = wrote && this.on()
         string mark = this.on() ? u.compose : ""
         if (mark != "") {
             if (this.selected()) {
@@ -728,6 +1103,8 @@ class CodeEdit {
             this.typedAt = time.now()
         }
         this.suggest()
+        if (opening && this.ghost != null) { this.listed = true }
+        if (mark != "" || !this.on()) { this.listed = false }
         if (mark != "") { this.ghost = null }
         if (this.follow) {
             this.follow = false
@@ -804,6 +1181,15 @@ class CodeEdit {
             this.g.mono("TAB", cx + gw + 13.0, cy + 4.0, 11.0, t.dim)
             this.g.text(this.ghost.help, cx + gw + 48.0, cy + 3.0, 12.0, t.faint)
         }
+        // 들여쓰기 안내선
+        float step = this.g.cell(this.size) * 4.0
+        for r in (first..last) {
+            int deep = this.indent(r).len() / 4
+            for k in (1..deep - 1) {
+                if (k > deep - 1) { break }
+                this.g.rectAlpha(left - this.x + step * float(k), base + float(r) * this.high, 1.0, this.high, 0.0, t.faint, 0.22)
+            }
+        }
         if (this.on() && int((time.now() - this.typedAt) * 2.0) % 2 == 0) { this.g.rect(cx, cy + 1.0, 2.0, this.high - 2.0, 0.0, t.bright) }
         if (this.errorLine > 0 && this.errorText != "" && this.errorLine <= this.lines.len()) {
             float ex = left - this.x + this.g.monoWidth(this.lines[this.errorLine - 1], this.size) + 18.0
@@ -811,6 +1197,7 @@ class CodeEdit {
         }
         this.g.unclip()
         this.g.unclip()
+        if (this.listed) { this.drawList(x, y, w, h, cx, cy) }
         u.scrolls["code"] = this.y
         u.scrollBar("code", x + w - 7.0, y, h, this.y, content)
     }

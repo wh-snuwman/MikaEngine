@@ -10,7 +10,12 @@ function writeBat(Session app) -> void {
     for part in app.folder.split("/")[1:] { up += "..\\" }
     // 엔진 폴더 밖의 게임이면 몇 칸 위인지로 찾을 수 없어 엔진의 자리를 그대로 적는다
     if (":" in app.folder || app.folder.startsWith("/") || app.folder.startsWith("..")) { up = files.inBatch(files.home()).replace("/", "\\") + "\\" }
-    file.write(app.folder + "/build.bat", "@echo off\r\nchcp 65001 >nul\r\ncd /d \"%~dp0\"\r\nset NoDefaultCurrentDirectoryInExePath=1\r\nif not defined MIKA_PATH set \"MIKA_PATH=${up}src\"\r\nif exist \"${up}compiler\\bin\\mika.exe\" set \"PATH=${up}compiler\\bin;%PATH%\"\r\nmika build main.mika -o game.exe\r\nif not errorlevel 1 powershell -NoProfile -Command \"\$p=(Resolve-Path 'game.exe').ProviderPath; \$b=[IO.File]::ReadAllBytes(\$p); \$b[[BitConverter]::ToInt32(\$b,60)+92]=2; [IO.File]::WriteAllBytes(\$p,\$b)\"\r\nif exist main.o del main.o\r\npause\r\n") else false
+    string bat = app.folder + "/build.bat"
+    string text = "@echo off\r\nchcp 65001 >nul\r\ncd /d \"%~dp0\"\r\nset NoDefaultCurrentDirectoryInExePath=1\r\nif not defined MIKA_PATH set \"MIKA_PATH=${up}src\"\r\nif exist \"${up}compiler\\bin\\mika.exe\" set \"PATH=${up}compiler\\bin;%PATH%\"\r\nmika build main.mika -o game.exe\r\nif not errorlevel 1 powershell -NoProfile -Command \"\$p=(Resolve-Path 'game.exe').ProviderPath; \$b=[IO.File]::ReadAllBytes(\$p); \$b[[BitConverter]::ToInt32(\$b,60)+92]=2; [IO.File]::WriteAllBytes(\$p,\$b)\"\r\nif exist main.o del main.o\r\npause\r\n"
+    // 폴더를 옮겼으면 엔진을 찾는 길이 달라진다. 사용자가 새로 쓴 것은 그대로 둔다
+    string was = file.read(bat) else ""
+    if (was == text || was != "" && !("mika build main.mika -o game.exe" in was)) { return }
+    file.write(bat, text) else false
 }
 function save(Session app) -> bool {
     app.saveAt = 0.0

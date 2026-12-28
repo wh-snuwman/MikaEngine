@@ -35,7 +35,7 @@ tap cat:표시
 wait 5
 shot sheet_values
 # 표 만들기
-tap dock:DB
+tap DB 열기
 wait 5
 shot sheet_empty
 tap +_표

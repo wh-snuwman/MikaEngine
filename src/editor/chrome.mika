@@ -1,6 +1,8 @@
 // 작업 공간 아이콘. src/assets/icons/workspace.ps1의 8열 시트와 같은 순서.
 from editor.session import Session
+from editor.ui import UI
 import editor.ai
+import editor.files
 
 function icon(Session app, int cell, float x, float y, float size, float alpha) -> void {
     app.g.imageCell(app.g.image("src/assets/icons/workspace.png"), x, y, size, size, 0.0, alpha, false, 8, 3, cell)
@@ -11,6 +13,16 @@ function tool(Session app, int cell, string name, float x, float y, bool active)
     icon(app, cell, x + 16.0, y + 16.0, 18.0, hot || active ? 1.0 : 0.77)
     app.ui.spot(name, x, y, 32.0, 32.0)
     app.ui.hint(x, y, 32.0, 32.0, name)
+    return hot && app.ui.pressed
+}
+// DB는 아이콘을 따로 그린다 (임시)
+function dbTool(Session app, float x, float y, bool active) -> bool {
+    bool hot = app.ui.over(x, y, 32.0, 32.0)
+    if (active || hot) { app.g.rect(x, y, 32.0, 32.0, app.t.round, active ? app.t.pick : app.t.soft) }
+    string ink = active || hot ? app.t.bright : app.t.dim
+    for i in (0..2) { app.g.frame(x + 8.0, y + 8.0 + float(i) * 6.0, 16.0, 5.0, 2.5, active ? app.t.pick : app.t.bg, ink, 1.0) }
+    app.ui.spot("DB 열기", x, y, 32.0, 32.0)
+    app.ui.hint(x, y, 32.0, 32.0, "DB")
     return hot && app.ui.pressed
 }
 function tab(Session app, int cell, string label, float x, float y, float width, bool on) -> bool {
@@ -58,16 +70,104 @@ function filesPanel(Session app, float x, float y, float w, float h) -> void {
     app.g.unclip()
     app.ui.scrollBar("files:" + app.scene().name, x + w - 7.0, top, height, offset, float(app.scene().objects.len()) * 25.0)
 }
+// .git/HEAD에서 지금 브랜치를 읽는다. git을 실행하지 않는다. 저장소가 아니면 ""
+function branchOf(string folder) -> string {
+    string dir = folder
+    for i in (0..8) {
+        string git = dir + "/.git"
+        string head = ""
+        if (file.isDir(git)) {
+            head = file.read(git + "/HEAD") else ""
+        } else if (file.exists(git)) {
+            // 작업 트리와 서브모듈은 .git이 다른 곳을 가리키는 파일이다
+            string to = (file.read(git) else "").trim()
+            if (to.startsWith("gitdir:")) {
+                to = to[7:].trim().replace("\\", "/")
+                head = file.read((":" in to ? to : dir + "/" + to) + "/HEAD") else ""
+            }
+        }
+        head = head.trim()
+        if (head != "") {
+            if (head.startsWith("ref: refs/heads/")) { return head[16:] }
+            return head.len() > 7 ? head[0:7] : head
+        }
+        list<string> parts = dir.split("/")
+        if (parts.len() < 2) { break }
+        dir = "/".join(parts[0:parts.len() - 1])
+    }
+    return ""
+}
+// 게임을 만드는 컴파일러의 버전. 한 번만 뒤에서 물어본다
+function compiler(Session app) -> string {
+    if (app.mikaVer != "") { return app.mikaVer }
+    if (app.mikaJob == "") {
+        bool inside = file.exists("compiler/bin/mika.exe")
+        app.mikaWhere = inside ? "내장" : "PATH"
+        app.mikaJob = files.start("mikaver", "set NoDefaultCurrentDirectoryInExePath=1\r\nif exist \"%~dp0..\\compiler\\bin\\mika.exe\" set \"PATH=%~dp0..\\compiler\\bin;%PATH%\"\r\nmika --version > \"%~dp0mikaver.txt\" 2>nul")
+        if (app.mikaJob == "") { app.mikaVer = "mika" }
+    } else if (files.finished(app.mikaJob) != "") {
+        string got = (file.read(files.work() + "/mikaver.txt") else "").trim()
+        app.mikaVer = got == "" ? "mika 없음" : got
+    }
+    return app.mikaVer == "" ? "mika" : app.mikaVer
+}
+// 상태줄의 한 칸. 오른쪽 끝이 right인 자리에 그리고 그 왼쪽 끝을 준다
+function cell(Session app, string text, float right, float y, string tip) -> float {
+    float tw = app.g.textWidth(text, 12.0, false) + 16.0
+    float x = right - tw
+    if (app.ui.over(x, y + 1.0, tw, 23.0)) { app.g.rect(x, y + 1.0, tw, 23.0, 0.0, app.t.soft) }
+    app.g.text(text, x + 8.0, y + 4.0, 12.0, app.t.dim)
+    app.ui.hint(x, y, tw, 24.0, tip)
+    return x
+}
 function status(Session app, float w, float y) -> void {
+    UI u = app.ui
     app.g.rect(0.0, y, w, 24.0, 0.0, app.t.bg)
     app.g.rect(0.0, y, w, 1.0, 0.0, app.t.line)
+    float x = 0.0
+    if (time.now() >= app.branchAt) {
+        app.branchAt = time.now() + 2.0
+        app.branch = branchOf(app.folder)
+    }
+    if (app.branch != "") {
+        string name = app.g.fit(app.branch, 12.0, false, 180.0)
+        float bw = app.g.textWidth(name, 12.0, false) + 34.0
+        if (u.over(x, y + 1.0, bw, 23.0)) { app.g.rect(x, y + 1.0, bw, 23.0, 0.0, app.t.soft) }
+        // 갈라지는 가지
+        app.g.rect(x + 12.0, y + 7.0, 1.5, 11.0, 0.0, app.t.main)
+        app.g.rect(x + 13.0, y + 13.0, 7.0, 1.5, 0.0, app.t.main)
+        app.g.rect(x + 18.5, y + 8.0, 1.5, 6.0, 0.0, app.t.main)
+        app.g.rect(x + 10.25, y + 4.5, 5.0, 5.0, 2.5, app.t.main)
+        app.g.rect(x + 10.25, y + 15.5, 5.0, 5.0, 2.5, app.t.main)
+        app.g.rect(x + 16.75, y + 5.5, 5.0, 5.0, 2.5, app.t.main)
+        app.g.text(name, x + 26.0, y + 4.0, 12.0, app.t.ink)
+        u.spot("branch", x, y, bw, 24.0)
+        u.hint(x, y, bw, 24.0, "git 브랜치. 누르면 터미널")
+        if (u.clicked(x, y, bw, 24.0)) { app.reveal("터미널") }
+        x += bw + 4.0
+    }
     int count = app.problems.len()
-    icon(app, count > 0 ? 19 : 18, 20.0, y + 12.0, 15.0, 0.9)
-    app.g.text("${count}", 33.0, y + 4.0, 12.0, count > 0 ? app.t.stop : app.t.dim)
-    if (app.ui.clicked(0.0, y, 68.0, 24.0)) { app.reveal("문제") }
-    app.ui.hint(0.0, y, 68.0, 24.0, "문제")
+    icon(app, count > 0 ? 19 : 18, x + 16.0, y + 12.0, 15.0, 0.9)
+    app.g.text("${count}", x + 29.0, y + 4.0, 12.0, count > 0 ? app.t.stop : app.t.dim)
+    if (u.clicked(x, y, 56.0, 24.0)) { app.reveal("문제") }
+    u.hint(x, y, 56.0, 24.0, "문제")
+    x += 58.0
+
+    float right = w - 6.0
+    right = cell(app, app.mikaWhere == "" ? compiler(app) : "${compiler(app)} (${app.mikaWhere})", right, y, "게임을 만드는 컴파일러")
+    if (w > 760.0) {
+        right = cell(app, "Mika", right, y, "언어")
+        right = cell(app, "UTF-8", right, y, "인코딩")
+    }
+    if (app.view > 0 && app.obj() != null) {
+        if (w > 860.0) { right = cell(app, "공백 4", right, y, "들여쓰기") }
+        int picked = app.code.selection().len()
+        string at = "줄 ${app.code.row + 1}, 열 ${app.code.col + 1}"
+        if (picked > 0) { at = at + " (${picked}자 선택)" }
+        right = cell(app, at, right, y, "커서 위치")
+    }
+
     bool news = app.status != "" && time.now() < app.statusEnd
     string saved = app.saveAt > 0.0 || app.touched ? "저장 중" : (app.unsaved ? "저장 안 됨" : "저장됨")
-    app.g.text(app.g.fit(news ? app.status : saved, 12.0, false, w - 270.0), 72.0, y + 4.0, 12.0, news ? app.t.ink : app.t.faint)
-    if (app.view > 0 && app.obj() != null) { app.g.mono("Ln ${app.code.row + 1}   Col ${app.code.col + 1}", w - 166.0, y + 5.0, 12.0, app.t.dim) }
+    if (right - x > 40.0) { app.g.text(app.g.fit(news ? app.status : saved, 12.0, false, right - x - 12.0), x + 6.0, y + 4.0, 12.0, news ? app.t.ink : app.t.faint) }
 }

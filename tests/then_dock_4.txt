@@ -21,10 +21,12 @@ tap menu:계층
 wait 3
 expect tree open
 expect seen:계층 yes
-tap 속성_표시
+tap top:창
+tap menu:속성
 wait 3
 expect fits yes
-tap 속성_표시
+tap top:창
+tap menu:속성
 wait 3
 # 가운데에 놓아도 탭으로 합쳐진다. 탭 줄에서 끌면 차례가 바뀐다
 move grip:파일 side:계층:center

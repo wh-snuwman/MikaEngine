@@ -10,7 +10,7 @@ shot dock_menu
 tap menu:기본 배치로 되돌리기
 wait 4
 expect layout ([계층/파일]|[장면/편집/콘솔+문제+터미널+AI+변수+DB]|속성)
-expect seen:콘솔 no
+expect seen:콘솔 yes
 expect fits yes
 remember
 move edge:콘솔:right edge:콘솔:right -50 0

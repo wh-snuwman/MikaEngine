@@ -54,28 +54,21 @@ shot m7_stage
 tap tab:실행
 tap set:sound
 expect set:sound off
-# 위에 보이는 이름을 누르면 바로 바뀐다. Esc는 그만두기, 다른 곳을 누르면 바뀐다
+# 파일 메뉴에서 이름을 바꾸면 폴더 이름도 함께 바뀐다
 key 256
 wait 3
-tap title
+tap top:파일
+tap menu:프로젝트 이름 바꾸기
+wait 3
+expect popup renameProject
 ctrl 65
-type 바로 바꾼 이름
+type 바꾼 이름
 key 257
-wait 3
-expect name 바로 바꾼 이름
-tap title
-type 버릴 것
-key 256
-wait 3
-expect name 바로 바꾼 이름
-press C+Z
-wait 3
-tap title
-ctrl 65
-type 눌러서 끝
-tap stage
-wait 3
-expect name 눌러서 끝
+wait 10
+expect popup
+expect name 바꾼 이름
+expect folder projects/바꾼 이름
+expect saved yes
 tap top:파일
 wait 3
 tap menu:설정...
@@ -86,8 +79,10 @@ shot m9_project
 tap field:set.name
 ctrl 65
 type 새 이름
-wait 5
+key 257
+wait 10
 expect name 새 이름
+expect folder projects/새 이름
 tap field:set.w
 ctrl 65
 type 1280

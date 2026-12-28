@@ -57,6 +57,8 @@ function shortcuts(Session app) -> void {
     if (u.key(256)) {
         if (app.popup != "") {
             app.closePopup()
+        } else if (u.focus == "code" && app.code.listed) {
+            app.code.shut()
         } else if (u.focus == "title") {
             u.dropEdit()
         } else if (u.focus != "") {
@@ -78,7 +80,20 @@ function shortcuts(Session app) -> void {
     }
     if (app.popup != "") { return }
     if (u.focus == "" || u.focus == "code") {
-        if (app.hit("undo")) { project.undo(app, true) } else if (app.hit("redo")) { project.undo(app, false) }
+        // 코드를 쓰는 중에는 글의 되돌리기가 먼저다. 글에서 더 없으면 프로젝트의 되돌리기
+        bool back = app.hit("undo")
+        if (back || app.hit("redo") || u.focus == "code" && keymap.pressed(u.ctrl, u.shift, u.keys, 90)) {
+            if (u.focus == "code" && app.code.undo(back)) {
+                // 블록에도 바로 반영한다
+                app.code.changed = false
+                app.parseAt = time.now()
+                app.touched = true
+                sync.readCode(app)
+                project.rewind(app, back)
+            } else {
+                project.undo(app, back)
+            }
+        }
         if (app.hit("build")) { player.export(app) }
         if (app.hit("side")) { hierarchy.toggleTree(app) }
         if (app.hit("save")) { transfer.saveNow(app) }
@@ -148,7 +163,7 @@ function appAct(Session app, string what) -> bool {
     if (what == "newProject") {
         app.openPopup("newProject", 0.0, 0.0)
     } else if (what == "openProject") {
-        app.openPopup("open", cx, 120.0)
+        app.openPopup("open", 0.0, 0.0)
     } else if (what == "import") {
         assets.choose_(app, "import", "불러올 프로젝트", "Mika Engine 프로젝트|*.mikaproj;*.snuw;project.mika|모든 파일|*.*", "")
     } else if (what == "export") {

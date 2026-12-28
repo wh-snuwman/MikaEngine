@@ -88,6 +88,15 @@ static class Program
     }
     static async Task<int> Go(string[] args)
     {
+        // code . 처럼 터미널에서 게임 폴더를 편집기로 연다
+        if (args.Length is 1 or 2 && args[0] == "open")
+        {
+            engine = new Engine();
+            string at = Path.GetFullPath(args.Length == 2 ? args[1] : ".");
+            if (!File.Exists(Path.Combine(at, "project.mika"))) throw new InvalidOperationException($"이 폴더에는 프로젝트가 없어요: {at}");
+            engine.OpenEditor(new Workspace(at));
+            return 0;
+        }
         string game = "", ask = "", model = "", effort = "", who = "";
         bool resume = false, once = false, boost = false;
         for (int i = 0; i < args.Length; i++)
@@ -193,7 +202,7 @@ static class Program
     }
     static void Usage()
     {
-        Screen.Line("\"Mika Engine CLI\" [게임 이름이나 폴더]   대화하며 게임 만들기\n\"Mika Engine CLI\" [게임] -c             지난 대화 이어 가기\n\"Mika Engine CLI\" [게임] -p \"부탁\"      한 번만 시키기");
+        Screen.Line("\"Mika Engine CLI\" [게임 이름이나 폴더]   대화하며 게임 만들기\n\"Mika Engine CLI\" [게임] -c             지난 대화 이어 가기\n\"Mika Engine CLI\" [게임] -p \"부탁\"      한 번만 시키기\n\"Mika Engine CLI\" open [폴더]          편집기로 열기");
         Screen.Line("  --ai claude|codex|gemini\n  --model 이름   (예: sonnet, sol, flash)\n  --effort low|medium|high|xhigh|max   --boost");
     }
     static string Where => work.Folder.StartsWith(engine.Root) ? Path.GetRelativePath(engine.Root, work.Folder) : work.Folder;
@@ -278,10 +287,40 @@ static class Program
 
     // ---- 게임 고르기 ----
     static string Projects => Path.Combine(engine.Root, "projects");
+    // 편집기와 같은 목록을 쓴다. 적는 법은 src/editor/recent.mika에 있다
+    static string Book => Path.Combine(engine.Root, @"data\projects.txt");
+    static string[] Lines() { try { return File.ReadAllLines(Book); } catch (IOException) { return []; } }
+    static List<string> Known()
+    {
+        var all = Lines().Where(l => l.Trim() != "").Select(l => Path.GetFullPath(l.Trim(), engine.Root)).ToList();
+        if (Directory.Exists(Projects)) all.AddRange(Directory.GetDirectories(Projects).OrderByDescending(Directory.GetLastWriteTimeUtc));
+        return [.. all.Distinct(StringComparer.OrdinalIgnoreCase).Where(d => File.Exists(Path.Combine(d, "project.mika")))];
+    }
+    /// 게임을 목록의 맨 위에 적는다. was는 이름을 바꾸기 전의 폴더
+    static void Note(string folder, string was = "")
+    {
+        string near = Path.GetRelativePath(engine.Root, folder);
+        string line = (near.StartsWith("..") || Path.IsPathRooted(near) ? folder : near).Replace('\\', '/');
+        bool Same(string l, string f) => f != "" && l.Trim() != "" && Path.GetFullPath(l.Trim(), engine.Root).Equals(f, StringComparison.OrdinalIgnoreCase);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Book)!);
+            File.WriteAllLines(Book, Lines().Where(l => !Same(l, folder) && !Same(l, was)).Prepend(line).Take(50));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+    /// 새 게임을 만들 폴더. 편집기에서 고른 곳
+    static string Base()
+    {
+        string kept = Path.Combine(engine.Root, @"data\place.txt");
+        try { if (File.Exists(kept) && File.ReadAllText(kept).Trim() is { Length: > 0 } at && Directory.Exists(Path.GetFullPath(at, engine.Root))) return Path.GetFullPath(at, engine.Root); } catch (IOException) { }
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Mika Projects");
+    }
     static async Task<string?> Choose()
     {
-        var all = Directory.Exists(Projects) ? Directory.GetDirectories(Projects).Where(d => File.Exists(Path.Combine(d, "project.mika"))).OrderByDescending(Directory.GetLastWriteTimeUtc).ToList() : [];
-        int at = Prompt.Pick("어떤 게임을 만들까요?", [.. all.Select(d => Path.GetFileName(d)!), "+ 새 게임"]);
+        var all = Known();
+        // 다른 폴더에 이름이 같은 게임이 있으면 폴더까지 보인다
+        int at = Prompt.Pick("어떤 게임을 만들까요?", [.. all.Select(d => all.Count(o => Path.GetFileName(o) == Path.GetFileName(d)) > 1 ? d : Path.GetFileName(d)), "+ 새 게임"]);
         return at < 0 ? null : at < all.Count ? all[at] : await Create("");
     }
     static async Task<string?> Create(string name)
@@ -290,10 +329,11 @@ static class Program
         // 나중에 바꿀 수 없으므로 먼저 묻는다
         int kind = Prompt.Pick("어떤 공간에서 움직이나요?", ["2D  평면", "3D  공간"]);
         if (kind < 0 && Screen.Keys) return null;
-        string folder = Path.Combine(Projects, name);
-        for (int n = 2; Path.Exists(folder); n++) folder = Path.Combine(Projects, $"{name} {n}");
+        string at = Base(), folder = Path.Combine(at, name);
+        for (int n = 2; Path.Exists(folder); n++) folder = Path.Combine(at, $"{name} {n}");
         Directory.CreateDirectory(folder);
         await engine.New(folder, name, kind == 1);
+        Note(folder);
         return folder;
     }
     static string Clean(string name) => string.Concat(name.Trim().Select(c => Path.GetInvalidFileNameChars().Contains(c) || c is '%' or '.' ? '_' : c));
@@ -316,6 +356,7 @@ static class Program
             Screen.Under(Screen.Red("이름을 바꾸지 못했어요. 터미널(엔진의 터미널 탭은 exit)이나 탐색기가 이 폴더를 쓰고 있으면 닫고 다시 해 주세요."));
             return;
         }
+        Note(next, from);
         foreach (string file in new[] { "sessions.json", "memos.json" })
         {
             var all = Load(file);
@@ -331,7 +372,7 @@ static class Program
     }
     static async Task<Workspace> Open(string game)
     {
-        foreach (string at in new[] { game, Path.Combine(Projects, game) })
+        foreach (string at in new[] { game, Path.Combine(Projects, game) }.Concat(Known().Where(d => Path.GetFileName(d).Equals(game, StringComparison.OrdinalIgnoreCase))))
         {
             if (!File.Exists(Path.Combine(at, "project.mika"))) continue;
             var found = new Workspace(at);

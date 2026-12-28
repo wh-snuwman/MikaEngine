@@ -94,7 +94,6 @@ function split(string kind, list<Node> kids) -> Node {
 // 처음 배치
 function fresh() -> Node {
     Node low = leaf(["콘솔", "문제", "터미널", "AI", "변수", "DB"])
-    low.closed = true
     Node n = split("row", [
         split("col", [leaf(["계층"]), leaf(["파일"])]),
         split("col", [leaf(["장면"]), leaf(["편집"]), low]),
@@ -332,6 +331,22 @@ class Layout {
         this.release()
         this.dirty = true
     }
+    // 이름 붙여 둔 배치. 지금 배치를 담거나, 담아 둔 것을 불러온다
+    function keepAs(string file_) -> bool {
+        // 이름에 한글이 있을 수 있어 바꿔 끼우지 않고 바로 쓴다
+        string text = this.written()
+        if (text == "") { return false }
+        var wrote = file.write(file_, text)
+        return !(wrote is error)
+    }
+    function use(string file_) -> void {
+        string mine = this.path
+        this.reset()
+        this.path = file_
+        this.load()
+        this.path = mine
+        this.dirty = true
+    }
     // 끌던 것을 놓는다
     function release() -> void {
         this.grab = ""
@@ -378,7 +393,8 @@ class Layout {
     function shownTabs(Node n) -> list<string> {
         list<string> out = []
         for t in n.tabs {
-            if (!this.hidden(t)) { out.push(t) }
+            // DB는 왼쪽 아이콘으로 연다. 보고 있을 때만 탭이 나온다
+            if (!this.hidden(t) && (t != "DB" || n.front == "DB" || n.tabs.len() == 1)) { out.push(t) }
         }
         return out
     }
@@ -789,6 +805,14 @@ class Layout {
     // 새 파일에 다 쓴 뒤 바꿔 끼운다. 쓰다가 꺼져도 앞의 것이 남는다
     function save() -> bool {
         this.dirty = false
+        string text = this.written()
+        if (text == "") { return false }
+        var wrote = file.write(this.path + ".new", text)
+        if (wrote is error) { return false }
+        return MoveFileExA(this.path + ".new", this.path, 1) != 0
+    }
+    // 배치를 글로
+    function written() -> string {
         dict<string:any> d = {"version": 1, "right": this.right}
         dict<string:any> sizes = {}
         for id in this.size { sizes[id] = this.size[id] }
@@ -802,11 +826,7 @@ class Layout {
             windows.push(one)
         }
         d["windows"] = windows
-        string text = json.stringify(d) else ""
-        if (text == "") { return false }
-        var wrote = file.write(this.path + ".new", text)
-        if (wrote is error) { return false }
-        return MoveFileExA(this.path + ".new", this.path, 1) != 0
+        return json.stringify(d) else ""
     }
     // 모르는 창, 두 번 나온 창, 숫자가 아닌 크기는 버린다
     function unpack(any v, dict<string:bool> used, int depth) -> Node {

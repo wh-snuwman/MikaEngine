@@ -276,7 +276,8 @@ sealed class Engine
     public void OpenEditor(Workspace w)
     {
         var info = new ProcessStartInfo(exe) { WorkingDirectory = Root, UseShellExecute = false };
-        info.ArgumentList.Add(Path.GetRelativePath(Root, w.Folder).Replace('\\', '/'));
+        string near = Path.GetRelativePath(Root, w.Folder);
+        info.ArgumentList.Add((near.StartsWith("..") || Path.IsPathRooted(near) ? w.Folder : near).Replace('\\', '/'));
         Process.Start(info)?.Dispose();
     }
 }

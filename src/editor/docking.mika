@@ -47,8 +47,8 @@ function plain(Session app, Rect r) -> void {
     float height = r.h
     // 옆으로
     float tk = minFloat(app.zoneOf("계층"), maxFloat(w * 0.23 / 206.0, 1.0))
-    float wantRight = maxFloat(l.size["right"] > 0.0 ? l.size["right"] : maxFloat(268.0, minFloat(w * 0.235, 410.0)), 268.0)
-    float wantLeft = floor(maxFloat(202.0, minFloat(w * 0.165, 286.0)) * tk)
+    float wantRight = maxFloat(l.size["right"] > 0.0 ? l.size["right"] : maxFloat(248.0, minFloat(w * 0.19, 340.0)), 248.0)
+    float wantLeft = floor(maxFloat(190.0, minFloat(w * 0.14, 250.0)) * tk)
     if (l.size["side"] > 0.0) {
         wantLeft = floor(maxFloat(minFloat(l.size["side"], r.w - (l.right ? wantRight : 0.0) - 425.0), 180.0))
         tk = minFloat(tk, maxFloat(wantLeft / 190.0, 1.0))
@@ -86,11 +86,12 @@ function plain(Session app, Rect r) -> void {
     // 장면, 편집, 아래 창
     bool tall = termview.isTerm(l.frontOf(low))
     float own = l.size[tall ? "tall" : "low"]
-    float opened = own > 0.0 ? minFloat(own, maxFloat(height - 300.0, 90.0)) : minFloat(tall ? 340.0 : 176.0, height * (tall ? 0.62 : 0.36))
+    float opened = own > 0.0 ? minFloat(own, maxFloat(height - 300.0, 90.0)) : minFloat(tall ? 340.0 : 180.0, height * (tall ? 0.62 : 0.28))
     l.strip = floor(32.0 * lowK(app, midW))
     float dock = low.shut ? l.strip : opened
     float free = height - dock - 32.0
-    float share = l.size["stage"] > 0.0 ? l.size["stage"] : (app.view == 2 ? 0.54 : 0.25)
+    // 실행 중에는 게임이 보이게 무대를 넓힌다
+    float share = l.size["stage"] > 0.0 ? l.size["stage"] : (app.running() ? 0.62 : (app.view == 2 ? 0.44 : 0.25))
     float sh = minFloat(maxFloat(32.0, floor(free * share)), maxFloat(free - 144.0, 32.0))
     float cut = r.y + 32.0 + sh
     float bottom = r.y + height
