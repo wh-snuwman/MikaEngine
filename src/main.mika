@@ -14,6 +14,7 @@ import editor.outside
 import editor.autotest
 import editor.view
 import editor.idle
+import editor.dbtool
 extern function SetFileAttributesA(string, int) -> int
 
 list<string> args = os.args()
@@ -31,6 +32,9 @@ if (args.len() > 1 && args[0] == "--check") {
     for s in problems { print(s) }
     if (problems.len() == 0) { print("문제 없음") }
     os.exit(problems.len() > 0 ? 1 : 0)
+}
+if (args.len() > 2 && args[0] == "--db") {
+    os.exit(dbtool.run(args[1].replace("\\", "/"), args[2].replace("\\", "/")) ? 0 : 1)
 }
 if (args.len() > 1 && args[0] == "--risks") {
     list<string> found = guard.risksIn(args[1].replace("\\", "/"))

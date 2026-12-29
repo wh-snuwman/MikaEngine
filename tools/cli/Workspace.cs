@@ -59,6 +59,7 @@ sealed class Workspace(string folder)
     {
         var s = new StringBuilder();
         foreach (var (path, text) in Files()) if (path is not ("main.mika" or Index)) s.Append(path).Append($"  ({text.Count(c => c == '\n')}줄)\n");
+        foreach (string other in Others()) s.Append(other).Append('\n');
         foreach (var p in Pictures()) s.Append($"소스 \"{p.Name}\"  ({(p.Sound ? "소리. playSound나 playMusic에 쓴다" : "그림. see_image로 볼 수 있음")})\n");
         return s.ToString();
     }
@@ -112,15 +113,25 @@ sealed class Workspace(string folder)
         return name;
     }
 
+    /// 되돌리기가 지켜 주는 파일
+    public static bool Tracked(string path)
+    {
+        var p = path.Replace('\\', '/').Split('/');
+        return p is ["project.mika"] || p is ["scenes", _, var f] && f.EndsWith(".mika");
+    }
+    public bool Has(string path) => File.Exists(At(path, false));
+    /// 되돌리기가 지키지 않는 그 밖의 파일. list_files에 보인다
+    IEnumerable<string> Others() => All(Folder).Select(f => Path.GetRelativePath(Folder, f).Replace('\\', '/'))
+        .Where(p => !Tracked(p) && p is not ("main.mika" or "save.txt") && !(p.Split('/')[0] is ".git" or "db" or "sources" or "images")).Take(200);
     /// 쓸 수 있는 경로만 실제 경로로 바꾼다
     string At(string path, bool write)
     {
         path = path.Replace('\\', '/');
         var parts = path.Split('/');
-        bool plain = parts.All(Plain);
-        if (!plain || path != "project.mika" && path != "main.mika" && !(parts.Length == 3 && parts[0] == "scenes" && parts[2].EndsWith(".mika")))
-            throw new ToolError($"쓸 수 없는 경로예요: {path}. project.mika 또는 scenes/장면/이름.mika 만 됩니다");
-        if (write && path == "main.mika") throw new ToolError("main.mika는 엔진이 만들어요. 고치지 않아도 됩니다");
+        if (!parts.All(Plain)) throw new ToolError($"쓸 수 없는 경로예요: {path}. 게임 폴더 안의 경로만 됩니다");
+        // engine/ 과 samples/ 는 읽기만 하는 곳이고, db/ 는 db 도구로만 고친다
+        if (write && parts[0].ToLowerInvariant() is "engine" or "samples" or "db") throw new ToolError($"쓸 수 없는 경로예요: {path}" + (parts[0].Equals("db", StringComparison.OrdinalIgnoreCase) ? ". DB는 db 도구로 고치세요" : ""));
+        if (write && path.Equals("main.mika", StringComparison.OrdinalIgnoreCase)) throw new ToolError("main.mika는 엔진이 만들어요. 고치지 않아도 됩니다");
         return Outside(path) ? throw new ToolError("바로 가기로 이어진 파일은 쓸 수 없어요: " + path) : Path.Combine(Folder, path);
     }
     /// 폴더 바깥으로 이어진 바로 가기를 거치는 경로인가
@@ -145,7 +156,7 @@ sealed class Workspace(string folder)
     {
         string at = At(path, true), before = File.Exists(at) ? File.ReadAllText(at).Replace("\r", "") : "";
         Directory.CreateDirectory(Path.GetDirectoryName(at)!);
-        text = Clean(text);
+        if (Tracked(path)) text = Clean(text);
         File.WriteAllText(at, text);
         Dirty = true;
         return (before, text);

@@ -30,6 +30,7 @@ static class Program
         new("/effort", "/생각", "생각하는 정도 바꾸기"),
         new("/boost", "/부스트", "더 빨리 답하기 켜고 끄기. 사용량을 더 쓴다", "/fast", "/빠르게"),
         new("/usage", "/사용량", "AI마다 5시간·주간 한도와 쓴 토큰 보기", "/한도"),
+        new("/permission", "/권한", "AI에게 맡기는 정도: 안전, 일반, 자동"),
         new("/plan", "/계획", "계획 모드 켜고 끄기. 파일을 고치지 않고 답만 듣기"),
         new("/login", "/로그인", "지금 AI에 로그인"),
         new("/idea", "/아이디어", "다음에 넣으면 좋을 것을 AI에게 묻기"),
@@ -97,7 +98,7 @@ static class Program
             engine.OpenEditor(new Workspace(at));
             return 0;
         }
-        string game = "", ask = "", model = "", effort = "", who = "";
+        string game = "", ask = "", model = "", effort = "", who = "", permission = "";
         bool resume = false, once = false, boost = false;
         for (int i = 0; i < args.Length; i++)
         {
@@ -108,6 +109,7 @@ static class Program
             else if (args[i] == "--ai") who = Next();
             else if (args[i] == "--model") model = Next();
             else if (args[i] == "--effort") effort = Next();
+            else if (args[i] == "--permission") permission = Next();
             else if (args[i] is "-h" or "--help") { Usage(); return 0; }
             else if (args[i].StartsWith('-') || game != "") throw new InvalidOperationException("모르는 옵션이에요: " + args[i] + "  (mikaengine --help)");
             else game = args[i];
@@ -122,7 +124,9 @@ static class Program
         tools = new Tools(engine, work);
         all = [new Claude(engine, tools), new Codex(engine, tools), new Gemini(engine, tools)];
         tools.Draw = all.OfType<Codex>().First().Draw;
+        tools.Memo = line => { Save("memos.json", work.Folder, (((string?)Load("memos.json")[work.Folder] ?? "") + "\n" + line).Trim()); };
         var saved = Load("settings.json");
+        tools.Level = LevelOf(permission != "" ? permission : (string?)saved["permission"] ?? "") ?? (permission != "" ? throw new InvalidOperationException("--permission은 safe, normal, auto 중 하나예요") : Level.Normal);
         ai = Find(who != "" ? who : (string?)saved["ai"] ?? "") ?? (who != "" ? throw new InvalidOperationException("모르는 AI예요: " + who + "  (claude, codex, gemini)") : all[0]);
         string deep = Named(efforts, effort != "" ? effort : (string?)saved["effort"] ?? "") ?? (effort != "" ? throw new InvalidOperationException("low, medium, high, xhigh, max 중 하나를 써 주세요") : "high");
         foreach (var a in all)
@@ -138,13 +142,14 @@ static class Program
             var models = await ai.Models();
             Use(ai, Named(models, model) ?? throw new InvalidOperationException("모르는 모델이에요: " + model + "  (" + string.Join(", ", models.Select(m => m.Id)) + ")"));
         }
-        prompt = new Prompt(orders) { Side = Side, Turn = Plan, Example = "예: " + examples[Random.Shared.Next(examples.Length)] };
+        prompt = new Prompt(orders) { Side = Side, Turn = Cycle, Example = "예: " + examples[Random.Shared.Next(examples.Length)] };
         Screen.Turned += () => prompt.Stale = true;      // 창 크기가 바뀌면 입력 줄도 다시 그린다
         if (resume) Resume();
         if (once) return await Say(ask) ? 0 : 1;
 
         if (ai.Find() != null && ai.Model == "") await Busy($"{ai.Program}에 연결하는 중", async _ => { await Ready(ai); return 0; });
         Head();
+        if (tools.Level == Level.Auto) Screen.Line(Screen.Red(AutoWarning));
         if (ai.Find() == null) Screen.Line(Screen.Red($"{ai.Program}가 없어요. /ai 를 입력하면 설치하거나 다른 AI를 고를 수 있어요."));
         else Look(ai);
         while (true)
@@ -200,16 +205,31 @@ static class Program
         var models = await a.Models();
         Use(a, models.Find(m => m.Id == a.Model) ?? models[0]);
     }
-    static string Foot() => (tools.ReadOnly ? Screen.Paint("38;2;90;200;220", "  ⏸ 계획 모드") : Screen.Accent("  ▶▶ 바로 고치기")) + Screen.Dim(" (shift+tab) · /도움말");
+    const string AutoWarning = "자동 권한: AI가 묻지 않고 명령 실행, 파일 삭제까지 합니다. 게임이나 웹에 숨은 지시를 따르면 컴퓨터가 상할 수 있어요.";
+    static string Foot() => (tools.ReadOnly ? Screen.Paint("38;2;90;200;220", "  ⏸ 계획 모드") : tools.Level switch
+    {
+        Level.Safe => Screen.Paint("38;2;140;200;120", "  ■ 안전"),
+        Level.Auto => Screen.Red("  ▶▶▶ 자동"),
+        _ => Screen.Accent("  ▶▶ 일반"),
+    }) + Screen.Dim(" (shift+tab) · /도움말");
     static void Plan()
     {
         tools.ReadOnly = !tools.ReadOnly;
         Screen.Foot = Foot();
     }
+    /// Shift+Tab: 일반 → 계획 → 안전 → 자동 → 일반. 한 번 눌러 바로 자동이 되지 않게 한다
+    static void Cycle()
+    {
+        if (tools.ReadOnly) { tools.ReadOnly = false; tools.Level = Level.Safe; }
+        else if (tools.Level == Level.Normal) tools.ReadOnly = true;
+        else tools.Level = tools.Level == Level.Safe ? Level.Auto : Level.Normal;
+        Screen.Foot = Foot();
+    }
+    static Level? LevelOf(string text) => text.ToLowerInvariant() switch { "safe" or "안전" => Level.Safe, "normal" or "일반" => Level.Normal, "auto" or "자동" => Level.Auto, _ => null };
     static void Usage()
     {
         Screen.Line("\"Mika Engine CLI\" [게임 이름이나 폴더]   대화하며 게임 만들기\n\"Mika Engine CLI\" [게임] -c             지난 대화 이어 가기\n\"Mika Engine CLI\" [게임] -p \"부탁\"      한 번만 시키기\n\"Mika Engine CLI\" open [폴더]          편집기로 열기");
-        Screen.Line("  --ai claude|codex|gemini\n  --model 이름   (예: sonnet, sol, flash)\n  --effort low|medium|high|xhigh|max   --boost");
+        Screen.Line("  --ai claude|codex|gemini\n  --model 이름   (예: sonnet, sol, flash)\n  --effort low|medium|high|xhigh|max   --boost\n  --permission safe|normal|auto   (-p에서는 물을 수 없어 허락이 필요한 일은 하지 않아요)");
     }
     static string Where => work.Folder.StartsWith(engine.Root) ? Path.GetRelativePath(engine.Root, work.Folder) : work.Folder;
     static readonly string[] full =
@@ -460,6 +480,7 @@ static class Program
         while (!task.IsCompleted)
         {
             bool typed = false;
+            if (tools.Pending is { } question) { Answer(question, stop); Screen.Status(what); typed = true; }
             while (Screen.Keys && Console.KeyAvailable)
             {
                 var k = Console.ReadKey(true);
@@ -472,6 +493,22 @@ static class Program
         }
         Screen.Status("");
         return await task;
+    }
+    /// AI가 허락을 구한다. 답할 사람이 없으면 거절한다
+    static void Answer(Question q, CancellationTokenSource stop)
+    {
+        Screen.Status("");
+        if (!Screen.Keys) { q.Reply(Allow.No); return; }
+        // 치던 글의 Enter가 허락이 되지 않게, 먼저 온 키는 입력 줄로 보낸다
+        Thread.Sleep(300);
+        while (Console.KeyAvailable) prompt?.Typed(Console.ReadKey(true));
+        Screen.Bare();
+        Screen.Under(Screen.Bold("허락 필요: " + q.Title));
+        foreach (string line in q.Detail.Split('\n')) Screen.Line("     " + Screen.Dim(line));
+        int at = Prompt.Pick(q.Title, ["허락", "이번에 켠 동안 이런 일은 계속 허락", "거절"]);
+        q.Reply(at == 0 ? Allow.Once : at == 1 ? Allow.Always : Allow.No);
+        Screen.Under(Screen.Dim(at is 0 or 1 ? "허락했어요" : "거절했어요"));
+        if (at < 0) Screen.Under(Screen.Dim("모두 멈추려면 Esc를 한 번 더 누르세요"));
     }
     /// 사용자가 입력 줄에 쓴 말. 적힌 경로와 링크의 그림을 함께 보낸다
     static async Task<bool> Say(string text)
@@ -720,6 +757,20 @@ static class Program
                 Usages(there);
                 break;
             case "/review": await Turn("게임 코드를 살펴보고 버그, 빠진 처리, 느려질 곳을 중요한 것부터 다섯 가지 안에서 짧게 알려 줘. 파일은 고치지 마." + (rest == "" ? "" : " 특히 이것을: " + rest)); break;
+            case "/permission":
+                Level? chosen = LevelOf(rest);
+                if (chosen == null && rest != "") { Screen.Under("안전, 일반, 자동 중 하나를 써 주세요"); break; }
+                if (chosen == null)
+                {
+                    int picked = Prompt.Pick("AI에게 얼마나 맡길까요?", ["안전   고치거나 켜는 일은 모두 먼저 허락받기", "일반   알아서 하고, 위험한 일만 허락받기", "자동   묻지 않고 모두 하기 (위험)"], (int)tools.Level);
+                    if (picked < 0) break;
+                    chosen = (Level)picked;
+                }
+                (tools.Level, tools.ReadOnly) = (chosen.Value, false);
+                Screen.Foot = Foot();
+                Save("settings.json", "permission", chosen.Value.ToString().ToLowerInvariant());
+                Screen.Under(chosen switch { Level.Safe => "안전 권한이에요. 고치거나 켜는 일은 모두 먼저 물어요.", Level.Auto => Screen.Red(AutoWarning), _ => "일반 권한이에요. 위험한 일만 먼저 물어요." });
+                break;
             case "/memo":
                 string old = (string?)Load("memos.json")[work.Folder] ?? "";
                 if (rest == "") { Screen.Under(old == "" ? "적어 둔 것이 없어요. 예: /메모 적은 항상 빨간색으로" : old); break; }

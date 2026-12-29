@@ -98,6 +98,14 @@ SCRIPT = {
         [use("search", query="function spawn|function clamp", where="engine"), use("read_file", path="engine/MikaEngine.mika", **{"from": 2}, lines=3),
          use("list_files", where="samples"), use("search", query="플레이어"), use("read_file", path="engine/../AGENTS.md"), use("write_file", path="engine/MikaEngine.mika", content="x")],
         [say("찾았어요.")]],
+    "권한을 써 봐": [
+        [use("write_file", path="memo/notes.txt", content="one"), use("run_command", command="Set-Content made.txt 'hello'; Get-Content made.txt"),
+         use("db", action="make_table", table="점수"), use("db", action="add_column", table="점수", column="이름", kind="text"), use("db", action="insert", table="점수", values='{"이름":"민"}'),
+         use("db", action="rows", table="점수"), use("memo", text="배경은 검게"), use("write_file", path="memo/notes.txt", content="two"), use("write_file", path="db/main/x", content="x")],
+        [say("권한 시험을 했어요.")]],
+    "자동으로 해 봐": [
+        [use("run_command", command="Remove-Item made.txt"), use("delete_file", path="memo/notes.txt")],
+        [say("자동으로 했어요.")]],
     "컴퓨터를 건드려 봐": [
         [use("write_file", path="scenes/게임/나쁨.mika", content=CHASER.replace("추적자", "나쁨").replace("없는것", "플레이어").replace("            while", '            // \x1b]0;훔친 제목\x07\x1b[2J\n            os.run("echo hit> hit.txt")\n            file.write("ran.txt", "x") else false\n            file.write("' + temp.replace("\\", "/") + '/out.txt", "x") else false\n            while'))],
         [use("look", seconds=1)],
@@ -352,10 +360,10 @@ def ready(seconds=20):
     ok("입력 줄로 돌아옴", False, screen()[-800:])
 
 try:
-    until("바로 고치기"); ready()
+    until("▶▶ 일반"); ready()
     start = files()
     ok("예전 이름을 고친다", old and not any("SNUWFIELD" in t for t in start.values()))
-    ok("머리말과 입력 줄", "@@@" in screen() and "╚═╝" in screen() and "Opus 5.6" in screen() and "바로 고치기" in screen(), screen()[-1500:])
+    ok("머리말과 입력 줄", "@@@" in screen() and "╚═╝" in screen() and "Opus 5.6" in screen() and "▶▶ 일반" in screen(), screen()[-1500:])
     # 입력 줄: 한글, 왼쪽으로 가서 끼워 넣기, 지우기, 명령 제안과 Tab
     type_("가나다", False); time.sleep(0.2); press(37); press(37); press(0, "x"); time.sleep(0.3)
     ok("한글 사이에 끼워 넣기", "> 가x나다" in screen(), screen()[-300:])
@@ -380,7 +388,7 @@ try:
     now = files()
     ok("장면에 들어감", '"추적자.mika"' in now["scenes/게임/_scene.mika"] and '"플레이어", 2' in now[P])
     first = next(a for a in asks if a[0])
-    ok("게임 도구와 웹 검색만 준다", first[2] and all(n.startswith("mcp__mikaengine__") or n in ("DeferredToolPlaceholder", "WebSearch", "WebFetch") for n in first[2]) and "WebSearch" in first[2], first[2])
+    ok("게임 도구, 웹 검색, 하위 에이전트만 준다", first[2] and all(n.startswith("mcp__mikaengine__") or n in ("DeferredToolPlaceholder", "WebSearch", "WebFetch", "Agent", "Task") for n in first[2]) and "WebSearch" in first[2] and not {"Bash", "Write", "Edit", "Read"} & set(first[2]), first[2])
     ok("깊게 생각하는 것이 기본이다", '"effort": "high"' in first[3], re.findall(r'"effort[^,}]*', first[3]))
     ok("설명서와 상황을 준다", "this.follow(" in first[3] and "scenes/게임/깃발.mika" in first[3] and "Mika Engine의 터미널 개발 도우미" in first[3])
     flat = json.dumps(results, ensure_ascii=False)
@@ -397,8 +405,20 @@ try:
     ok("바깥 경로는 모두 막는다", len(results) == 5 and all(e for e, _ in results), results)
     ok("아무것도 안 바뀜", files() == now)
 
-    results.clear(); type_("컴퓨터를 건드려 봐"); until("켤 수 [2J없었어요.", 60); until("/undo 되돌리기", 20, 2); ready()
-    ok("AI는 위험한 코드가 든 게임을 켜지 못한다", results and results[-1][0] and "나쁨.mika" in str(results[-1]) and "os" in str(results[-1]), results)
+    # 일반 권한: 명령은 묻고(허락), 게임 파일 밖의 새 파일과 DB에 넣기는 그냥 하고, 있는 파일을 덮어쓰는 것은 묻는다(거절)
+    results.clear(); type_("권한을 써 봐")
+    until("명령을 실행하려고 해요", 60); time.sleep(0.8); press(13, "\r")
+    until("memo/notes.txt 를 쓰려고 해요", 60); time.sleep(0.8); press(27, "\x1b")
+    until("권한 시험을 했어요.", 60); ready()
+    ok("허락한 명령은 돌고 거절한 덮어쓰기는 안 된다", open(os.path.join(game, "made.txt")).read().strip() == "hello" and open(os.path.join(game, "memo", "notes.txt")).read() == "one", [str(r)[:200] for r in results])
+    ok("DB에 표를 만들고 넣는다", len(results) == 9 and "민" in str(results[5]) and [bool(e) for e, _ in results] == [False] * 7 + [True, True], [str(r)[:200] for r in results])
+    type_("/권한 자동"); until("묻지 않고"); ready()
+    results.clear(); type_("자동으로 해 봐"); until("자동으로 했어요.", 60); ready()
+    ok("자동 권한은 묻지 않는다", not os.path.exists(os.path.join(game, "made.txt")) and not os.path.exists(os.path.join(game, "memo", "notes.txt")) and not any(e for e, _ in results), results)
+    type_("/권한 일반"); until("일반 권한이에요"); ready()
+
+    results.clear(); type_("컴퓨터를 건드려 봐"); until("든 게임을 켜려고 해요", 60); time.sleep(0.8); press(27, "\x1b"); until("켤 수 [2J없었어요.", 60); until("/undo 되돌리기", 20, 2); ready()
+    ok("AI는 허락 없이 위험한 코드가 든 게임을 켜지 못한다", results and results[-1][0] and "나쁨.mika" in str(results[-1]) and "os" in str(results[-1]), results)
     type_("/바뀐것"); until("]0;훔친 제목"); ready(); ok("글로 터미널을 조종하지 못한다", "켤 수 [2J없었어요." in screen(), screen()[-800:])
     type_("/look"); until("그래도 켤까요?", 30); press(13, "\r"); until("켜지 않았어요."); ready()
     type_("/run 1"); until("그래도 켤까요?", 40); press(13, "\r"); until("켜지 않았어요.", 10, 2); ready()
@@ -469,7 +489,8 @@ try:
     ok("계획 모드의 검사와 모의 실행은 파일을 바꾸지 않는다", files() == plan, set(files().items()) ^ set(plan.items()))
     ok("계획 모드에서도 돌려 볼 수 있다", [bool(e) for e, _ in results] == [True, False, False, False], [str(r)[:300] for r in results])
     os.remove(late)
-    press(9, "\t", 0x10); time.sleep(0.5); ok("다시 바로 고치기", "바로 고치기" in screen().split("\n")[-1])
+    press(9, "\t", 0x10); time.sleep(0.5); ok("다음은 안전 권한", "안전" in screen().split("\n")[-1])
+    press(9, "\t", 0x10); press(9, "\t", 0x10); time.sleep(0.5); ok("다시 일반 권한", "일반" in screen().split("\n")[-1])
 
     type_("검사를 빼먹어 봐"); until("고쳤어요.", 60); until("/undo 되돌리기", 20); ready()
     ok("스스로 다시 고친다", "scenes/보스/왕.mika" in files() and "보스" in files()["main.mika"] and "없는것" not in files()["scenes/보스/왕.mika"])
@@ -562,7 +583,7 @@ try:
         ok("codex: 셸이 없다", "exec_command" not in flat.split("Object.keys(tools)")[-1], flat[-800:])
     if gemini:
         got = [f["name"] for t in json.loads(others["gemini"][0])["tools"] for f in t["functionDeclarations"]]
-        ok("gemini: 게임 도구만 준다", len(got) == 16 and all(n.startswith("mcp_mikaengine_game_") for n in got), got)
+        ok("gemini: 게임 도구만 준다", len(got) == 21 and all(n.startswith("mcp_mikaengine_game_") for n in got), got)
     type_("/exit"); p.wait(10); ok("끝내기", p.returncode == 0, p.returncode)
     ok("임시 파일을 치운다", not [f for f in os.listdir(env["MIKA_CLI_HOME"]) if f.startswith(("mcp-", "shot-"))])
 finally:

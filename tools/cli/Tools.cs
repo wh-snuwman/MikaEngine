@@ -8,7 +8,7 @@ using System.Text.Json.Nodes;
 namespace MikaEngine.Cli;
 
 /// AI가 쓰는 도구. 이 프로그램 안에서 도는 MCP 서버로 내준다. 이것 말고는 아무 도구도 주지 않는다.
-sealed class Tools : IDisposable
+sealed partial class Tools : IDisposable
 {
     public Workspace Work;
     public CancellationToken Stop;
@@ -118,6 +118,7 @@ sealed class Tools : IDisposable
     }
     static JsonArray List() =>
     [
+        .. Powers(),
         Tool("list_files", "파일과 줄 수를 보여 준다. 기본은 지금 게임.", ("where", "string", "game(기본), engine(엔진 소스), samples(예제 게임)", false)),
         Tool("read_file", "파일 하나를 읽는다. 게임 파일, 또는 읽기만 되는 engine/... 과 samples/... 파일. 긴 파일은 search로 자리를 찾고 from, lines로 그 부분만 읽는다.",
             ("path", "string", "예: scenes/게임/플레이어.mika, engine/MikaEngine.mika", true), ("from", "integer", "처음 읽을 줄. 1부터", false), ("lines", "integer", "읽을 줄 수", false)),
@@ -174,6 +175,7 @@ sealed class Tools : IDisposable
                 double at = Math.Clamp(Number(args, "seconds"), 0.5, 60);
                 string keys = Text(args, "input", false);
                 Note("화면 보기", $"{at:0.#}초 뒤" + (keys == "" ? "" : $"  {keys}"));
+                await Need("sim", false, "게임을 보이지 않는 곳에서 켜 화면을 보려고 해요", $"{at:0.#}초 뒤 {keys}");
                 await Safe(on);
                 byte[] png = await engine.Look(on, at, keys, Stop);
                 Untried = 0;
@@ -186,6 +188,7 @@ sealed class Tools : IDisposable
                 double[] shots = [.. Text(args, "shots", false).Split([',', ' '], StringSplitOptions.RemoveEmptyEntries).Take(4)
                     .Select(s => double.TryParse(s, System.Globalization.CultureInfo.InvariantCulture, out double n) ? Math.Clamp(n, 0.1, seconds) : throw new ToolError("shots에는 초를 써 주세요. 예: 0.5,4"))];
                 Note("모의 실행", $"{seconds}초  {input}" + (shots.Length > 0 ? $"  화면 {shots.Length}장" : ""));
+                await Need("sim", false, "게임을 보이지 않는 곳에서 돌려 보려고 해요", $"{seconds}초 {input}");
                 if (on.Dirty) await engine.Check(on, Stop);
                 if (shots.Length == 0 && await engine.Simulate(on, seconds, input, Stop) is { } state) { Untried = 0; return Result(Words(state), false); }
                 await Safe(on);
@@ -218,8 +221,12 @@ sealed class Tools : IDisposable
     async Task Safe(Workspace on)
     {
         if (await engine.Risks(on, Stop) is not { Count: > 0 } risky) return;
-        Untried = 0;        // 해 볼 수 없는 게임이라 더 재촉하지 않는다
-        throw new ToolError("파일이나 프로그램을 다룰 수 있는 코드가 있어서 AI는 게임을 켤 수 없어요. 엔진 기능으로 바꿀 수 있으면 바꾸고(마우스 고정은 this.moveMouse(0, 0)으로 됩니다), 꼭 필요한 코드면 사용자에게 /look 을 부탁하세요:\n" + string.Join("\n", risky.Take(10)));
+        try { await Need("risky", true, "파일이나 프로그램을 다루는 코드가 든 게임을 켜려고 해요", string.Join("\n", risky.Take(10))); }
+        catch (ToolError e)
+        {
+            Untried = 0;        // 해 볼 수 없는 게임이라 더 재촉하지 않는다
+            throw new ToolError(e.Message + " 엔진 기능으로 바꿀 수 있으면 바꾸세요(마우스 고정은 this.moveMouse(0, 0)):\n" + string.Join("\n", risky.Take(10)));
+        }
     }
     static JsonObject Image(byte[] png) => new() { ["type"] = "image", ["data"] = Convert.ToBase64String(png), ["mimeType"] = "image/png" };
     static JsonObject Words(string text) => new() { ["type"] = "text", ["text"] = text };
@@ -268,7 +275,9 @@ sealed class Tools : IDisposable
     async Task<string> Do(string name, JsonObject args, Workspace on)
     {
         string path = name is "read_file" or "write_file" or "edit_file" or "delete_file" ? Text(args, "path") : "";
-        if (ReadOnly && name is not ("list_files" or "read_file" or "search" or "check" or "todo")) throw new ToolError("계획 모드라 파일을 고칠 수 없어요. 무엇을 어떻게 고칠지 말로만 정리하세요");
+        if (ReadOnly && name is not ("list_files" or "read_file" or "search" or "check" or "todo" or "read_skill") && !(name == "db" && Text(args, "action") is "tables" or "rows")) throw new ToolError("계획 모드라 파일을 고칠 수 없어요. 무엇을 어떻게 고칠지 말로만 정리하세요");
+        await Permit(name, args, path);
+        if (await Power(name, args) is { } powered) return powered;
         switch (name)
         {
             case "list_files":

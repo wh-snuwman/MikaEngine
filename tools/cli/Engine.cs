@@ -92,6 +92,19 @@ sealed class Engine
         if (code != 0) return text.StartsWith("컴파일해야 하는 게임") ? null : throw new ToolError(text);
         return Short(text);
     }
+    /// DB 표를 보거나 고친다. request는 db 도구가 받은 것 그대로다
+    public async Task<string> Database(Workspace w, string request, CancellationToken stop)
+    {
+        Directory.CreateDirectory(Work);
+        string file = Path.Combine(Work, $"db-{Environment.ProcessId}.json");
+        File.WriteAllText(file, request, new System.Text.UTF8Encoding(false));
+        try
+        {
+            var (code, text) = await Run(exe, Root, 60, stop, null, "--db", w.Folder, file);
+            return code == 0 ? Short(text) : throw new ToolError(text.Trim() == "" ? "DB를 다루지 못했어요" : text);
+        }
+        finally { File.Delete(file); }
+    }
     static string Short(string text) => text.Length > 24000 ? text[..12000] + "\n... (가운데 생략) ...\n" + text[^12000..] : text;
 
     string probed = "", probe = "";     // 돌려 보려고 컴파일해 둔 게임의 내용과 그 폴더

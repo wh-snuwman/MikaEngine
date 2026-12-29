@@ -1,0 +1,103 @@
+// CLI의 AI가 DB 표를 보고 고치는 곳 (mikaengine의 db 도구). 부탁은 JSON 파일 하나로 받고 결과는 글로 낸다
+import json
+import core.tables
+
+function textOf(dict<string:any> d, string key) -> string {
+    if (!(key in d)) { return "" }
+    any v = d[key]
+    if (v == null) { return "" }
+    if (v.kind() == "string") {
+        string s = v
+        return s
+    }
+    return json.stringify(v)
+}
+
+function show(tables.Sheet s, int most) -> void {
+    string heads = "id"
+    for c in s.columns { heads += c.kind == "num" ? "\t${c.name}(숫자)" : "\t${c.name}" }
+    print("표 ${s.name}: ${s.rows.len()}행")
+    print(heads)
+    int n = 0
+    for id in s.rows {
+        if (n == most) {
+            print("... ${s.rows.len() - most}행 더 있어요")
+            return
+        }
+        string cells = string(id)
+        for c in s.columns { cells += "\t" + s.cell(id, c.name).replace("\n", "\\n").replace("\t", " ") }
+        print(cells)
+        n += 1
+    }
+}
+
+function change(tables.TableBase b, dict<string:any> q) -> bool {
+    string action = textOf(q, "action")
+    string table = textOf(q, "table")
+    if (action == "make_table") { return b.make(table) }
+    if (action == "drop_table") { return b.drop(table) }
+    if (action == "add_column") { return b.addColumn(table, textOf(q, "column"), textOf(q, "kind") == "num" ? "num" : "text") }
+    if (action == "drop_column") { return b.dropColumn(table, textOf(q, "column")) }
+    dict<string:any> values = {}
+    var parsed = json.parse(textOf(q, "values"))
+    if (!(parsed is error)) {
+        any v = parsed
+        if (v != null && v.kind() == "dict") { values = v }
+    }
+    if (action == "insert") {
+        for k in values { b.put(k, textOf(values, k)) }
+        return b.insert(table)
+    }
+    if (action == "update" || action == "delete") {
+        if (!b.find(table, "id", "=", textOf(q, "id"))) { return false }
+        if (b.hits.len() == 0) { return b.bad("그 번호의 행이 없어요") }
+        if (action == "delete") { return b.erase() }
+        for k in values {
+            if (!b.change(k, textOf(values, k))) { return false }
+        }
+        return true
+    }
+    return b.bad("모르는 일이에요: ${action}")
+}
+
+function run(string folder, string requestFile) -> bool {
+    var parsed = json.parse(file.read(requestFile) else "")
+    if (parsed is error) {
+        print("부탁을 읽지 못했어요")
+        return false
+    }
+    any root = parsed
+    dict<string:any> q = root
+    string action = textOf(q, "action")
+    string name = textOf(q, "db")
+    if (name == "") { name = "main" }
+    // 보기만 할 때는 없는 DB를 만들지 않는다
+    if ((action == "tables" || action == "rows") && !file.isDir(folder + "/db/" + name)) {
+        print("아직 표가 없어요")
+        return true
+    }
+    tables.TableBase b = tables.TableBase(folder + "/db")
+    if (!b.open(name)) {
+        print(b.error)
+        return false
+    }
+    bool ok = true
+    if (action == "tables") {
+        for s in b.sheets { print("${s.name}: ${s.rows.len()}행, 열 ${s.columns.len()}개") }
+        if (b.sheets.len() == 0) { print("아직 표가 없어요") }
+    } else if (action == "rows") {
+        tables.Sheet s = b.need(textOf(q, "table"))
+        ok = s != null
+        if (ok) { show(s, 100) }
+    } else {
+        ok = change(b, q)
+        if (ok) { print("고쳤어요") }
+    }
+    if (!ok) { print(b.error) }
+    if (!b.close()) {
+        print(b.error)
+        ok = false
+    }
+    b.leave()
+    return ok
+}

@@ -78,11 +78,13 @@ sealed class Claude(Engine engine, Tools tools) : Ai(engine, tools)
         };
         // 기본 도구는 웹에서 찾고 읽는 것만 남기고 끈다. 파일은 게임 도구로만 만진다. 사용자의 다른 설정, 확장, 메모도 읽지 않는다
         foreach (string a in new[] { "-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages",
-            "--tools", "WebSearch,WebFetch", "--allowedTools", "mcp__mikaengine,WebSearch,WebFetch", "--permission-mode", "dontAsk", "--strict-mcp-config", "--mcp-config", Tools.Config,
+            "--tools", "WebSearch,WebFetch,Task", "--allowedTools", "mcp__mikaengine,WebSearch,WebFetch,Task", "--permission-mode", "dontAsk", "--strict-mcp-config", "--mcp-config", Tools.Config,
             "--setting-sources", "", "--disable-slash-commands", "--append-system-prompt-file", guide, "--model", Model }) info.ArgumentList.Add(a);
         if (HasEffort) { info.ArgumentList.Add("--effort"); info.ArgumentList.Add(Depth); }
         if (Boost) { info.ArgumentList.Add("--settings"); info.ArgumentList.Add("{\"fastMode\":true}"); }
         if (Session != "") { info.ArgumentList.Add("--resume"); info.ArgumentList.Add(Session); }
+        // 허락을 묻는 동안 도구가 시간 초과로 끊기지 않게 한다
+        info.Environment["MCP_TOOL_TIMEOUT"] = "3600000";
         var p = Process.Start(info)!;
         var box = Channel.CreateUnbounded<JsonNode>();
         lock (trouble) trouble.Clear();
@@ -146,7 +148,8 @@ sealed class Claude(Engine engine, Tools tools) : Ai(engine, tools)
                 string type = (string?)n["type"] ?? "";
                 if ((string?)n["session_id"] is { Length: > 0 } id) Session = id;
                 if (type == "system" && (string?)n["subtype"] == "api_retry") Screen.Status("연결을 다시 시도하는 중");
-                if (type == "stream_event" && !stopped)
+                // 하위 에이전트가 하는 말은 옮기지 않는다. 그 도구 호출은 게임 도구 쪽에서 보인다
+                if (type == "stream_event" && !stopped && n["parent_tool_use_id"] == null)
                 {
                     var e = n["event"]!;
                     string kind = (string?)e["type"] ?? "";
@@ -160,7 +163,9 @@ sealed class Claude(Engine engine, Tools tools) : Ai(engine, tools)
                 }
                 if (type == "assistant" && !stopped)
                     foreach (var b in n["message"]?["content"] as JsonArray ?? [])
-                        if ((string?)b?["type"] == "tool_use" && (string?)b["name"] is "WebSearch" or "WebFetch")
+                        if ((string?)b?["type"] == "tool_use" && (string?)b["name"] is "Task" or "Agent")
+                            Tools.Note("하위 에이전트", (string?)b!["input"]?["description"] ?? "");
+                        else if ((string?)b?["type"] == "tool_use" && (string?)b["name"] is "WebSearch" or "WebFetch")
                             Tools.Note((string?)b!["name"] == "WebSearch" ? "웹 검색" : "웹 읽기", (string?)b["input"]?["query"] ?? (string?)b["input"]?["url"] ?? "");
                 if (type == "assistant" && (string?)n["error"] is { Length: > 0 } why) failure = why;
                 if (type == "result")
