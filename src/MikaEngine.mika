@@ -509,8 +509,8 @@ function fullScreen(Game game, int window, bool on) -> void {
             game.fullX = (spot % 65536 + 32768) % 65536 - 32768
             game.fullY = (spot / 65536 + 32768) % 65536 - 32768
             SetWindowLongA(window, -16, withBits(GetWindowLongA(window, -16), [8388608, 4194304, 524288, 262144, 131072, 65536], false))
-            // 화면과 크기가 똑같으면 그래픽 드라이버가 진짜 전체 화면으로 여겨 비치지 않을 수 있다. 한 줄 넘긴다
-            SetWindowPos(window, 0, 0, 0, GetSystemMetrics(0), GetSystemMetrics(1) + 1, 52)
+            // 창이 화면을 다 덮으면(한 줄 넘겨도) 그래픽 드라이버가 뒤를 버려 검게 나온다. 너비와 높이를 1씩 남긴다
+            SetWindowPos(window, 0, 0, 0, GetSystemMetrics(0) - 1, GetSystemMetrics(1) - 1, 52)
         } else {
             graphics.setFullscreen(true)
         }
