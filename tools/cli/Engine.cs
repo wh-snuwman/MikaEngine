@@ -67,11 +67,15 @@ sealed class Engine
         if (code != 0) throw new InvalidOperationException("프로젝트를 만들지 못했어요. " + text);
         Directory.CreateDirectory(Path.Combine(folder, "sources"));
     }
+    string passed = "";      // 마지막으로 검사를 통과한 게임의 내용
     /// 새 파일을 장면에 넣고 검사한다. 문제가 없으면 빈 목록
     public async Task<List<string>> Check(Workspace w, CancellationToken stop)
     {
+        // 문제없이 검사한 뒤 아무것도 바뀌지 않았으면 다시 컴파일하지 않는다
+        if (passed != "" && passed == w.Stamp()) { w.Dirty = false; return []; }
         var (code, text) = await Run(exe, Root, 200, stop, null, "--sync", w.Folder);
         w.Dirty = false;
+        passed = code == 0 ? w.Stamp() : "";
         return code == 0 ? [] : [.. text.Split('\n').Where(l => l.Trim() != "")];
     }
     /// 컴퓨터의 파일이나 프로그램을 다룰 수 있는 코드가 있는 곳. 게임을 켜기 전에 사람에게 묻는 데 쓴다

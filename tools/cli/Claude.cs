@@ -79,7 +79,7 @@ sealed class Claude(Engine engine, Tools tools) : Ai(engine, tools)
         // 기본 도구는 웹에서 찾고 읽는 것만 남기고 끈다. 파일은 게임 도구로만 만진다. 사용자의 다른 설정, 확장, 메모도 읽지 않는다
         foreach (string a in new[] { "-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages",
             "--tools", "WebSearch,WebFetch", "--allowedTools", "mcp__mikaengine,WebSearch,WebFetch", "--permission-mode", "dontAsk", "--strict-mcp-config", "--mcp-config", Tools.Config,
-            "--setting-sources", "", "--disable-slash-commands", "--system-prompt-file", guide, "--model", Model }) info.ArgumentList.Add(a);
+            "--setting-sources", "", "--disable-slash-commands", "--append-system-prompt-file", guide, "--model", Model }) info.ArgumentList.Add(a);
         if (HasEffort) { info.ArgumentList.Add("--effort"); info.ArgumentList.Add(Depth); }
         if (Boost) { info.ArgumentList.Add("--settings"); info.ArgumentList.Add("{\"fastMode\":true}"); }
         if (Session != "") { info.ArgumentList.Add("--resume"); info.ArgumentList.Add(Session); }

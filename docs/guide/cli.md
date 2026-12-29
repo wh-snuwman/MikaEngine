@@ -1,6 +1,6 @@
 # Mika Engine CLI
 
-터미널에서 AI와 이야기하며 게임을 만듭니다. CLI 실행 파일은 .NET SDK 10 이상이 설치된 환경에서 엔진 빌드와 함께 생성됩니다. AI는 열려 있는 게임의 파일만 읽고 쓰며, 스스로 검사하고 모의 실행하고 화면을 봅니다. AI는 Claude(Claude Code), ChatGPT(Codex CLI), Gemini(Gemini CLI) 가운데 고릅니다. 설치된 공식 프로그램으로 연결하므로 로그인과 키는 그 프로그램의 것을 그대로 씁니다. Gemini CLI는 `GEMINI_API_KEY` 환경 변수가 필요합니다.
+터미널에서 AI와 이야기하며 게임을 만듭니다. CLI 실행 파일은 .NET SDK 10 이상이 설치된 환경에서 엔진 빌드와 함께 생성됩니다. AI는 열려 있는 게임의 파일만 고치고(엔진 소스와 예제 게임은 찾아 읽기만 합니다), 스스로 검사하고 모의 실행하고 화면을 봅니다. AI는 Claude(Claude Code), ChatGPT(Codex CLI), Gemini(Gemini CLI) 가운데 고릅니다. 설치된 공식 프로그램으로 연결하므로 로그인과 키는 그 프로그램의 것을 그대로 씁니다. Gemini CLI는 `GEMINI_API_KEY` 환경 변수가 필요합니다.
 
 ```powershell
 & ".\Mika Engine CLI.exe"                       # 게임을 골라 대화하기

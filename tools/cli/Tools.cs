@@ -118,8 +118,11 @@ sealed class Tools : IDisposable
     }
     static JsonArray List() =>
     [
-        Tool("list_files", "게임의 파일과 줄 수를 보여 준다."),
-        Tool("read_file", "게임 파일 하나를 읽는다.", ("path", "string", "예: scenes/게임/플레이어.mika", true)),
+        Tool("list_files", "파일과 줄 수를 보여 준다. 기본은 지금 게임.", ("where", "string", "game(기본), engine(엔진 소스), samples(예제 게임)", false)),
+        Tool("read_file", "파일 하나를 읽는다. 게임 파일, 또는 읽기만 되는 engine/... 과 samples/... 파일. 긴 파일은 search로 자리를 찾고 from, lines로 그 부분만 읽는다.",
+            ("path", "string", "예: scenes/게임/플레이어.mika, engine/MikaEngine.mika", true), ("from", "integer", "처음 읽을 줄. 1부터", false), ("lines", "integer", "읽을 줄 수", false)),
+        Tool("search", "여러 파일에서 글을 찾아 경로, 줄 번호, 그 줄을 보여 준다. 대소문자를 가리지 않는다.",
+            ("query", "string", "찾을 글. 여러 개는 a|b 처럼", true), ("where", "string", "game(기본), engine(엔진 소스), samples(예제 게임)", false)),
         Tool("write_file", "파일을 새로 만들거나 전체를 바꿔 쓴다. 이미 있는 파일을 조금 고칠 때는 edit_file을 쓴다. 새 오브젝트는 파일만 쓰면 장면에 저절로 들어간다.",
             ("path", "string", "project.mika 또는 scenes/장면/이름.mika", true), ("content", "string", "파일 전체 내용", true)),
         Tool("edit_file", "파일의 한 부분을 바꾼다. old_text는 파일에 딱 한 번 나와야 한다.",
@@ -257,6 +260,7 @@ sealed class Tools : IDisposable
 
     static string Text(JsonObject args, string name, bool need = true) =>
         args[name] is JsonValue v && v.TryGetValue(out string? s) ? s : need ? throw new ToolError($"{name}이(가) 필요해요") : "";
+    static double Optional(JsonObject args, string name, double otherwise) => args[name] == null ? otherwise : Number(args, name);
     static double Number(JsonObject args, string name) =>
         args[name] is JsonValue v && double.TryParse(v.ToString(), System.Globalization.CultureInfo.InvariantCulture, out double n) ? n : throw new ToolError($"{name}에는 숫자가 필요해요");
 
@@ -264,14 +268,21 @@ sealed class Tools : IDisposable
     async Task<string> Do(string name, JsonObject args, Workspace on)
     {
         string path = name is "read_file" or "write_file" or "edit_file" or "delete_file" ? Text(args, "path") : "";
-        if (ReadOnly && name is not ("list_files" or "read_file" or "check" or "todo")) throw new ToolError("계획 모드라 파일을 고칠 수 없어요. 무엇을 어떻게 고칠지 말로만 정리하세요");
+        if (ReadOnly && name is not ("list_files" or "read_file" or "search" or "check" or "todo")) throw new ToolError("계획 모드라 파일을 고칠 수 없어요. 무엇을 어떻게 고칠지 말로만 정리하세요");
         switch (name)
         {
             case "list_files":
-                return Work.List();
+                string area = Text(args, "where", false);
+                return area is "" or "game" ? Work.List() : new Library(engine.Root).List(area);
             case "read_file":
-                Note("읽기", path);
-                return Work.Read(path);
+                int from = (int)Optional(args, "from", 1), count = (int)Optional(args, "lines", 0);
+                Note("읽기", path + (from > 1 || count > 0 ? $"  {Math.Max(from, 1)}줄부터" : ""));
+                var library = new Library(engine.Root);
+                return Library.Part(Library.Has(path) ? library.Read(path) : Work.Read(path), from, count);
+            case "search":
+                string query = Text(args, "query"), inside = Text(args, "where", false);
+                Note("찾기", query + (inside is "" or "game" ? "" : $"  ({inside})"));
+                return Library.Search(query, inside is "" or "game" ? Work.Files().Where(f => f.Key is not ("main.mika" or "sources/index.txt")).Select(f => (f.Key, f.Value)) : new Library(engine.Root).All(inside));
             case "write_file":
             case "edit_file":
                 var (before, after) = name == "write_file" ? Work.Write(path, Text(args, "content")) : Work.Edit(path, Text(args, "old_text"), Text(args, "new_text"));

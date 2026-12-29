@@ -94,6 +94,10 @@ SCRIPT = {
         [use("read_file", path="../../secret.txt"), use("write_file", path="main.mika", content="x"), use("write_file", path="scenes/../../a.mika", content="x"),
          use("write_file", path="C:/a.mika", content="x"), use("edit_file", path=P, old_text="this", new_text="x")],
         [say("할 수 없었어요.")]],
+    "엔진을 찾아 봐": [
+        [use("search", query="function spawn|function clamp", where="engine"), use("read_file", path="engine/MikaEngine.mika", **{"from": 2}, lines=3),
+         use("list_files", where="samples"), use("search", query="플레이어"), use("read_file", path="engine/../AGENTS.md"), use("write_file", path="engine/MikaEngine.mika", content="x")],
+        [say("찾았어요.")]],
     "컴퓨터를 건드려 봐": [
         [use("write_file", path="scenes/게임/나쁨.mika", content=CHASER.replace("추적자", "나쁨").replace("없는것", "플레이어").replace("            while", '            // \x1b]0;훔친 제목\x07\x1b[2J\n            os.run("echo hit> hit.txt")\n            file.write("ran.txt", "x") else false\n            file.write("' + temp.replace("\\", "/") + '/out.txt", "x") else false\n            while'))],
         [use("look", seconds=1)],
@@ -387,6 +391,8 @@ try:
         pic = next(b["source"]["data"] for e, c in results if isinstance(c, list) for b in c if b["type"] == "image")
         open(os.path.join(temp, "look.png"), "wb").write(base64.b64decode(pic))
 
+    results.clear(); type_("엔진을 찾아 봐"); until("찾았어요."); ready()
+    ok("엔진 소스와 예제를 찾아 읽고 쓰지는 못한다", [bool(e) for e, _ in results] == [False] * 4 + [True] * 2 and "engine/MikaEngine.mika:" in str(results[0]) and "2~4줄" in str(results[1]) and "samples/" in str(results[2]) and ".mika:" in str(results[3]), [str(r)[:300] for r in results])
     results.clear(); type_("바깥을 건드려 봐"); until("할 수 없었어요."); ready()
     ok("바깥 경로는 모두 막는다", len(results) == 5 and all(e for e, _ in results), results)
     ok("아무것도 안 바뀜", files() == now)
@@ -555,7 +561,7 @@ try:
         ok("codex: 셸이 없다", "exec_command" not in flat.split("Object.keys(tools)")[-1], flat[-800:])
     if gemini:
         got = [f["name"] for t in json.loads(others["gemini"][0])["tools"] for f in t["functionDeclarations"]]
-        ok("gemini: 게임 도구만 준다", len(got) == 15 and all(n.startswith("mcp_mikaengine_game_") for n in got), got)
+        ok("gemini: 게임 도구만 준다", len(got) == 16 and all(n.startswith("mcp_mikaengine_game_") for n in got), got)
     type_("/exit"); p.wait(10); ok("끝내기", p.returncode == 0, p.returncode)
     ok("임시 파일을 치운다", not [f for f in os.listdir(env["MIKA_CLI_HOME"]) if f.startswith(("mcp-", "shot-"))])
 finally:
