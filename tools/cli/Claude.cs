@@ -192,6 +192,7 @@ sealed class Claude(Engine engine, Tools tools) : Ai(engine, tools)
         if (kind == "authentication_failed" || text.Contains("authenticate") || text.Contains("/login"))
         {
             Restart();
+            LoggedOut = true;
             return "Claude 로그인이 필요해요. /login 을 입력하면 브라우저에서 로그인할 수 있어요.";
         }
         return text;

@@ -440,6 +440,7 @@ try:
         ok("잘못된 설계도는 까닭을 알린다", [bool(e) for e, _ in results[-7:]] == [False] * 4 + [True] * 3 and "kazoo" in str(results[-3]) and "H4" in str(results[-2]), [str(r)[:200] for r in results[-7:]])
         type_("/undo"); until("되돌림  sources/index.txt", times=3); ready(); ok("넣은 소리를 되돌린다", files() == start)
         count = len(asks); type_("C:\\없는곳\\a.png 봐 줘"); until("파일이 없어요"); ready(); ok("없는 파일은 보내지 않는다", len(asks) == count)
+        ok("실패한 말은 입력 줄로 돌아온다", "> C:\\없는곳\\a.png 봐 줘" in screen(), screen()[-500:]); press(27, "\x1b"); time.sleep(0.3)
 
     told = lambda key: next((a[3] for a in asks if key in a[3] and a[0]), "")
     type_(f"http://127.0.0.1:{server.server_port}/page 페이지를 읽어 줘"); until("페이지를 읽었어요.", 40); ready()

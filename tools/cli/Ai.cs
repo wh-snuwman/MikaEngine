@@ -42,6 +42,7 @@ abstract class Ai(Engine engine, Tools tools) : IDisposable
     }
     /// 요금제 한도를 물어본다. 토큰은 쓰지 않는다
     public virtual Task Measure() => Task.CompletedTask;
+    public bool LoggedOut;      // 로그인하지 않은 것을 확인했다. 입력 줄 위에 보인다
     /// 로그인했는지. 알 수 없으면 null
     public async Task<bool?> LoggedIn()
     {
@@ -369,7 +370,7 @@ sealed class Codex(Engine engine, Tools tools) : Ai(engine, tools)
         }, stop);
         if (stop.IsCancellationRequested) return "";
         if (problem == "") problem = trouble;
-        if (Locked(problem)) return "ChatGPT 로그인이 필요해요. /login 을 입력하면 브라우저에서 로그인할 수 있어요.";
+        if (LoggedOut = Locked(problem)) return "ChatGPT 로그인이 필요해요. /login 을 입력하면 브라우저에서 로그인할 수 있어요.";
         if (problem.Contains("no rollout found")) { Session = ""; return "이어 갈 대화가 없어요. 다시 말하면 새 대화로 시작해요."; }
         return problem;
     }

@@ -66,11 +66,11 @@ sealed class Prompt(IReadOnlyList<Order> orders)
         if (k.Key == ConsoleKey.UpArrow && Empty && Later.Count > 0) { Put(Later[^1]); Later.RemoveAt(Later.Count - 1); }
         else if (Press(k) == Got.Line && done != "") Later.Add(done);
     }
-    /// 보내지 못한 말을 입력 줄로 되돌린다
-    public void Return()
+    /// 보내지 못한 말을 입력 줄로 되돌린다. failed는 AI가 손대지 못하고 실패한 방금 말
+    public void Return(string failed = "")
     {
-        if (Later.Count == 0) return;
-        Put(string.Join("\n", Later) + (Empty ? "" : "\n" + text));
+        if (failed == "" && Later.Count == 0) return;
+        Put(string.Join("\n", new[] { failed }.Concat(Later).Append(text.ToString()).Where(t => t != "")));
         Later.Clear();
     }
     void Put(string s) { text.Clear().Append(s); (at, back) = (text.Length, history.Count); }

@@ -116,6 +116,7 @@ static class Program
         Dress();
         if (game == "" && File.Exists("project.mika")) game = Environment.CurrentDirectory;
         if (game == "" && await Choose() is { } picked) game = picked;
+        if (game == "" && Screen.Keys) return 0;     // 고르다가 Esc로 그만뒀다
         if (game == "") throw new InvalidOperationException("게임을 골라 주세요. 예: mikaengine \"내 게임\"");
         work = await Open(game);
         tools = new Tools(engine, work);
@@ -154,14 +155,14 @@ static class Program
             if (line.Trim() == "") continue;
             try
             {
-                if (!line.StartsWith('/')) { if (!await Say(line)) prompt.Return(); }
+                if (!line.StartsWith('/')) { if (!await Say(line)) prompt.Return(untouched ? line : ""); }
                 else if (!await Command(line)) break;
             }
             catch (Exception e) when (e is InvalidOperationException or ToolError or IOException or JsonException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
             {
                 Screen.Status("");
                 Screen.Under(Screen.Red(e.Message));
-                prompt.Return();
+                prompt.Return(line.StartsWith('/') ? "" : line);
             }
         }
         return 0;
@@ -173,6 +174,9 @@ static class Program
     static void Look(Ai a) => _ = Task.Run(async () =>
     {
         try { await a.Models(); } catch (Exception e) when (e is InvalidOperationException or IOException or System.ComponentModel.Win32Exception) { }
+        try { if (a.Find() != null) a.LoggedOut = await a.LoggedIn() == false; }
+        catch (Exception e) when (e is InvalidOperationException or IOException or System.ComponentModel.Win32Exception) { }
+        prompt.Stale = true;
         await Measure(a);
     });
     static async Task Measure(Ai a)
@@ -184,6 +188,7 @@ static class Program
     /// 입력 줄 오른쪽 위: 모델, 생각하는 정도, 부스트, 한도
     static string Side() => string.Join(Screen.Dim(" · "), new[]
     {
+        ai.LoggedOut ? Screen.Red("로그인 필요 /login") : "",
         Screen.Dim(ai.ModelName == "" ? ai.Name : ai.ModelName), ai.HasEffort ? Screen.Dim(Label(efforts, ai.Depth)) : "",
         ai.Boost ? Screen.Dim("부스트") : "", ai.Usage.Short,
     }.Where(t => t != ""));
@@ -332,8 +337,13 @@ static class Program
     {
         var all = Known();
         // 다른 폴더에 이름이 같은 게임이 있으면 폴더까지 보인다
-        int at = Prompt.Pick("어떤 게임을 만들까요?", [.. all.Select(d => all.Count(o => Path.GetFileName(o) == Path.GetFileName(d)) > 1 ? d : Path.GetFileName(d)), "+ 새 게임"]);
-        return at < 0 ? null : at < all.Count ? all[at] : await Create("");
+        while (true)
+        {
+            int at = Prompt.Pick("어떤 게임을 만들까요?", [.. all.Select(d => all.Count(o => Path.GetFileName(o) == Path.GetFileName(d)) > 1 ? d : Path.GetFileName(d)), "+ 새 게임"]);
+            if (at < 0) return null;
+            if (at < all.Count) return all[at];
+            if (await Create("") is { } made) return made;     // 새 게임의 공간을 고르다 Esc면 목록으로 돌아온다
+        }
     }
     static async Task<string?> Create(string name)
     {
@@ -478,6 +488,7 @@ static class Program
         return (got.Pictures, got.Words);
     }
     static bool planned;        // 지난번에 계획 모드로 말했다
+    static bool untouched;      // 마지막 말은 AI가 답하지도 고치지도 못하고 실패했다
     /// AI가 말을 끝냈지만 일이 덜 끝났으면 이어서 할 말. 다 했거나 더 나아가지 못하면 null
     static string? Next(ref bool tried, ref int more, ref string mark)
     {
@@ -498,6 +509,7 @@ static class Program
     static async Task<bool> Turn(string text, IReadOnlyList<Shown>? pictures = null)
     {
         pictures ??= [];
+        untouched = false;
         var before = work.Files();
         await Ready(ai);
         string about = "";
@@ -554,9 +566,12 @@ static class Program
         if (work.Dirty) await Busy("정리하는 중", _ => engine.Check(work, default));
         var after = work.Files();
         work.Remember(before, after);
-        seen = after;
-        Remember();
         var changed = Workspace.Diff(before, after).Where(d => d.Path != "main.mika").ToList();
+        untouched = problem != "" && !stopped && said.Trim() == "" && changed.Count == 0;
+        // 실패한 말을 다시 보낼 때 파일 목록과 메모가 빠지지 않게, AI가 손댄 때만 본 것으로 친다
+        if (!untouched) seen = after;
+        if (ok) ai.LoggedOut = false;
+        Remember();
         if (said.Trim() != "")
         {
             talk.Add((true, text));
