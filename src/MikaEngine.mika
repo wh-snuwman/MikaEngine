@@ -509,8 +509,8 @@ function fullScreen(Game game, int window, bool on) -> void {
             game.fullX = (spot % 65536 + 32768) % 65536 - 32768
             game.fullY = (spot / 65536 + 32768) % 65536 - 32768
             SetWindowLongA(window, -16, withBits(GetWindowLongA(window, -16), [8388608, 4194304, 524288, 262144, 131072, 65536], false))
-            // 창이 화면을 거의 다 덮으면 그래픽 드라이버가 뒤를 버려 검게 나온다. 작업 표시줄은 비우고 덮는다
-            SetWindowPos(window, 0, 0, 0, GetSystemMetrics(0), minInt(GetSystemMetrics(17) + GetSystemMetrics(4), GetSystemMetrics(1) - 48), 52)
+            // 화면과 크기가 똑같으면 그래픽 드라이버가 진짜 전체 화면으로 여겨 비치지 않는다. 한 줄 넘긴다
+            SetWindowPos(window, 0, 0, 0, GetSystemMetrics(0), GetSystemMetrics(1) + 1, 52)
         } else {
             graphics.setFullscreen(true)
         }
@@ -726,6 +726,8 @@ function run(Game game) -> void {
     // 실행 창 블록은 따로 켠 게임에만 적용한다. 편집기의 실행(embed, log)은 그대로 둔다
     bool alone = !inside && game.logPath == ""
     bool glass = alone && game.glass()
+    // 자기 창은 제목으로 찾는데 그 함수(A)는 한글을 읽지 못한다. 영문 제목으로 열고 찾은 뒤에 바꾼다
+    if (alone) { title = "MikaGame${GetCurrentProcessId()}" }
     if (glass) { gfx.glass() }
     var g = gfx.Gfx(game.width, game.height, title, inside)
     if (!g.ok) {
@@ -748,6 +750,7 @@ function run(Game game) -> void {
         if (front == parent || GetWindow(front, 4) == parent) { SetFocus(me) }
     }
     int own = alone ? ownWindow(title) : 0
+    if (alone) { graphics.setWindowTitle(game.title) }
     string shown = "game"
     game.sound = Sound(true)
     // 시작할 때의 출력도 터미널이 열리면 보이게 쌓아 둔다
