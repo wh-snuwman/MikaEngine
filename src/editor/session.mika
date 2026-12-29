@@ -525,7 +525,14 @@ class Session {
         if (this.layout.open()) { this.layout.foldAll() } else { this.reveal(this.dock) }
     }
     function childShown() -> bool { return this.childWindow() != 0 && IsWindowVisible(this.childWindow()) != 0 }
-    // 무대가 가려지면 거기에 끼운 게임 창도 숨긴다
+    // 끼운 게임 창은 편집기 그림 위에 뜬다. 그 자리를 다른 것이 써야 하면 숨긴다
+    function covered() -> bool {
+        if (this.popup != "") {
+            var f = this.ui.face(this.popAt)
+            if ((f == null ? this.window : f.window) == this.stageWindow()) { return true }
+        }
+        return !this.big && (this.dbPage || this.layout.carry || !this.seen("장면"))
+    }
     function hideChild(bool away) -> void {
         int child = this.childWindow()
         if (child == 0 || away == this.childAway) { return }

@@ -125,7 +125,8 @@ class Editor : Session {
             floats.sync(this)
             u.turn(u.faces[0])
             stageview.refreshPreview(this)
-            dbview.page(this, 0.0, top, w, bottom - top)
+            dbview.page(this, 44.0, top, w - 44.0, bottom - top)
+            this.rail(top, bottom, false)
         } else {
             // 끌기로 배치가 바뀌었으면 이번 프레임부터 새 자리에 그린다
             docking.steer(this, docking.room(this, w, top, bottom))
@@ -181,32 +182,7 @@ class Editor : Session {
                 if (this.popup == "" && !u.away()) { this.tip() }
             }
             u.turn(u.faces[0])
-            this.g.rect(0.0, top, 44.0, bottom - top, 0.0, this.t.bg)
-            bool gits = this.side == "git" && tree
-            if (chrome.tool(this, 0, tree && !gits ? "접기" : "계층 열기", 6.0, top + 4.0, tree && !gits)) {
-                // 다른 탭 뒤에 있거나 git을 보고 있으면 닫지 않고 꺼낸다
-                if (gits) { this.side = "files" } else if (tree) { hierarchy.toggleTree(this) } else {
-                    this.side = "files"
-                    this.reveal("계층")
-                }
-            }
-            // 오브젝트와 소스는 한 창에서 다룬다. 실행 중에는 소스만 연다
-            if (chrome.tool(this, 1, "에셋 (오브젝트와 소스)", 6.0, top + 44.0, this.popup == "objects")) {
-                if (this.running()) { objectbox.openSources(this) } else { objectbox.openObjects(this) }
-            }
-            if (chrome.dbTool(this, 6.0, top + 84.0, false)) {
-                u.stopEdit()
-                this.dbPage = true
-            }
-            if (chrome.gitTool(this, 6.0, top + 124.0, gits)) {
-                if (gits) { this.side = "files" } else {
-                    u.stopEdit()
-                    this.side = "git"
-                    this.reveal("계층")
-                    gitbox.refresh(this)
-                }
-            }
-            if (chrome.tool(this, 5, "환경 설정", 6.0, bottom - 38.0, false)) { this.openPopup("settings", 42.0, top) }
+            this.rail(top, bottom, tree)
             docking.lines(this, this.layout.boards[0])
             docking.ghost(this, this.layout.boards[0])
         }
@@ -234,6 +210,42 @@ class Editor : Session {
         if (this.saveAt > 0.0 && now > this.saveAt) { saving.save(this) }
         project.watch(this)
         if (this.layout.dirty && !u.down) { this.keepLayout() }
+    }
+    // 왼쪽 아이콘 바. DB 화면에서도 남고, 다른 곳으로 가면 DB 화면은 닫힌다
+    function rail(float top, float bottom, bool tree) -> void {
+        UI u = this.ui
+        bool db = this.dbPage
+        this.g.rect(0.0, top, 44.0, bottom - top, 0.0, this.t.bg)
+        bool gits = this.side == "git" && tree
+        if (chrome.tool(this, 0, tree && !gits ? "접기" : "계층 열기", 6.0, top + 4.0, tree && !gits)) {
+            // 다른 탭 뒤에 있거나 git을 보고 있으면 닫지 않고 꺼낸다
+            if (db) { dbview.close(this) }
+            if (gits) { this.side = "files" } else if (tree) { hierarchy.toggleTree(this) } else {
+                this.side = "files"
+                this.reveal("계층")
+            }
+        }
+        // 오브젝트와 소스는 한 창에서 다룬다. 실행 중에는 소스만 연다
+        if (chrome.tool(this, 1, "에셋 (오브젝트와 소스)", 6.0, top + 44.0, this.popup == "objects")) {
+            if (db) { dbview.close(this) }
+            if (this.running()) { objectbox.openSources(this) } else { objectbox.openObjects(this) }
+        }
+        if (chrome.dbTool(this, 6.0, top + 84.0, db)) {
+            if (db) { dbview.close(this) } else {
+                u.stopEdit()
+                this.dbPage = true
+            }
+        }
+        if (chrome.gitTool(this, 6.0, top + 124.0, gits)) {
+            if (db) { dbview.close(this) }
+            if (gits) { this.side = "files" } else {
+                u.stopEdit()
+                this.side = "git"
+                this.reveal("계층")
+                gitbox.refresh(this)
+            }
+        }
+        if (chrome.tool(this, 5, "환경 설정", 6.0, bottom - 38.0, false)) { this.openPopup("settings", 42.0, top) }
     }
     function keepLayout() -> void {
         if (!this.layout.save()) { this.say("창 배치를 저장하지 못했어요") }

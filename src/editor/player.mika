@@ -349,7 +349,7 @@ function pollRun(Session app) -> void {
             MoveWindow(child, int(app.sx * k), int(app.sy * k), int(app.sw * k), int(app.sh * k), 1)
         }
     }
-    app.hideChild(!app.big && (app.layout.carry || !app.seen("장면")))
+    app.hideChild(app.covered())
     string end = files.finished(app.runDone)
     if (end != "") {
         app.runDone = ""

@@ -16,6 +16,18 @@ expect native yes
 shot 17_embedded
 expect playing yes
 expect console mika
+# 팝업과 DB 화면은 끼운 게임에 가리지 않고, DB 화면에서도 왼쪽 바가 남는다
+tap 에셋 (오브젝트와 소스)
+until childshown no
+shot 17_popup
+press ESC
+until childshown yes
+tap DB 열기
+until childshown no
+shot 17_db
+tap DB 열기
+until childshown yes
+expect native yes
 # 무대가 다른 탭 뒤로 가면 끼운 게임 창도 숨고, 돌아오면 다시 보인다. 게임은 계속 돈다
 until childshown yes
 press C+3
