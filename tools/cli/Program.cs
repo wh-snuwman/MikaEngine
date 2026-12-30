@@ -30,6 +30,7 @@ static class Program
         new("/effort", "/생각", "생각하는 정도 바꾸기"),
         new("/boost", "/부스트", "더 빨리 답하기 켜고 끄기. 사용량을 더 쓴다", "/fast", "/빠르게"),
         new("/usage", "/사용량", "AI마다 5시간·주간 한도와 쓴 토큰 보기", "/한도"),
+        new("/mic", "/마이크", "말로 입력하기 (윈도우 음성 입력). F2도 된다"),
         new("/permission", "/권한", "AI에게 맡기는 정도: 안전, 일반, 자동"),
         new("/plan", "/계획", "계획 모드 켜고 끄기. 파일을 고치지 않고 답만 듣기"),
         new("/login", "/로그인", "지금 AI에 로그인"),
@@ -633,7 +634,7 @@ static class Program
             case "/help":
                 foreach (var o in orders) Screen.Line("  " + Screen.Accent(Screen.Pad(o.Name, 11) + Screen.Pad(o.Hangul, 13)) + Screen.Dim(o.Help));
                 Screen.Line();
-                Screen.Line(Screen.Dim("  줄바꿈 \\+Enter · 멈추기 Esc · 끝내기 Ctrl+C 두 번"));
+                Screen.Line(Screen.Dim("  줄바꿈 \\+Enter · 멈추기 Esc · 끝내기 Ctrl+C 두 번 · 말로 입력 F2\n  고르기 Shift+화살표, 모두 Ctrl+A · 복사 Ctrl+C · 잘라내기 Ctrl+X · 붙여넣기 Ctrl+V · 되돌리기 Ctrl+Z"));
                 Screen.Line(Screen.Dim("  그림, 영상, 링크는 말에 함께 쓰거나 끌어다 놓기"));
                 break;
             case "/play":
@@ -757,6 +758,9 @@ static class Program
                 Usages(there);
                 break;
             case "/review": await Turn("게임 코드를 살펴보고 버그, 빠진 처리, 느려질 곳을 중요한 것부터 다섯 가지 안에서 짧게 알려 줘. 파일은 고치지 마." + (rest == "" ? "" : " 특히 이것을: " + rest)); break;
+            case "/mic":
+                Screen.Under(Desk.Dictate() ? "음성 입력을 열었어요. 말하면 입력 줄에 들어와요. 안 뜨면 Win+H를 직접 누르세요." : "음성 입력을 열지 못했어요. Win+H를 직접 누르세요.");
+                break;
             case "/permission":
                 Level? chosen = LevelOf(rest);
                 if (chosen == null && rest != "") { Screen.Under("안전, 일반, 자동 중 하나를 써 주세요"); break; }

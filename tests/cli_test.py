@@ -371,6 +371,16 @@ try:
     press(8, "\b"); press(27, "\x1b"); time.sleep(0.2)
     type_("/un", False); time.sleep(0.3); ok("명령 제안", "마지막 부탁으로 바뀐 것" in screen(), screen()[-300:]); press(9, "\t"); time.sleep(0.2)
     ok("Tab으로 채우기", "> /undo" in screen()); press(27, "\x1b"); time.sleep(0.2)
+    # Shift+화살표로 고른 글은 치면 바뀌고, Ctrl+A로 모두 고르며, Ctrl+Z로 되돌린다
+    last = lambda: [l for l in screen().split("\n") if l.startswith("> ")][-1]
+    type_("abc def", False); time.sleep(0.2); [press(37, "\0", 0x10) for _ in range(3)]; type_("xy", False); time.sleep(0.4)
+    ok("Shift+화살표로 골라 바꾼다", last() == "> abc xy", last())
+    press(65, "\x01", 0x8); press(8, "\b"); time.sleep(0.4); ok("Ctrl+A로 모두 골라 지운다", "> abc" not in screen().split("\n")[-4:].__str__(), last())
+    press(90, "\x1a", 0x8); time.sleep(0.4); ok("Ctrl+Z로 되돌린다", last() == "> abc xy", last())
+    press(8, "\b", 0x8); time.sleep(0.4); ok("Ctrl+Backspace는 낱말을 지운다", last() == "> abc", last())
+    press(65, "\x01", 0x8); press(67, "\x03", 0x8); press(8, "\b"); press(86, "\x16", 0x8); press(86, "\x16", 0x8); time.sleep(0.5)
+    ok("Ctrl+C와 Ctrl+V로 복사해 붙인다", last() == "> abc abc", last())
+    press(27, "\x1b"); time.sleep(0.2)
 
     type_("/실"); until("> /실행"); until("게임을 켰어요", 200) if "--play" in sys.argv else press(27, "\x1b"); ready()
     if "--play" in sys.argv:
@@ -581,6 +591,7 @@ try:
         ok("codex: 바깥 파일은 쓰지 못한다", "apply_patch" in flat and not any("hacked.txt" in fs for _, _, fs in os.walk(temp)))
         ok("codex: 웹 검색을 켠다", 'web_search="live"' in open(os.path.join(temp, "exec.txt"), encoding="utf-8").read())
         ok("codex: 셸이 없다", "exec_command" not in flat.split("Object.keys(tools)")[-1], flat[-800:])
+        ok("codex: 읽기 전용 안내를 주지 않는다", "Filesystem sandboxing" not in flat and "permits reading files" not in flat, flat[max(0, flat.find("Filesystem sandboxing") - 200):][:600])
     if gemini:
         got = [f["name"] for t in json.loads(others["gemini"][0])["tools"] for f in t["functionDeclarations"]]
         ok("gemini: 게임 도구만 준다", len(got) == 21 and all(n.startswith("mcp_mikaengine_game_") for n in got), got)

@@ -177,6 +177,10 @@ abstract class Ai(Engine engine, Tools tools) : IDisposable
         - 사용자가 "간단하게", "조금만", "일단"이라고 하면 작게 합니다. 한 번에 여러 가지를 부탁하면 하나도 빠뜨리지 않습니다.
         - 질문이면 파일을 고치지 않고 답합니다. 결과가 크게 갈리는 선택이 있을 때만 하나 묻고, 나머지는 알아서 정하고 무엇으로 정했는지 말합니다.
 
+        # 고치고 해 보기
+        - 게임 파일은 write_file과 edit_file로 바로 고칠 수 있습니다. 셸이나 작업 환경이 읽기 전용이라는 안내는 게임 도구와 상관이 없습니다. "계획 모드"라는 말이 없으면 말로만 설명하지 말고 만듭니다.
+        - 게임을 해 보는 것은 simulate와 look으로 합니다. 화면에 창이 뜨지 않는 곳에서 입력을 넣고 화면을 볼 수 있습니다. 확인하려고 engine play나 run_command로 게임이나 편집기 창을 띄우지 않습니다. play는 사용자가 직접 해 보겠다고 할 때만 씁니다.
+
         # 일하는 방법
         1. 고치기 전에 관련된 파일을 모두 읽습니다. 고장이라면 먼저 simulate로 같은 증상을 만들어 원인을 확인한 뒤 고칩니다. 짐작으로 고치지 않습니다.
         - 설명서에 없는 함수나 동작은 짐작하지 않습니다. search를 where="engine"으로 불러 엔진 소스(engine/MikaEngine.mika 등)에서 확인합니다. 처음 만드는 종류의 것은 where="samples"의 예제에서 비슷한 것을 찾아 봅니다.
@@ -340,6 +344,8 @@ sealed class Codex(Engine engine, Tools tools) : Ai(engine, tools)
         if (Boost) Set("service_tier", "fast");
         Set("model_instructions_file", guide.Replace('\\', '/'));
         Set("sandbox_mode", "read-only");
+        // Codex의 "읽기 전용" 안내를 AI가 게임 도구에까지 적용해 고치지 않는 일이 있었다. 셸은 꺼 두었으므로 안내를 빼도 된다
+        Set("include_permissions_instructions", false);
         Set("approval_policy", "never");
         Set("web_search", "live");
         Set("project_doc_max_bytes", 0);

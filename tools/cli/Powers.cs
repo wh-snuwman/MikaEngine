@@ -13,7 +13,7 @@ sealed partial class Tools
     [
         Tool("run_command", "게임 폴더에서 PowerShell 명령을 돌리고 출력을 돌려준다. git도 된다. 끝나지 않는 프로그램이나 입력을 기다리는 명령은 쓰지 않는다.",
             ("command", "string", "PowerShell 명령", true), ("seconds", "integer", "기다릴 시간. 기본 120, 600까지", false)),
-        Tool("engine", "엔진 명령. play(게임 창 켜기), stop(켠 게임 끄기), build(exe 만들기), undo(지난 부탁으로 바뀐 것 되돌리기), redo(다시 하기). 사용자가 바랄 때만 쓴다.",
+        Tool("engine", "엔진 명령. play(사용자가 직접 해 보도록 화면에 게임 창 켜기. 확인에는 simulate를 쓴다), stop(켠 게임 끄기), build(exe 만들기), undo(지난 부탁으로 바뀐 것 되돌리기), redo(다시 하기). 사용자가 바랄 때만 쓴다.",
             ("action", "string", "play, stop, build, undo, redo 중 하나", true)),
         Tool("db", "게임의 DB 표를 보고 고친다. 게임이 켜져 있으면 잠겨 있다.",
             ("action", "string", "tables, rows, make_table, drop_table, add_column, drop_column, insert, update, delete", true), ("table", "string", "표 이름", false), ("db", "string", "DB 이름. 기본 main", false),
@@ -46,7 +46,7 @@ sealed partial class Tools
                 switch (action)
                 {
                     case "play":
-                        await Need("play", false, "게임 창을 켜려고 해요", Work.Name);
+                        await Need("play", true, "화면에 게임 창을 켜려고 해요", Work.Name);
                         await Safe(Work);
                         Note("게임 켜기");
                         await engine.Play(Work, Stop);

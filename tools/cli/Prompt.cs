@@ -73,30 +73,107 @@ sealed class Prompt(IReadOnlyList<Order> orders)
         Put(string.Join("\n", new[] { failed }.Concat(Later).Append(text.ToString()).Where(t => t != "")));
         Later.Clear();
     }
-    void Put(string s) { text.Clear().Append(s); (at, back) = (text.Length, history.Count); }
+    void Put(string s) { text.Clear().Append(s); (at, back, mark) = (text.Length, history.Count, -1); }
+
+    // ---- 고르기와 되돌리기 ----
+    int mark = -1;      // 고르기 시작한 자리. 고른 것이 없으면 -1
+    readonly Stack<(string Text, int At)> before = new(), after = new();
+    bool typing;        // 글자를 이어서 치는 중. 되돌리면 한꺼번에 지워진다
+    (int From, int To) Chosen => mark < 0 || mark == at ? (at, at) : (Math.Min(mark, at), Math.Max(mark, at));
+    bool Picked => Chosen.From != Chosen.To;
+    void Keep(bool letter = false)
+    {
+        if (!letter || !typing) before.Push((text.ToString(), at));
+        typing = letter;
+        after.Clear();
+    }
+    void Back(Stack<(string Text, int At)> from, Stack<(string Text, int At)> to)
+    {
+        if (!from.TryPop(out var s)) return;
+        to.Push((text.ToString(), at));
+        text.Clear().Append(s.Text);
+        (at, mark, typing) = (Math.Min(s.At, text.Length), -1, false);
+    }
+    /// 고른 것을 지운다. 지웠으면 참
+    bool Cut()
+    {
+        var (from, to) = Chosen;
+        mark = -1;
+        if (from == to) return false;
+        text.Remove(from, to - from);
+        at = from;
+        return true;
+    }
+    void Insert(string s)
+    {
+        Keep(s.Length == 1 && !Picked && !char.IsWhiteSpace(s[0]));
+        Cut();
+        text.Insert(at, s);
+        at += s.Length;
+    }
+    int Left(int i) => Math.Max(0, i - (Pair(text, i - 1) ? 2 : 1));
+    int Right(int i) => Math.Min(text.Length, i + (Pair(text, i + 1) ? 2 : 1));
+    int WordLeft(int i)
+    {
+        while (i > 0 && char.IsWhiteSpace(text[i - 1])) i--;
+        while (i > 0 && !char.IsWhiteSpace(text[i - 1])) i--;
+        return i;
+    }
+    int WordRight(int i)
+    {
+        while (i < text.Length && !char.IsWhiteSpace(text[i])) i++;
+        while (i < text.Length && char.IsWhiteSpace(text[i])) i++;
+        return i;
+    }
+    int LineStart(int i) { while (i > 0 && text[i - 1] != '\n') i--; return i; }
+    int LineEnd(int i) { while (i < text.Length && text[i] != '\n') i++; return i; }
+    /// 윗줄이나 아랫줄의 같은 칸. 그런 줄이 없으면 -1
+    int Line(int i, bool up)
+    {
+        int start = LineStart(i), end = LineEnd(i), col = i - start;
+        if (up) return start == 0 ? -1 : Math.Min(LineStart(start - 1) + col, start - 1);
+        return end == text.Length ? -1 : Math.Min(end + 1 + col, LineEnd(end + 1));
+    }
+    /// 커서를 옮긴다. Shift를 누르고 있으면 고른다
+    void Move(int to, bool shift)
+    {
+        if (!shift) mark = -1;
+        else if (mark < 0) mark = at;
+        at = to;
+        typing = false;
+    }
 
     Got Press(ConsoleKeyInfo k)
     {
         bool ctrl = (k.Modifiers & ConsoleModifiers.Control) != 0, alt = (k.Modifiers & ConsoleModifiers.Alt) != 0;
+        bool shift = (k.Modifiers & ConsoleModifiers.Shift) != 0;
         bool wasLeaving = leaving, moved = false;
         var hit = Hints(text.ToString());
         leaving = false;
-        if (ctrl && k.Key == ConsoleKey.C || k.Key == ConsoleKey.Escape)
+        if (ctrl && !alt && k.Key is ConsoleKey.C or ConsoleKey.X && Picked)
+        {
+            var (from, to) = Chosen;
+            Desk.Copy(text.ToString(from, to - from));
+            if (k.Key == ConsoleKey.X) { Keep(); Cut(); }
+        }
+        else if (k.Key == ConsoleKey.Escape && Picked) mark = -1;
+        else if (ctrl && k.Key == ConsoleKey.C || k.Key == ConsoleKey.Escape)
         {
             if (text.Length == 0 && ctrl)
             {
                 if (wasLeaving) return Got.Quit;
                 leaving = true;
             }
+            if (text.Length > 0) Keep();
             text.Clear();
-            at = 0;
+            (at, mark) = (0, -1);
         }
         else if (ctrl && k.Key == ConsoleKey.D && text.Length == 0) return Got.Quit;
         else if (k.Key == ConsoleKey.Enter || k.KeyChar is '\r' or '\n')
         {
             // 붙여 넣은 글은 줄바꿈 뒤에 글자가 바로 이어진다
-            if (ctrl || alt || (k.Modifiers & ConsoleModifiers.Shift) != 0 || k.KeyChar == '\n' || Console.KeyAvailable) text.Insert(at++, '\n');
-            else if (at > 0 && text[at - 1] == '\\') text[at - 1] = '\n';
+            if (ctrl || alt || shift || k.KeyChar == '\n' || Console.KeyAvailable) Insert("\n");
+            else if (at > 0 && text[at - 1] == '\\') (text[at - 1], mark) = ('\n', -1);
             else
             {
                 // 명령을 다 쓰지 않았으면 고른 것으로 한다
@@ -108,37 +185,62 @@ sealed class Prompt(IReadOnlyList<Order> orders)
                 done = text.ToString().Trim();
                 if (done != "" && (history.Count == 0 || history[^1] != done)) history.Add(done);
                 Put("");
+                before.Clear();
+                after.Clear();
+                typing = false;
                 pick = 0;
                 return Got.Line;
             }
         }
-        else if (k.Key == ConsoleKey.Tab && (k.Modifiers & ConsoleModifiers.Shift) != 0) Turn();
+        else if (k.Key == ConsoleKey.F2) Desk.Dictate();
+        else if (k.Key == ConsoleKey.Tab && shift) Turn();
         else if (k.Key == ConsoleKey.Tab)
         {
-            if (hit.Count > 0) { text.Clear().Append(hit[pick].Name).Append(' '); at = text.Length; }
+            if (hit.Count > 0) { Keep(); text.Clear().Append(hit[pick].Name).Append(' '); (at, mark) = (text.Length, -1); }
         }
-        else if (hit.Count > 0 && k.Key is (ConsoleKey.UpArrow or ConsoleKey.DownArrow))
+        else if (hit.Count > 0 && !shift && k.Key is (ConsoleKey.UpArrow or ConsoleKey.DownArrow))
         {
             pick = (pick + (k.Key == ConsoleKey.UpArrow ? hit.Count - 1 : 1)) % hit.Count;
             moved = true;
         }
-        else if (k.Key == ConsoleKey.Backspace) { if (at > 0) { int n = Pair(text, at - 1) ? 2 : 1; at -= n; text.Remove(at, n); } }
-        else if (k.Key == ConsoleKey.Delete) { if (at < text.Length) text.Remove(at, Pair(text, at + 1) ? 2 : 1); }
-        else if (k.Key == ConsoleKey.LeftArrow) at = Math.Max(0, at - (Pair(text, at - 1) ? 2 : 1));
-        else if (k.Key == ConsoleKey.RightArrow) at = Math.Min(text.Length, at + (Pair(text, at + 1) ? 2 : 1));
-        else if (k.Key == ConsoleKey.Home || ctrl && k.Key == ConsoleKey.A) at = 0;
-        else if (k.Key == ConsoleKey.End || ctrl && k.Key == ConsoleKey.E) at = text.Length;
-        else if (ctrl && k.Key == ConsoleKey.U) { text.Remove(0, at); at = 0; }
+        else if (k.Key == ConsoleKey.Backspace || ctrl && k.Key == ConsoleKey.W)
+        {
+            int from = ctrl ? WordLeft(at) : Left(at);
+            if (Picked) { Keep(); Cut(); }
+            else if (at > 0) { Keep(); text.Remove(from, at - from); (at, mark) = (from, -1); }
+        }
+        else if (k.Key == ConsoleKey.Delete)
+        {
+            int to = ctrl ? WordRight(at) : Right(at);
+            if (Picked) { Keep(); Cut(); }
+            else if (at < text.Length) { Keep(); text.Remove(at, to - at); mark = -1; }
+        }
+        else if (k.Key == ConsoleKey.LeftArrow) Move(!shift && Picked ? Chosen.From : ctrl ? WordLeft(at) : Left(at), shift);
+        else if (k.Key == ConsoleKey.RightArrow) Move(!shift && Picked ? Chosen.To : ctrl ? WordRight(at) : Right(at), shift);
+        else if (k.Key == ConsoleKey.Home) Move(ctrl ? 0 : LineStart(at), shift);
+        else if (k.Key == ConsoleKey.End || ctrl && k.Key == ConsoleKey.E) Move(ctrl && k.Key == ConsoleKey.End ? text.Length : LineEnd(at), shift);
+        else if (ctrl && !alt && k.Key == ConsoleKey.A) { (mark, at, typing) = (0, text.Length, false); }
+        else if (ctrl && !alt && k.Key == ConsoleKey.V) { if (Desk.Paste().Replace("\r", "") is { Length: > 0 } pasted) Insert(string.Concat(pasted.Where(c => c is '\n' or '\t' || !char.IsControl(c)))); }
+        else if (ctrl && !alt && k.Key == ConsoleKey.Z) Back(before, after);
+        else if (ctrl && !alt && k.Key == ConsoleKey.Y) Back(after, before);
+        else if (ctrl && k.Key == ConsoleKey.U) { Keep(); text.Remove(0, at); (at, mark) = (0, -1); }
         else if (k.Key is ConsoleKey.UpArrow or ConsoleKey.DownArrow)
         {
-            int to = back + (k.Key == ConsoleKey.UpArrow ? -1 : 1);
-            if (to < 0 || to > history.Count) return Got.More;
-            if (back == history.Count) draft = text.ToString();
-            back = to;
-            text.Clear().Append(to == history.Count ? draft : history[to]);
-            at = text.Length;
+            bool up = k.Key == ConsoleKey.UpArrow;
+            // 여러 줄이면 줄 사이를 먼저 옮긴다
+            if (Line(at, up) is >= 0 and var there) Move(there, shift);
+            else if (shift) Move(up ? 0 : text.Length, true);
+            else
+            {
+                int to = back + (up ? -1 : 1);
+                if (to < 0 || to > history.Count) return Got.More;
+                if (back == history.Count) draft = text.ToString();
+                back = to;
+                text.Clear().Append(to == history.Count ? draft : history[to]);
+                (at, mark) = (text.Length, -1);
+            }
         }
-        else if (!char.IsControl(k.KeyChar) && (!ctrl || alt)) text.Insert(at++, k.KeyChar);
+        else if (!char.IsControl(k.KeyChar) && (!ctrl || alt)) Insert(k.KeyChar.ToString());
         else return Got.More;
         if (!moved) pick = 0;
         return Got.More;
@@ -147,7 +249,7 @@ sealed class Prompt(IReadOnlyList<Order> orders)
     List<Order> Hints(string text) => text.StartsWith('/') && !text.Contains(' ') && !text.Contains('\n') ? [.. orders.Where(c => c.Starts(text)).OrderBy(c => c.Is(text) ? 0 : 1)] : [];
 
     // 줄바꿈을 직접 해서 한글이 섞여도 커서 자리가 맞는다
-    (List<string> Rows, int Row, int Col) Lay(string text, int at)
+    (List<string> Rows, int Row, int Col) Lay(string text, int at, int from = 0, int to = 0)
     {
         int wide = Screen.Wide, c = 2, ar = 0, ac = 2;
         var rows = new List<string>();
@@ -159,7 +261,16 @@ sealed class Prompt(IReadOnlyList<Order> orders)
             if (c + w > wide - 1) Next();
             if (i == at) (ar, ac) = (rows.Count, c);
             if (i == text.Length) break;
-            if (text[i] == '\n') Next(); else { s.Append(text[i]); c += w; }
+            bool lit = i >= from && i < to;
+            if (text[i] == '\n') Next();
+            else
+            {
+                // 고른 글자는 뒤집어 보인다. 두 칸짜리 문자(서로게이트)는 앞뒤를 함께 감싼다
+                if (lit && !char.IsLowSurrogate(text[i])) s.Append("\x1b[7m");
+                s.Append(text[i]);
+                if (lit && !char.IsHighSurrogate(text[i])) s.Append("\x1b[27m");
+                c += w;
+            }
         }
         rows.Add(s.ToString());
         return (rows, ar, ac);
@@ -169,7 +280,7 @@ sealed class Prompt(IReadOnlyList<Order> orders)
     {
         Stale = false;
         string text = this.text.ToString();
-        var (rows, r, c) = Lay(text, at);
+        var (rows, r, c) = Lay(text, at, Chosen.From, Chosen.To);
         if (text == "") rows[0] += Screen.Dim(Example);
         var hit = Hints(text);
         int room = Math.Clamp(Console.WindowHeight - rows.Count - 5, 1, 10), top = Math.Clamp(pick - room / 2, 0, Math.Max(hit.Count - room, 0));
