@@ -249,7 +249,7 @@ for f in old:
 # 사용자의 Claude 설정과 로그인은 건드리지 않는다
 env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "ANTHROPIC"))}
 env |= {"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{server.server_port}", "ANTHROPIC_API_KEY": "test-key", "CLAUDE_CONFIG_DIR": os.path.join(temp, "claude"),
-        "MIKA_CLI_HOME": os.path.join(temp, "home"), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DISABLE_AUTOUPDATER": "1"}
+        "MIKA_CLI_HOME": os.path.join(temp, "home"), "MIKA_CLI_MODEL": os.path.join(temp, "no-model.bin"), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DISABLE_AUTOUPDATER": "1"}
 
 npm = lambda name, js: next((f for d in os.environ["PATH"].split(";") if os.path.exists(os.path.join(d, name + ".cmd")) and os.path.exists(f := os.path.join(d, "node_modules", js))), None)
 codex, gemini = npm("codex", r"@openai\codex\bin\codex.js"), npm("gemini", r"@google\gemini-cli\bundle\gemini.js")
@@ -380,6 +380,8 @@ try:
     press(8, "\b", 0x8); time.sleep(0.4); ok("Ctrl+Backspace는 낱말을 지운다", last() == "> abc", last())
     press(65, "\x01", 0x8); press(67, "\x03", 0x8); press(8, "\b"); press(86, "\x16", 0x8); press(86, "\x16", 0x8); time.sleep(0.5)
     ok("Ctrl+C와 Ctrl+V로 복사해 붙인다", last() == "> abc abc", last())
+    press(27, "\x1b"); press(113, "\0"); time.sleep(0.5)
+    ok("음성 모델이 없으면 F2가 알려 준다", "음성 모델이 없어요" in screen(), screen()[-600:])
     press(27, "\x1b"); time.sleep(0.2)
 
     type_("/실"); until("> /실행"); until("게임을 켰어요", 200) if "--play" in sys.argv else press(27, "\x1b"); ready()

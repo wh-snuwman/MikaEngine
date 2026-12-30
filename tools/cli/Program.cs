@@ -30,7 +30,7 @@ static class Program
         new("/effort", "/생각", "생각하는 정도 바꾸기"),
         new("/boost", "/부스트", "더 빨리 답하기 켜고 끄기. 사용량을 더 쓴다", "/fast", "/빠르게"),
         new("/usage", "/사용량", "AI마다 5시간·주간 한도와 쓴 토큰 보기", "/한도"),
-        new("/mic", "/마이크", "말로 입력하기 (윈도우 음성 입력). F2도 된다"),
+        new("/mic", "/마이크", "말로 입력하기. F2도 된다"),
         new("/permission", "/권한", "AI에게 맡기는 정도: 안전, 일반, 자동"),
         new("/plan", "/계획", "계획 모드 켜고 끄기. 파일을 고치지 않고 답만 듣기"),
         new("/login", "/로그인", "지금 AI에 로그인"),
@@ -759,7 +759,9 @@ static class Program
                 break;
             case "/review": await Turn("게임 코드를 살펴보고 버그, 빠진 처리, 느려질 곳을 중요한 것부터 다섯 가지 안에서 짧게 알려 줘. 파일은 고치지 마." + (rest == "" ? "" : " 특히 이것을: " + rest)); break;
             case "/mic":
-                Screen.Under(Desk.Dictate() ? "음성 입력을 열었어요. 말하면 입력 줄에 들어와요. 안 뜨면 Win+H를 직접 누르세요." : "음성 입력을 열지 못했어요. Win+H를 직접 누르세요.");
+                if (!Screen.Keys || prompt == null) { Screen.Under("말로 입력하기는 대화 화면에서만 돼요."); break; }
+                if (!File.Exists(Voice.Model) && !await GetVoiceModel()) break;
+                prompt.Listen();
                 break;
             case "/permission":
                 Level? chosen = LevelOf(rest);
@@ -894,6 +896,37 @@ static class Program
         else if (sounds.Find(p => p.Name == name || $"#{p.Id}" == name) is not { } hit || work.PictureFile($"#{hit.Id}") is not { } file) Screen.Under("그런 소리가 없어요: " + name);
         else if (!file.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)) Screen.Under("mp3는 편집기의 소스 창에서 들어 볼 수 있어요");
         else Screen.Under(PlaySoundW(file, 0, 0x20003) ? $"'{hit.Name}' 틀었어요. 멈추려면 /듣기" : "소리를 틀지 못했어요");
+    }
+    /// 음성 모델을 내려받는다. 처음 한 번만
+    static async Task<bool> GetVoiceModel()
+    {
+        if (Prompt.Pick("말로 입력하려면 음성 모델 574MB를 huggingface.co에서 한 번 내려받아야 해요", ["내려받기", "그만두기"]) != 0) return false;
+        string part = Voice.Model + ".part";
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Voice.Model)!);
+            long got = 0, all = 0;
+            await Busy("음성 모델 내려받는 중 (Esc로 그만두기)", async stop =>
+            {
+                using var web = new System.Net.Http.HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+                using var answer = await web.GetAsync(Voice.Source, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, stop);
+                answer.EnsureSuccessStatusCode();
+                all = answer.Content.Headers.ContentLength ?? 0;
+                await using var from = await answer.Content.ReadAsStreamAsync(stop);
+                await using (var to = File.Create(part))
+                {
+                    var block = new byte[1 << 20];
+                    for (int n; (n = await from.ReadAsync(block, stop)) > 0; got += n) await to.WriteAsync(block.AsMemory(0, n), stop);
+                }
+                if (all > 0 && got != all) throw new IOException("다 받지 못했어요");
+                File.Move(part, Voice.Model, true);
+                return true;
+            });
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) { Screen.Under(Screen.Red("내려받지 못했어요: " + e.Message)); }
+        finally { File.Delete(part); }
+        return File.Exists(Voice.Model);
     }
     static void Copy(string text)
     {

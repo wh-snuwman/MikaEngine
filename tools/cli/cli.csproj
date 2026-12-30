@@ -15,9 +15,22 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
+    <!-- Whisper의 dll까지 exe 하나에 담는다 -->
+    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
     <DebugType>none</DebugType>
     <SatelliteResourceLanguages>ko</SatelliteResourceLanguages>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Whisper.net" Version="1.9.6" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.6" />
+    <PackageReference Include="Whisper.net.Runtime.Vulkan" Version="1.9.6" />
+  </ItemGroup>
+  <!-- 윈도우 x64가 아닌 곳의 Whisper 파일은 싣지 않는다 -->
+  <Target Name="OnlyWindowsWhisper" AfterTargets="ResolveAssemblyReferences;AssignTargetPaths" BeforeTargets="GetCopyToOutputDirectoryItems;_ComputeResolvedCopyLocalPublishAssets">
+    <ItemGroup>
+      <None Remove="@(None)" Condition="$([System.String]::new('%(FullPath)').Contains('linux')) Or $([System.String]::new('%(FullPath)').Contains('macos')) Or $([System.String]::new('%(FullPath)').Contains('win-arm64')) Or $([System.String]::new('%(FullPath)').Contains('win-x86'))" />
+    </ItemGroup>
+  </Target>
   <ItemGroup>
     <Compile Include="..\tester\Native.cs" Link="Native.cs" />
   </ItemGroup>

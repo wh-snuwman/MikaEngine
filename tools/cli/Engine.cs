@@ -7,7 +7,8 @@ namespace MikaEngine.Cli;
 /// 엔진 프로그램을 불러 검사하고, 돌려 보고, 만든다
 sealed class Engine
 {
-    public readonly string Root = FindRoot();
+    public static readonly string Home = FindRoot();
+    public readonly string Root = Home;
     readonly string exe;
     public string Work => Environment.GetEnvironmentVariable("MIKA_CLI_HOME") is { Length: > 0 } set ? set : Path.Combine(Root, @".mika\cli");
 
@@ -21,7 +22,7 @@ sealed class Engine
     }
     static string FindRoot()
     {
-        foreach (string from in new[] { AppContext.BaseDirectory, Environment.CurrentDirectory })
+        foreach (string from in new[] { Path.GetDirectoryName(Environment.ProcessPath)!, AppContext.BaseDirectory, Environment.CurrentDirectory })
             for (var d = new DirectoryInfo(from); d != null; d = d.Parent)
                 if (File.Exists(Path.Combine(d.FullName, @"src\MikaEngine.mika"))) return d.FullName;
         throw new InvalidOperationException("엔진 폴더를 찾을 수 없어요. Mika Engine 폴더 안에 두고 실행해 주세요.");

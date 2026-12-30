@@ -45,20 +45,110 @@ sealed class Prompt(IReadOnlyList<Order> orders)
         }
         Draw();
         int turns = Screen.Turns;
-        while (true)
+        reading = true;
+        try
         {
-            while (!Console.KeyAvailable)
+            while (true)
             {
-                if (Stale || turns != Screen.Turns) { turns = Screen.Turns; Draw(); }
-                Thread.Sleep(15);
+                Got got = Got.More;
+                for (int ticks = 0; !Console.KeyAvailable && got == Got.More; ticks++)
+                {
+                    if (wantVoice) { wantVoice = false; Start(); Draw(); }
+                    if (voice != null)
+                    {
+                        got = Follow();
+                        if (ticks % 6 == 0 || voice == null) Draw();    // 소리 막대를 움직인다
+                    }
+                    else if (Stale || turns != Screen.Turns) { turns = Screen.Turns; Draw(); }
+                    Thread.Sleep(15);
+                }
+                if (got == Got.More)
+                {
+                    var key = Console.ReadKey(true);
+                    if (voice != null && Listening(key)) { Draw(); continue; }
+                    got = Press(key);
+                }
+                switch (got)
+                {
+                    case Got.Quit: Finish(""); return null;
+                    case Got.Line: Finish(done); return done;
+                }
+                if (!Console.KeyAvailable) Draw();
             }
-            switch (Press(Console.ReadKey(true)))
-            {
-                case Got.Quit: Finish(""); return null;
-                case Got.Line: Finish(done); return done;
-            }
-            if (!Console.KeyAvailable) Draw();
         }
+        finally
+        {
+            reading = false;
+            voice?.Cancel();
+            voice = null;
+        }
+    }
+
+    // ---- 말로 입력 ----
+    Voice? voice;
+    bool reading, wantVoice, send;
+    int voiceAt, voiceLength;
+    long voiceFrom;
+    string voiceShown = "", note = "";
+    (string Text, int At) voiceBefore;
+    /// 다음에 입력을 받을 때부터 듣는다
+    public void Listen() => wantVoice = true;
+    void Start()
+    {
+        if (!File.Exists(Voice.Model)) { note = "음성 모델이 없어요. /마이크 를 입력하면 내려받아요"; return; }
+        voiceBefore = (text.ToString(), at);
+        Keep();
+        Cut();
+        (voiceAt, voiceLength, voiceShown, send, note) = (at, 0, "", false, "");
+        (voice, voiceFrom) = (new Voice(), Environment.TickCount64);
+    }
+    /// 받아쓴 글을 입력 줄에 채운다. 다 끝났고 보내기로 했으면 Line
+    Got Follow()
+    {
+        var v = voice!;
+        bool finished = v.Done;
+        string said = v.Text;
+        if (said != voiceShown)
+        {
+            voiceShown = said;
+            string put = (voiceAt > 0 && !char.IsWhiteSpace(text[voiceAt - 1]) && said != "" ? " " : "") + said;
+            text.Remove(voiceAt, voiceLength).Insert(voiceAt, put);
+            voiceLength = put.Length;
+            (at, mark) = (voiceAt + voiceLength, -1);
+        }
+        if (!finished) return Got.More;
+        voice = null;
+        if (v.Error != "") note = v.Error;
+        return send && v.Error == "" && text.Length > 0 ? Press(new ConsoleKeyInfo('\r', ConsoleKey.Enter, false, false, false)) : Got.More;
+    }
+    /// 듣는 중에 누른 키. 여기서 다 처리했으면 참. 다른 키는 듣기를 멈추고 평소처럼 처리한다
+    bool Listening(ConsoleKeyInfo k)
+    {
+        if (k.Key == ConsoleKey.F2) voice!.End();
+        else if (k.Key == ConsoleKey.Enter && k.Modifiers == 0) { send = true; voice!.End(); }
+        else if (k.Key == ConsoleKey.Escape)
+        {
+            voice!.Cancel();
+            voice = null;
+            text.Clear().Append(voiceBefore.Text);
+            (at, mark) = (voiceBefore.At, -1);
+        }
+        else
+        {
+            voice!.Cancel();
+            voice = null;
+            return false;
+        }
+        return true;
+    }
+    string Meter()
+    {
+        var v = voice!;
+        var levels = v.Levels;
+        string bars = new(Enumerable.Range(0, 16).Select(i => "▁▂▃▄▅▆▇█"[i < 16 - levels.Length ? 0 : (int)(levels[i - (16 - levels.Length)] * 7)]).ToArray());
+        char spin = "|/-\\"[(int)(Environment.TickCount64 / 120 % 4)];
+        string state = v.Ending ? $"{spin} 마무리하는 중" : !v.Ready ? $"{spin} 모델 불러오는 중 (말해도 돼요)" : v.Heard ? "듣는 중" : Environment.TickCount64 - voiceFrom < 5000 ? "듣는 중 · 말해 보세요" : "소리가 안 들려요 · 윈도우 기본 마이크를 확인하세요";
+        return "  " + Screen.Red("● " + bars) + "  " + state + Screen.Dim("  F2 끝 · Enter 보내기 · Esc 취소");
     }
     /// 일하는 동안 친 키. 쓰던 글은 일이 끝나도 그대로 남는다
     public void Typed(ConsoleKeyInfo k)
@@ -192,7 +282,7 @@ sealed class Prompt(IReadOnlyList<Order> orders)
                 return Got.Line;
             }
         }
-        else if (k.Key == ConsoleKey.F2) Desk.Dictate();
+        else if (k.Key == ConsoleKey.F2) { if (reading) Listen(); else return Got.More; }
         else if (k.Key == ConsoleKey.Tab && shift) Turn();
         else if (k.Key == ConsoleKey.Tab)
         {
@@ -284,7 +374,9 @@ sealed class Prompt(IReadOnlyList<Order> orders)
         if (text == "") rows[0] += Screen.Dim(Example);
         var hit = Hints(text);
         int room = Math.Clamp(Console.WindowHeight - rows.Count - 5, 1, 10), top = Math.Clamp(pick - room / 2, 0, Math.Max(hit.Count - room, 0));
-        var foot = leaving ? ["  " + Screen.Dim("한 번 더 누르면 끝나요")]
+        var foot = voice != null ? [Screen.Fit(Meter(), Screen.Wide)]
+            : note != "" ? [Screen.Fit("  " + Screen.Red(note), Screen.Wide)]
+            : leaving ? ["  " + Screen.Dim("한 번 더 누르면 끝나요")]
             : hit.Count == 0 ? [Screen.Foot]
             : hit.Skip(top).Take(room).Select((h, i) =>
             {
@@ -296,6 +388,7 @@ sealed class Prompt(IReadOnlyList<Order> orders)
     void Finish(string text)
     {
         leaving = false;
+        note = "";
         Screen.Bare();
         if (text.Trim() != "") Screen.Block(() => Screen.Mine(Lay(text, 0).Rows));
     }
